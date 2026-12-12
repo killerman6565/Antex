@@ -8,11 +8,13 @@ import materials from "./materials";
 import reports from "./reports";
 import admin from "./admin";
 import sample from "./sample";
+import inbox from "./inbox";
 
 // Antex production system, mounted at /api/ax. One router per area; see docs/ANTEX_APP.md for what each does.
 const router: IRouter = Router();
 router.use("/", masters);          // /lookups /products /machines /departments /routes /packaging /reasons /people /customers /checklists /settings
 router.use("/orders", orders);
+router.use("/inbox", inbox);
 router.use("/plan", plan);
 router.use("/floor", floor);
 router.use("/", packing);          // /packing/* /units/* /finished/* /dispatch/*

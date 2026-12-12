@@ -47,6 +47,8 @@ router.use("/ai", async (req, res, next) => {
     res.status(503).json({ message: "The AI endpoint is unavailable: " + e.message });
   }
 });
+// Antex order inbox: a forwarding rule on the order mailboxes posts here with the key in AX_INBOX_KEY (checked in the handler; off when unset).
+router.post("/ax/inbox/ingest", async (req, res, next) => { try { (await import("../ax/inbox")).ingest(req, res); } catch (e) { next(e); } });
 router.use((req, res, next) => {
   if (
     req.path === "/storage/public-objects" ||

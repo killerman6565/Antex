@@ -68,6 +68,10 @@ router.post("/packing/units", pack, async (req, res) => {
     const location = text(b.location, 60) || (String(ln.dept) ? ((await query("SELECT name FROM ax_departments WHERE key = $1", [ln.dept]))[0] || { name: "" }).name + " packing" : "");
     const status = ln.stockOrder ? "stock" : "allocated";
     const made = await withTx(async (q: Q) => {
+      // lock the line, then check again: two packers on one line cannot both pass the check above
+      await q("SELECT 1 FROM ax_order_lines WHERE id = $1 FOR UPDATE", [ln.lineId]);
+      const now = (await q("SELECT * FROM (" + READY_SQL + ") x WHERE \"lineId\" = $1", [ln.lineId]))[0];
+      if (now && total > now.availableM + Math.max(0.5, now.availableM * 0.005) && !bool(b.force)) throw Object.assign(new Error("Only " + r1(now.availableM) + " m is left to pack on this line now (someone else may have just packed). Check the count, or confirm to pack it anyway."), { status: 409, needsConfirm: true });
       const rows: any[] = [];
       for (let i = 0; i < copies; i++) {
         const label = await nextDocNo("AX", q, 6);

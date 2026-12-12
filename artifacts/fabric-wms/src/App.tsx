@@ -103,6 +103,8 @@ function usePrefetchApps(enabled: boolean) {
     return () => { if (typeof w.cancelIdleCallback === "function" && typeof handle === "number") w.cancelIdleCallback(handle); };
   }, [enabled]);
 }
+const AxApp = lazy(() => import("@/modules/ax/AxApp"));
+function ProductRouter() { return <Suspense fallback={<PageLoading />}><AxApp /></Suspense>; }
 const RobotTv = lazy(() => import("@/modules/robot/pages/Tv"));
 
 const createQueryClient = () => new QueryClient({
@@ -225,7 +227,7 @@ function MmsModule() {
 }
 
 // A tablet signed in with only the operator role is locked to the kiosk: any other address sends it back to /kiosk.
-function ProductRouter() {
+function LegacyProductRouter() {
   const { isAdmin, checking } = usePermissions();
   const { roles, loading } = usePerms();
   const [loc] = useLocation();

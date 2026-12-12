@@ -38,5 +38,6 @@ export const financeApi = makeApi("/api/finance");
 export const reportsApi = makeApi("/api/reports");
 export const mgmtApi = makeApi("/api/mgmt");
 export const kioskApi = makeApi("/api/kiosk");
+export const axApi = makeApi("/api/ax");
 
 export const send = (method: "POST" | "PUT" | "DELETE", body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });

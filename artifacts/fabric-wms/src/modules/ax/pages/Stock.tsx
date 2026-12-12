@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from "react";
+import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
+import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
+import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
+import { Dialog } from "../packing/ui";
+import type { Unit } from "../types";
+
+type CustRow = { customer: string; boxes: number; loose: number; units: number; metres: number | null; value: number | null; unpricedM: number | null; oldest: string | null };
+type ProdRow = { code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
+type Summary = { slowDays: number; byCustomer: CustRow[]; byProduct: ProdRow[]; totals: { boxes: number; units: number; metres: number; value: number; belowMin: number; slow: number } };
+
+const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Dispatched" };
+const STATUS_CLS: Record<string, string> = { stock: "bg-green-100 text-green-800", allocated: "bg-blue-100 text-blue-800", dispatched: "bg-gray-200 text-gray-700" };
+const ageDays = (u: Unit) => Math.floor((Date.now() - new Date(u.packedAt).getTime()) / 86400000);
+const clickRow = "cursor-pointer hover:bg-gray-50";
+
+export default function Stock(_p: any) {
+  const { lookups } = useLookups();
+  const size = asLabelSize(lookups?.settings.labelSize);
+  const locations: string[] = lookups?.settings.locations || [];
+  const [view, setView] = useState<"customer" | "product" | "location">("customer");
+  const [q, setQ] = useState(""); const [qd, setQd] = useState(""); const [status, setStatus] = useState(""); const [loc, setLoc] = useState(""); const [dept, setDept] = useState("");
+  const [customer, setCustomer] = useState(""); const [product, setProduct] = useState(""); const [slowOnly, setSlowOnly] = useState(false);
+  const [scan, setScan] = useState(""); const [scanMsg, setScanMsg] = useState("");
+  const [open, setOpen] = useState<Unit | null>(null);
+  useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
+
+  const sum = useLoad<Summary>(() => axApi("/finished/summary"), []);
+  // shortcut: the list holds the newest 500 boxes and loose pieces; the tiles above come from the whole stock
+  const list = useLoad<Unit[]>(() => axApi("/units?limit=500&status=" + status + "&q=" + encodeURIComponent(qd)), [status, qd]);
+  const reloadAll = () => { sum.reload(); list.reload(); };
+  const slowDays = sum.data?.slowDays || Number(lookups?.settings.slowDays) || 60;
+  const price = useMemo(() => new Map((sum.data?.byProduct || []).map((p) => [p.code, p.price])), [sum.data]);
+  const valueOf = (u: Unit) => { const p = price.get(u.productCode); return p ? u.metres * p : null; };
+
+  const deptName = lookups?.departments.find((d) => d.key === dept)?.name;
+  // units carry no department, so the department is taken from the packing location ("Weaving packing")
+  const rows = (list.data || []).filter((u) => (!loc || u.location === loc) && (!deptName || u.location.startsWith(deptName)) && (!customer || u.customer === customer) && (!product || u.productCode === product) && (!slowOnly || (u.status !== "dispatched" && ageDays(u) >= slowDays)));
+  const shown = { n: rows.length, m: rows.reduce((s, u) => s + u.metres, 0), v: rows.reduce((s, u) => s + (valueOf(u) || 0), 0) };
+  const byLoc = useMemo(() => { const m = new Map<string, { n: number; m: number; v: number }>(); for (const u of list.data || []) { if (u.status === "dispatched") continue; const k = u.location || "No location"; const r = m.get(k) || { n: 0, m: 0, v: 0 }; r.n++; r.m += u.metres; r.v += valueOf(u) || 0; m.set(k, r); } return [...m.entries()].sort((a, b) => b[1].m - a[1].m); }, [list.data, price]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const doScan = async () => {
+    const code = scan.trim(); if (!code) return; setScan(""); setScanMsg("");
+    try {
+      const r = await axApi<{ type: string; unit?: Unit; lot?: { code: string; name: string } }>("/units/scan/" + encodeURIComponent(code));
+      if (r.type === "unit" && r.unit) setOpen(r.unit); else setScanMsg(code.toUpperCase() + " is a raw material lot (" + (r.lot?.name || r.lot?.code) + "), not finished stock. Look for it under Materials.");
+    } catch (e: any) { setScanMsg(e.message || "Label not found"); }
+  };
+
+  const csv = () => {
+    const cell = (s: unknown) => '"' + String(s ?? "").replace(/"/g, '""') + '"';
+    const head = ["Label", "Type", "Product code", "Product", "Customer", "Order", "Metres", "Packed as", "Location", "Status", "Packed", "Age (days)", "Value (R)"];
+    const body = rows.map((u) => [u.label, u.kind, u.productCode, u.productName, u.customer, u.orderNo, u.metres, u.packaging, u.location, STATUS_WORD[u.status] || u.status, u.packedAt, ageDays(u), valueOf(u) === null ? "" : Math.round(valueOf(u)!)]);
+    const blob = new Blob(["﻿" + [head, ...body].map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "finished-stock.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const toList = () => document.getElementById("stock-list")?.scrollIntoView({ behavior: "smooth" });
+  const pick = (setter: (v: string) => void, v: string) => { setter(v); toList(); };
+  const t = sum.data?.totals;
+
+  return (
+    <div>
+      <PageHead title="Finished stock" sub="Everything packed and labelled that has not left the factory.">
+        <Btn kind="plain" className="min-h-[44px]" onClick={reloadAll}>Refresh</Btn>
+      </PageHead>
+      <Notice>{sum.err || list.err}</Notice>
+
+      <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-5">
+        <Stat label="Boxes" value={t ? fmtNum(t.boxes) : "..."} />
+        <Stat label="Pieces" value={t ? fmtNum(t.units) : "..."} />
+        <Stat label="Metres" value={t ? fmtM(t.metres) : "..."} />
+        <Stat label="Value" value={t ? fmtRand(t.value) : "..."} sub="At the product price a metre" />
+        <button type="button" className="rounded-lg border border-gray-200 bg-white p-3 text-left hover:border-amber-400" onClick={() => { setSlowOnly(true); setStatus(""); toList(); }}>
+          <div className="text-xs text-gray-500">Stock older than {slowDays} days</div><div className={"text-2xl font-semibold " + (t?.slow ? "text-amber-700" : "text-gray-900")}>{t ? t.slow + (t.slow === 1 ? " product" : " products") : "..."}</div><div className="text-xs text-gray-500">Show the pieces</div>
+        </button>
+      </div>
+
+      <div className="mb-2 inline-flex gap-1" role="group" aria-label="Summary by">
+        {(["customer", "product", "location"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"min-h-[40px] rounded-md border px-3 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white")}>By {v}</button>)}
+      </div>
+      <div className="mb-5 max-h-80 overflow-auto">
+        {view === "customer" ? (
+          <Table head={["Customer", "Boxes", "Pieces", "Metres", "Value", "Oldest"]} empty="No finished stock.">
+            {(sum.data?.byCustomer || []).map((c) => <tr key={c.customer} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setCustomer, c.customer)}><td className="p-2 font-medium">{c.customer}</td><td className="p-2">{c.boxes}</td><td className="p-2">{c.units}</td><td className="p-2">{fmtM(c.metres)}</td><td className="p-2">{fmtRand(c.value)}{c.unpricedM ? <span className="ml-1 text-xs text-amber-700">({fmtM(c.unpricedM)} has no price)</span> : null}</td><td className="p-2">{fmtDateTime(c.oldest)}</td></tr>)}
+          </Table>
+        ) : view === "product" ? (
+          <Table head={["Product", "On hand", "Free", "Allocated", "Pieces", "Level", "Age"]} empty="No finished stock.">
+            {(sum.data?.byProduct || []).map((p) => <tr key={p.code} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setProduct, p.code)}><td className="p-2"><div className="font-medium">{p.code}</div><div className="max-w-xs truncate text-xs text-gray-500">{p.name}</div></td><td className="p-2">{fmtM(p.onHandM)}</td><td className="p-2">{fmtM(p.freeM)}</td><td className="p-2">{fmtM(p.allocatedM)}</td><td className="p-2">{p.units}</td><td className="p-2">{p.state === "below_min" ? <span className="font-medium text-red-700">Below minimum ({fmtM(p.min)})</span> : p.state === "above_max" ? <span className="text-amber-700">Above maximum</span> : p.min || p.max ? "Within levels" : ""}</td><td className="p-2">{p.slow ? <span className="font-medium text-amber-700">Slow: {p.ageDays} days</span> : p.ageDays + " days"}</td></tr>)}
+          </Table>
+        ) : (
+          <Table head={["Location", "Items", "Metres", "Value"]} empty="No finished stock.">
+            {byLoc.map(([l, r]) => <tr key={l} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setLoc, l === "No location" ? "" : l)}><td className="p-2 font-medium">{l}</td><td className="p-2">{r.n}</td><td className="p-2">{fmtM(r.m)}</td><td className="p-2">{fmtRand(r.v)}</td></tr>)}
+          </Table>
+        )}
+      </div>
+
+      <div id="stock-list" className="scroll-mt-4">
+        <div className="mb-2 rounded-lg border border-gray-200 bg-white p-3">
+          <label htmlFor="st-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan a label to find it</label>
+          <div className="flex gap-2"><input id="st-scan" className={inputCls + " h-11 max-w-sm text-base"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[44px]" onClick={() => void doScan()}>Find</Btn></div>
+          {scanMsg ? <div className="mt-2"><Notice>{scanMsg}</Notice></div> : null}
+        </div>
+        <div className="mb-2 flex flex-wrap items-end gap-2">
+          <div className="min-w-[200px] flex-1 sm:max-w-xs"><label className="mb-0.5 block text-xs text-gray-500" htmlFor="st-q">Search</label><input id="st-q" className={inputCls + " h-10"} placeholder="Label, product, customer, order" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"]]} />
+          <Sel id="st-dept" label="Department" value={dept} onChange={setDept} options={[["", "All"], ...(lookups?.departments || []).map((d) => [d.key, d.name] as [string, string])]} />
+          <Sel id="st-loc" label="Location" value={loc} onChange={setLoc} options={[["", "All"], ...locations.map((l) => [l, l] as [string, string])]} />
+          <label className="flex min-h-[40px] items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
+          {customer || product ? <Btn kind="plain" onClick={() => { setCustomer(""); setProduct(""); }}>Clear {customer || product} &times;</Btn> : null}
+          <Btn kind="plain" className="ml-auto min-h-[40px]" onClick={csv} disabled={!rows.length}>Export to CSV</Btn>
+        </div>
+        <div className="mb-2 text-sm text-gray-600">{list.data ? `${fmtNum(shown.n)} items, ${fmtM(shown.m)}, ${fmtRand(shown.v)}` : "Loading..."}</div>
+        <Table head={["Label", "Product", "Customer and order", "Metres", "Packed as", "Location", "Status", "Age", "Value"]} empty={list.data ? "Nothing matches. Clear a filter or change the search." : "Loading..."}>
+          {rows.map((u) => {
+            const age = ageDays(u); const slow = u.status !== "dispatched" && age >= slowDays; const v = valueOf(u);
+            return (
+              <tr key={u.id} className="border-t border-gray-100">
+                <td className="p-2"><button type="button" className="min-h-[36px] font-mono font-semibold text-primary underline" onClick={() => setOpen(u)}>{u.label}</button>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}</td>
+                <td className="p-2"><div>{u.productCode}</div><div className="max-w-xs truncate text-xs text-gray-500">{u.productName}</div></td>
+                <td className="p-2"><div>{u.customer}</div><div className="text-xs text-gray-500">{u.orderNo}</div></td>
+                <td className="whitespace-nowrap p-2">{fmtM(u.metres)}</td><td className="p-2">{u.packaging.replace(/_/g, " ")}</td><td className="p-2">{u.location}</td>
+                <td className="p-2"><span className={"rounded-full px-2 py-0.5 text-xs font-medium " + STATUS_CLS[u.status]}>{STATUS_WORD[u.status] || u.status}</span></td>
+                <td className="whitespace-nowrap p-2">{age} d{slow ? <span className="ml-1 rounded-full border border-amber-500 px-1.5 text-xs font-medium text-amber-700">Slow</span> : null}</td>
+                <td className="whitespace-nowrap p-2">{v === null ? <span className="text-xs text-gray-400">no price</span> : fmtRand(v)}</td>
+              </tr>
+            );
+          })}
+        </Table>
+      </div>
+      {open ? <UnitDialog unit={open} locations={locations} size={size} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); reloadAll(); }} /> : null}
+    </div>
+  );
+}
+
+function Sel({ id, label, value, onChange, options }: { id: string; label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return <div><label className="mb-0.5 block text-xs text-gray-500" htmlFor={id}>{label}</label><select id={id} className={inputCls + " h-10"} value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>;
+}
+
+// ---------------------------------------------------------------- one unit or box: details, move, allocate, void, reprint
+type OrderLite = { id: number; no: string; customer: string };
+type OrderLine = { id: number; lineNo: number; productCode: string; qty: number; cancelled: boolean };
+
+function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit; locations: string[]; size: ReturnType<typeof asLabelSize>; onClose: () => void; onChanged: () => void }) {
+  const [step, setStep] = useState<"view" | "move" | "allocate" | "void">("view");
+  const [kids, setKids] = useState<Unit[] | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [loc, setLoc] = useState(unit.location); const [why, setWhy] = useState("");
+  const [oq, setOq] = useState(""); const [orders, setOrders] = useState<OrderLite[]>([]); const [lines, setLines] = useState<{ o: OrderLite; lines: OrderLine[] } | null>(null);
+  useEffect(() => { if (unit.kind === "box") axApi<{ children: Unit[] }>("/units/scan/" + encodeURIComponent(unit.label)).then((r) => setKids(r.children)).catch(() => setKids([])); }, [unit]);
+  const act = async (path: string, body?: unknown) => { setBusy(true); setErr(""); try { await axApi("/units/" + unit.id + path, send("POST", body)); onChanged(); } catch (e: any) { setErr(e.message || "Did not work"); } finally { setBusy(false); } };
+  const findOrders = async () => { setErr(""); try { setOrders(await axApi<OrderLite[]>("/orders?q=" + encodeURIComponent(oq))); } catch (e: any) { setErr(e.message); } };
+  const chooseOrder = async (o: OrderLite) => { try { const d = await axApi<{ lines: OrderLine[] }>("/orders/" + o.id); setLines({ o, lines: d.lines.filter((l) => !l.cancelled && l.productCode === unit.productCode) }); } catch (e: any) { setErr(e.message); } };
+  const print = () => { setErr(printUnitLabels([{ ...unit, children: kids || [] } as LabelUnit], size) ? "" : "The label did not print (a pop-up was blocked or the sticker size was not confirmed)."); };
+  const row = (k: string, v: string) => <div className="flex justify-between gap-3 border-b border-gray-100 py-1 text-sm"><dt className="text-gray-500">{k}</dt><dd className="text-right font-medium">{v}</dd></div>;
+  const closed = unit.status === "dispatched";
+  const b = "min-h-[48px] rounded-lg border-2 border-gray-300 bg-white px-4 font-semibold hover:bg-gray-50 disabled:opacity-50";
+
+  return (
+    <Dialog title={(unit.kind === "box" ? "Box " : "Piece ") + unit.label} onClose={onClose}>
+      <Notice>{err}</Notice>
+      {step === "view" ? (
+        <>
+          <dl className="mb-3">
+            {row("Product", unit.productCode)}{row("Customer", unit.customer)}{row("Order", unit.orderNo)}{row("Metres", fmtM(unit.metres))}{row("Packed as", unit.packaging.replace(/_/g, " "))}
+            {row("Gross / net weight", (unit.grossG !== null ? weightText(unit.grossG) : "not weighed") + " / " + (weightText(unit.netG) || "unknown"))}{row("Location", unit.location)}{row("Status", STATUS_WORD[unit.status] || unit.status)}{row("Packed", fmtDateTime(unit.packedAt) + " by " + unit.packer)}
+            {unit.note ? row("Note", unit.note) : null}
+          </dl>
+          {unit.kind === "box" ? <div className="mb-3 text-sm"><b>In the box:</b> {kids ? (kids.length ? kids.map((k) => k.label + " (" + fmtM(k.metres) + ")").join(", ") : "nothing") : "loading..."}</div> : null}
+          {unit.parentId ? <p className="mb-3 text-sm text-amber-800">This piece is inside a box, so it moves and ships with the box.</p> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={b} onClick={print}>Reprint label</button>
+            <button type="button" className={b} disabled={closed} onClick={() => setStep("move")}>Move location</button>
+            {unit.status === "stock" ? <button type="button" className={b} onClick={() => setStep("allocate")}>Give to an order</button> : unit.status === "allocated" ? <button type="button" className={b} disabled={busy} onClick={() => act("/unallocate")}>Return to free stock</button> : <span />}
+            <button type="button" className={b + " border-red-300 text-red-700"} disabled={closed} onClick={() => setStep("void")}>Void</button>
+          </div>
+          <button type="button" className="mt-3 min-h-[44px] w-full text-sm text-gray-600 underline" onClick={onClose}>Close</button>
+        </>
+      ) : step === "move" ? (
+        <div className="space-y-3">
+          <label className="block text-sm font-medium text-gray-600" htmlFor="mv-loc">New location{unit.kind === "box" ? " (the pieces inside move too)" : ""}</label>
+          <select id="mv-loc" className={inputCls + " h-12 text-base"} value={loc} onChange={(e) => setLoc(e.target.value)}>{[...new Set([unit.location, ...locations])].filter(Boolean).map((l) => <option key={l}>{l}</option>)}</select>
+          <div className="grid grid-cols-2 gap-2"><Btn className="min-h-[48px]" disabled={busy || !loc || loc === unit.location} onClick={() => act("/move", { location: loc })}>{busy ? "Moving..." : "Move"}</Btn><Btn kind="plain" className="min-h-[48px]" onClick={() => setStep("view")}>Back</Btn></div>
+        </div>
+      ) : step === "allocate" ? (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">Find the order. Only lines for {unit.productCode} are offered.</p>
+          <div className="flex gap-2"><input aria-label="Order number or customer" className={inputCls + " h-11"} placeholder="Order number or customer" value={oq} onChange={(e) => setOq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void findOrders(); }} /><Btn onClick={findOrders}>Find</Btn></div>
+          {!lines ? <ul className="max-h-48 space-y-1 overflow-auto">{orders.map((o) => <li key={o.id}><button type="button" className="min-h-[44px] w-full rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => chooseOrder(o)}>{o.no} &middot; {o.customer}</button></li>)}</ul>
+            : lines.lines.length ? <ul className="space-y-1">{lines.lines.map((l) => <li key={l.id}><button type="button" disabled={busy} className="min-h-[44px] w-full rounded border-2 border-primary px-3 text-left font-medium hover:bg-green-50" onClick={() => act("/allocate", { orderId: lines.o.id, lineId: l.id })}>Give to {lines.o.no} line {l.lineNo} ({lines.o.customer}, {fmtM(l.qty)} ordered)</button></li>)}</ul>
+            : <p className="text-sm text-amber-800">{lines.o.no} has no line for this product.</p>}
+          <Btn kind="plain" className="min-h-[44px]" onClick={() => { if (lines) setLines(null); else setStep("view"); }}>Back</Btn>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-red-800">Voiding takes {unit.kind === "box" ? "the box and every piece in it" : "this piece"} out of stock. It cannot be undone.</p>
+          <div><label htmlFor="vd-why" className="mb-1 block text-sm font-medium text-gray-600">Why is it being voided?</label><input id="vd-why" className={inputCls + " h-12 text-base"} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
+          <div className="grid grid-cols-2 gap-2"><Btn kind="danger" className="min-h-[48px]" disabled={busy || !why.trim()} onClick={() => act("/void", { reason: why.trim() })}>{busy ? "Voiding..." : "Void it"}</Btn><Btn kind="plain" className="min-h-[48px]" onClick={() => setStep("view")}>Keep it</Btn></div>
+        </div>
+      )}
+    </Dialog>
+  );
+}

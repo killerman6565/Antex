@@ -39,7 +39,7 @@ router.get("/board", view, async (req, res) => {
     res.json({
       now: new Date().toISOString(), dept, scope: await scopeOf(req),
       calendar: Object.fromEntries([...ctx.depts.values()].map((d: any) => [d.key, { minutesPerDay: Number(d.minutes_per_day), workDays: Number(d.work_days), dayStart: d.day_start, name: d.name, colour: d.colour, lanes: !!d.lanes }])),
-      machines: mach.map((m: any) => ({ code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status })),
+      machines: mach.map((m: any) => ({ code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, downReason: m.status === "down" ? String(m.notes || "") : "" })),
       jobs: jobs.filter((j) => j.status !== "queued"), queue: jobs.filter((j) => j.status === "queued" && j.kind === "main"),
       counts: { draft: jobs.filter((j) => j.status === "draft").length, late: jobs.filter((j) => j.risk === "late").length, atRisk: jobs.filter((j) => j.risk === "at_risk").length, queued: jobs.filter((j) => j.status === "queued").length },
     });

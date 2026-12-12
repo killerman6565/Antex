@@ -26,7 +26,8 @@ export async function loadCtx(): Promise<Ctx> {
       FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' GROUP BY j.product_code`),
   ]);
   const rates = new Map<string, { rate: number; runs: number }>();
-  for (const r of rateRows) if (r.headmin > 0) rates.set(r.code, { rate: r.metres / r.headmin, runs: r.runs });
+  // shortcut: under 30 head-minutes a run is too short to trust (a test run once gave 1.9 million m/min); raise or make it a setting if short products need it
+  for (const r of rateRows) if (r.headmin >= 30) rates.set(r.code, { rate: r.metres / r.headmin, runs: r.runs });
   const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
   return {
     now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),

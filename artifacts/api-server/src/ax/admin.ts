@@ -14,7 +14,8 @@ const TABLES: Record<string, string> = {
   material_ledger: "SELECT * FROM ax_mat_txns ORDER BY id", bom: "SELECT * FROM ax_bom ORDER BY 1, 2", products: "SELECT * FROM ax_products ORDER BY code", customers: "SELECT id, name, active FROM ax_customers ORDER BY name",
   machines: "SELECT * FROM ax_machines ORDER BY sort", people: "SELECT clock, name, dept, shift, role, lang, active FROM ax_people ORDER BY name", events: "SELECT * FROM ax_events ORDER BY id",
 };
-const cell = (v: unknown): string => { if (v === null || v === undefined) return ""; const s = v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const cell = (v: unknown): string => { if (v === null || v === undefined) return ""; let s = v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // a text value that starts like a formula stays text in Excel
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export const toCsv = (rows: any[]): string => { if (!rows.length) return ""; const cols = Object.keys(rows[0]); return "\uFEFF" + [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n"; };
 
 router.get("/export", admin, async (_req, res) => {

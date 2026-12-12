@@ -1,0 +1,39 @@
+import { Redirect } from "wouter";
+import { PageHead, Notice } from "@/components/erp";
+import { AdminOnly } from "@/lib/permissions";
+import { useLookups } from "../shared";
+import { TabBar } from "../reports/kit";
+import Products from "../masters/products";
+import { Departments, Machines, Packaging, Reasons, Routes } from "../masters/tables";
+import { Checklists, Customers, People } from "../masters/people";
+import { Admin, Settings } from "../masters/settings";
+
+// Masters (administrators): the lists everything else is built on. One tab each, as links (/masters/<tab>).
+const TABS = [["products", "Products"], ["machines", "Machines"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["settings", "Settings"], ["admin", "Admin"]] as const;
+
+export default function Masters({ tab }: { tab?: string }) {
+  const { lookups, err, reload } = useLookups();
+  if (!TABS.some((t) => t[0] === tab)) return <Redirect to="/masters/products" />;
+  const lk = lookups;
+  return (
+    <AdminOnly>
+      <PageHead title="Masters" sub="The lists and numbers the whole system works from." />
+      <TabBar label="Masters" active={tab!} tabs={TABS.map(([k, l]) => ({ key: k, label: l, href: "/masters/" + k }))} />
+      <Notice>{err}</Notice>
+      {tab === "admin" ? <Admin /> : !lk ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
+        <>
+          {tab === "products" && <Products lk={lk} />}
+          {tab === "machines" && <Machines lk={lk} reloadLk={reload} />}
+          {tab === "departments" && <Departments lk={lk} reloadLk={reload} />}
+          {tab === "routes" && <Routes lk={lk} reloadLk={reload} />}
+          {tab === "packaging" && <Packaging lk={lk} reloadLk={reload} />}
+          {tab === "reasons" && <Reasons lk={lk} reloadLk={reload} />}
+          {tab === "people" && <People lk={lk} />}
+          {tab === "customers" && <Customers />}
+          {tab === "checklists" && <Checklists lk={lk} />}
+          {tab === "settings" && <Settings lk={lk} reloadLk={reload} />}
+        </>
+      )}
+    </AdminOnly>
+  );
+}

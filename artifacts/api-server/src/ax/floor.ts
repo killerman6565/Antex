@@ -234,8 +234,10 @@ router.post("/rejects", floor, async (req, res) => {
     const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
     const kg = num(b.kg); if (!kg || kg <= 0) throw bad("Enter the weight in kilograms.");
     const reason = text(b.reason, 80); if (!reason) throw bad("Choose a reason.");
-    const j = b.jobId ? (await query("SELECT j.*, p.piece_weight_gpm AS pgpm FROM ax_jobs j LEFT JOIN ax_products p ON p.code = j.product_code WHERE j.id = $1", [int(b.jobId)]))[0] : null;
-    if (b.jobId && !j) throw missing("Job");
+    // a packing reject names the order line; it is booked to that line's latest main job
+    const jobId = b.jobId ? int(b.jobId) : b.lineId ? Number(((await query("SELECT id FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status <> 'cancelled' ORDER BY id DESC LIMIT 1", [int(b.lineId)]))[0] || {}).id || 0) : 0;
+    const j = jobId ? (await query("SELECT j.*, p.piece_weight_gpm AS pgpm FROM ax_jobs j LEFT JOIN ax_products p ON p.code = j.product_code WHERE j.id = $1", [jobId]))[0] : null;
+    if (jobId && !j) throw missing("Job");
     const gpm = j ? Number(j.piece_weight_gpm ?? j.pgpm ?? 0) : 0;
     const stage = b.stage === "packing" ? "packing" : "machine";
     const r = await query("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, head, kg, metres, reason, rework, operator, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id", [j ? j.id : null, j ? j.order_id : null, j ? j.line_id : null, j ? j.product_code : text(b.productCode, 60), j ? j.machine : text(b.machine, 40), j ? j.dept : text(b.dept, 30), stage, b.head ? int(b.head) : null, kg, gpm > 0 ? Math.round(rejectMetres(kg, gpm) * 10) / 10 : 0, reason, bool(b.rework), who, text(b.note, 200)]);

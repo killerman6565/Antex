@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from "react";
+import { rateFromStopwatch } from "@workspace/production-calc/antex";
+import { axApi, send, fmtDay, fmtM, usePoll } from "../shared";
+import type { Lookups } from "../types";
+import { Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
+
+// One machine: the job card on the left, one big button for each thing the operator does. Each action is a screen of its own so there is one task at a time.
+type View = "main" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed";
+const WASTE_FALLBACK = ["Beam row", "Weft", "Warping", "Bobbins", "Spandex tail", "Yarn ends"];
+const input = "min-h-[60px] w-full rounded-xl border-2 border-gray-400 px-3 text-2xl";
+
+export default function MachineScreen({ code, lookups, onHome }: { code: string; lookups: Lookups | null; onHome: () => void }) {
+  const { t, op } = useTab();
+  const { data: tile, err, reload } = usePoll<Tile>(() => axApi("/floor/machines/" + encodeURIComponent(code)), 8000, [code]);
+  const [view, setView] = useState<View>("main"); const [now, setNow] = useState(Date.now());
+  useEffect(() => { const i = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(i); }, []);
+  useEffect(() => setView("main"), [code]);
+  if (!tile) return <div className="p-6 text-2xl">{err ? <Banner err={err} /> : t("Loading...")}</div>;
+
+  const job: TileJob | undefined = tile.running.find((j) => j.status === "running") || tile.running[0];
+  const setupJob = job || tile.next[0];
+  const back = () => { setView("main"); reload(); };
+  const props = { tile, job, setupJob, lookups, done: back, back: () => setView("main"), reload };
+  const tone = tileTone(tile, now); const col = TONE[tone.tone];
+  const machineStop = tile.stops.find((s) => s.scope === "machine");
+
+  if (view === "start") return <Wrap><ViewHead title={t("Start the job")} onBack={props.back} /><StartView {...props} /></Wrap>;
+  if (view === "setup") return <Wrap><ViewHead title={t("Set-up")} onBack={props.back} /><SetupView {...props} /></Wrap>;
+  if (view === "output") return <Wrap><ViewHead title={t("Output")} onBack={props.back} /><OutputView {...props} /></Wrap>;
+  if (view === "stop") return <Wrap><ViewHead title={t("Why did it stop?")} onBack={props.back} /><StopView {...props} /></Wrap>;
+  if (view === "reject") return <Wrap><ViewHead title={t("Reject or rework")} onBack={props.back} /><RejectView {...props} /></Wrap>;
+  if (view === "waste") return <Wrap><ViewHead title={t("Waste")} onBack={props.back} /><WasteView {...props} /></Wrap>;
+  if (view === "checks") return <Wrap><ViewHead title={t("Checks")} onBack={props.back} /><ChecksView {...props} /></Wrap>;
+  if (view === "finish") return <Wrap><ViewHead title={t("Finish the job")} onBack={props.back} /><FinishView {...props} done={() => { setView("packed"); reload(); }} /></Wrap>;
+  if (view === "packed") return (
+    <Wrap><div className="mx-auto mt-10 max-w-xl rounded-3xl border-4 border-green-700 bg-green-50 p-8 text-center">
+      <div aria-hidden className="text-8xl">✔ ▣</div><div className="mt-3 text-4xl font-bold">{t("Job finished")}</div><div className="mt-2 text-3xl">{t("Take it to Packing")}</div>
+      <Big kind="primary" className="mt-6 w-full" onClick={onHome}>{t("Home")}</Big></div></Wrap>
+  );
+
+  return (
+    <Wrap>
+      <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl p-3" style={{ background: col.bg, color: col.text }}>
+        <div className="text-3xl font-bold">{tile.name}</div><div className="text-3xl font-bold"><span aria-hidden>{col.icon}</span> {t(tone.word)}</div>
+      </div>
+      {err && <Banner err={err} />}
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+        <div className="space-y-3">
+          <JobCard job={job} next={tile.next[0]} />
+          {machineStop && <StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} />}
+          {tile.stops.filter((s) => s.scope === "head").map((s) => <StopClock key={s.id} stop={s} now={now} label={t("Head {} running again", s.lane ?? 1)} reload={reload} />)}
+        </div>
+        <div className="grid grid-cols-2 gap-3 self-start">
+          <Big kind="primary" icon="▶" onClick={() => setView("start")} disabled={!!machineStop}>{t("Start")}</Big>
+          <Big kind={setupJob && !setupJob.setupAt ? "amber" : "blue"} icon="⚙" onClick={() => setView("setup")} disabled={!setupJob}>{t("Set-up")}</Big>
+          <Big kind="primary" icon="＋" onClick={() => setView("output")} disabled={!job}>{t("Output")}</Big>
+          <Big kind="danger" icon="■" onClick={() => setView("stop")} disabled={!!machineStop || !tile.running.length}>{t("Stop")}</Big>
+          <Big icon="✕" onClick={() => setView("reject")}>{t("Reject")}</Big>
+          <Big icon="⌫" onClick={() => setView("waste")}>{t("Waste")}</Big>
+          <Big icon="☑" onClick={() => setView("checks")}>{t("Checks")}</Big>
+          <Big kind="blue" icon="⚑" onClick={() => setView("finish")} disabled={!job}>{t("Finish")}</Big>
+        </div>
+      </div>
+    </Wrap>
+  );
+}
+const Wrap = ({ children }: { children: React.ReactNode }) => <div className="mx-auto max-w-[1100px] p-3 pb-28">{children}</div>;
+
+type VP = { tile: Tile; job?: TileJob; setupJob?: TileJob; lookups: Lookups | null; done: () => void; back: () => void; reload: () => void };
+
+function JobCard({ job, next }: { job?: TileJob; next?: TileJob }) {
+  const { t } = useTab();
+  if (!job) return <Panel><div className="text-2xl font-bold text-gray-500">{t("No job")}</div>{next && <div className="mt-2 text-xl">{t("Next job")}: <b>{next.no}</b> {next.productCode} · {next.customer}</div>}</Panel>;
+  const pct = job.metres ? Math.min(100, Math.round((job.producedM / job.metres) * 100)) : 0; const left = Math.max(0, job.metres - job.producedM);
+  return (
+    <Panel>
+      <div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold leading-tight">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
+      <div className="my-3 h-8 overflow-hidden rounded-lg bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div>
+      <div className="grid grid-cols-3 gap-2 text-center"><Fig l={t("Target")} v={fmtM(job.metres)} /><Fig l={t("Made")} v={fmtM(job.producedM)} /><Fig l={t("Left")} v={fmtM(left)} /></div>
+      <div className="mt-2 flex justify-between text-xl"><span>{t("Due")}: <b>{fmtDay(job.due)}</b></span><span>{t("Heads")}: <b>{job.heads}</b></span></div>
+    </Panel>
+  );
+}
+const Fig = ({ l, v }: { l: string; v: string }) => <div className="rounded-lg bg-gray-100 p-2"><div className="text-base text-gray-600">{l}</div><div className="text-2xl font-bold tabular-nums">{v}</div></div>;
+
+/** The running stop clock with the button the operator presses when the machine runs again. */
+function StopClock({ stop, now, label, reload }: { stop: Tile["stops"][number]; now: number; label: string; reload: () => void }) {
+  const { op } = useTab(); const a = useAct();
+  return (
+    <div className="rounded-2xl border-4 border-amber-500 bg-amber-50 p-3">
+      <div className="text-2xl font-bold">▲ {useTab().t(stop.reason)}</div>
+      {/* the clock compares the tablet's time with the server's start time; fine unless the tablet clock is wrong */}
+      <div className="my-1 text-6xl font-bold tabular-nums" aria-live="off">{mmss(now - new Date(stop.startedAt).getTime())}</div>
+      <Banner err={a.err} />
+      <Big kind="primary" icon="▶" className="w-full" disabled={a.busy} onClick={() => a.run(async () => { await axApi("/floor/stops/" + stop.id + "/resume", send("POST", { operator: op.label })); reload(); })}>{label}</Big>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- start
+function StartView({ tile, done }: VP) {
+  const { t, op } = useTab(); const a = useAct();
+  const stopped = tile.stops.some((s) => s.scope === "machine");
+  const list = [...tile.running.filter((j) => j.status !== "running"), ...tile.next];
+  return (
+    <div>
+      <Banner err={a.err} />
+      {stopped && <div className="mb-3 rounded-xl bg-amber-100 p-3 text-xl">{t("Machine is stopped. Press 'Machine is running again' first.")}</div>}
+      {!list.length && <div className="p-4 text-2xl text-gray-600">{t("No job is waiting for this machine")}</div>}
+      <div className="space-y-3">{list.map((j, i) => (
+        <Big key={j.id} kind={i === 0 ? "primary" : "plain"} className="w-full !justify-start !text-left" disabled={a.busy || stopped} onClick={() => a.run(async () => { await axApi("/floor/jobs/" + j.id + "/start", send("POST", { operator: op.label, machine: tile.code, heads: j.heads, lane: j.lane })); done(); })}>
+          <span className="flex items-center gap-3"><span className="text-3xl">{i + 1}</span><span><span className="block">{j.no} · {j.productCode}</span><span className="block text-lg font-normal">{j.customer} · {fmtM(j.metres)} · {fmtDay(j.due)}</span></span></span></Big>
+      ))}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- set-up
+function useCard(jobId?: number) {
+  const [card, setCard] = useState<any>(null); const [err, setErr] = useState("");
+  useEffect(() => { setCard(null); if (jobId) axApi("/plan/jobs/" + jobId + "/card").then(setCard).catch((e) => setErr(e.message || "No connection.")); }, [jobId]);
+  return { card, err };
+}
+// What the setter fills in on the machine. The speed and the piece weight come from the stopwatch and the sample, so they are not typed here.
+const SKIP_RESULT = ["setBy", "startAt", "finishAt", "runSpeed", "pieceWeight"];
+function SetupView({ setupJob, back }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const { card, err } = useCard(setupJob?.id);
+  const [vals, setVals] = useState<Record<string, string>>({}); const [sg, setSg] = useState(""), [sm, setSm] = useState("1"), [swM, setSwM] = useState("10");
+  const [t0, setT0] = useState<number | null>(null); const [sec, setSec] = useState<number | null>(null); const [tick, setTick] = useState(0); const [result, setResult] = useState<number | null>(null);
+  const loaded = useRef(false);
+  useEffect(() => { if (card && !loaded.current) { loaded.current = true; setVals(Object.fromEntries(Object.entries(card.setup.values || {}).map(([k, v]) => [k, String(v)]))); } }, [card]);
+  useEffect(() => { if (t0 === null) return; const i = window.setInterval(() => setTick(Date.now()), 100); return () => window.clearInterval(i); }, [t0]);
+  if (!setupJob) return null;
+  const fields: { key: string; label: string; type: string; unit?: string }[] = card ? [...card.setup.fields, ...card.setup.resultFields.filter((f: any) => !SKIP_RESULT.includes(f.key))] : [];
+  const elapsed = t0 !== null ? (tick - t0) / 1000 : sec; const perHead = sec && Number(swM) > 0 ? Math.round(rateFromStopwatch(sec, Number(swM)) * 100) / 100 : null;
+  const save = () => a.run(async () => {
+    const values = Object.fromEntries(Object.entries({ ...vals, setBy: op.label }).filter(([, v]) => String(v).trim()));
+    const r = await axApi<{ ratePerHead: number | null }>("/floor/jobs/" + setupJob.id + "/setup", send("POST", { operator: op.label, values, sampleG: Number(sg) > 0 && Number(sm) > 0 ? Number(sg) : undefined, sampleM: Number(sg) > 0 && Number(sm) > 0 ? Number(sm) : undefined, stopwatchSec: sec || undefined, stopwatchM: sec ? Number(swM) || 10 : undefined }));
+    setResult(r.ratePerHead ?? -1); window.scrollTo(0, 0);
+  });
+  return (
+    <div className="space-y-4">
+      <div className="text-xl text-gray-600">{setupJob.no} · {setupJob.productCode}</div>
+      <Banner err={a.err || err} />
+      {result !== null && <div role="status" className="rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {t("Set-up saved. Speed per head:")} {result > 0 ? result + " " + t("m per minute") : "-"}</div>}
+      <Panel>
+        <div className="mb-2 text-2xl font-bold">{t("Speed per head")}</div>
+        <div className="mb-3 text-xl">{t("Press start at the first metre and stop at 10 m")}</div>
+        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+          <div className="text-center text-7xl font-bold tabular-nums" aria-live="off">{elapsed === null ? "0.0" : elapsed.toFixed(1)} <span className="text-3xl">s</span></div>
+          <div className="flex gap-2">{t0 === null ? <Big kind="primary" icon="▶" onClick={() => { setSec(null); setT0(Date.now()); setTick(Date.now()); }}>{t("Start")}</Big> : <Big kind="danger" icon="■" onClick={() => { setSec(Math.round(((Date.now() - t0) / 1000) * 10) / 10); setT0(null); }}>{t("Stop")}</Big>}
+            <Big onClick={() => { setT0(null); setSec(null); }}>{t("Reset")}</Big></div>
+        </div>
+        <div className="mt-3 grid items-center gap-3 sm:grid-cols-2"><label className="text-xl font-semibold">{t("Metres run")}<input className={input} inputMode="decimal" value={swM} onChange={(e) => setSwM(e.target.value)} /></label>
+          <div className="rounded-xl bg-gray-100 p-3 text-center"><div className="text-lg">{t("Speed per head")}</div><div className="text-4xl font-bold tabular-nums">{perHead ?? "-"} <span className="text-xl">{t("m per minute")}</span></div>
+            {perHead && setupJob.heads > 1 && <div className="text-lg">{t("All heads")}: {Math.round(perHead * setupJob.heads * 100) / 100}</div>}</div></div>
+      </Panel>
+      <Panel><div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xl font-semibold">{t("Sample weight (g)")}<input className={input} inputMode="decimal" value={sg} onChange={(e) => setSg(e.target.value)} /></label>
+        <label className="text-xl font-semibold">{t("Sample length (m)")}<input className={input} inputMode="decimal" value={sm} onChange={(e) => setSm(e.target.value)} /></label></div></Panel>
+      <Panel><div className="grid gap-3 sm:grid-cols-2">{!card && !err && <div className="text-xl">{t("Loading...")}</div>}
+        {fields.map((f) => <label key={f.key} className="text-xl font-semibold">{f.label}{f.unit ? " (" + f.unit + ")" : ""}<input className={input} inputMode={f.type === "number" ? "decimal" : "text"} value={vals[f.key] || ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} /></label>)}</div></Panel>
+      <div className="grid grid-cols-2 gap-3"><Big onClick={back}>{t("Back")}</Big><Big kind="primary" icon="✔" disabled={a.busy} onClick={save}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- output
+function OutputView({ job, done }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(""); const [total, setTotal] = useState(false); const [res, setRes] = useState<{ producedM: number; warn: string } | null>(null);
+  if (!job) return null;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div>
+        <div className="mb-2 text-xl text-gray-600">{job.no} · {fmtM(job.producedM)} / {fmtM(job.metres)}</div>
+        <div className="mb-3 grid grid-cols-2 gap-2"><Big kind={!total ? "blue" : "plain"} onClick={() => setTotal(false)}>{t("Add metres")}</Big><Big kind={total ? "blue" : "plain"} onClick={() => setTotal(true)}>{t("Counter reading")}</Big></div>
+        <Banner err={a.err} />
+        {res && <div role="status" className={"mb-3 rounded-xl border-4 p-3 text-2xl font-bold " + (res.warn ? "border-amber-500 bg-amber-50" : "border-green-700 bg-green-50")}>{res.warn ? "▲ " + res.warn : "✔ " + t("Saved")}<div className="text-xl">{t("Total on the job")}: {fmtM(res.producedM)}</div></div>}
+      </div>
+      <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
+        <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !v} onClick={() => a.run(async () => {
+          const r = await axApi<{ producedM: number; warn: string }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, [total ? "total" : "metres"]: Number(v) })); setRes(r); setV(""); done_(r);
+        })}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
+    </div>
+  );
+  function done_(r: { warn: string }) { if (!r.warn) window.setTimeout(done, 1200); }
+}
+
+// ---------------------------------------------------------------- stop
+function StopView({ tile, lookups, done }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [heads, setHeads] = useState(false); const [sel, setSel] = useState<number[]>([]);
+  const reasons = (lookups?.reasons || []).filter((r) => r.kind === "stop" && (!r.dept || r.dept === tile.dept));
+  const taken = tile.stops.filter((s) => s.scope === "head").map((s) => s.lane);
+  const stop = (reasonId: number) => a.run(async () => {
+    if (!heads) { await axApi("/floor/machines/" + tile.code + "/stop", send("POST", { operator: op.label, reasonId })); done(); return; }
+    // the API records one stop for each head, so one request each; a head that saved is dropped from the selection so a retry does not repeat it
+    for (const lane of [...sel]) { await axApi("/floor/machines/" + tile.code + "/stop", send("POST", { operator: op.label, reasonId, scope: "head", lane })); setSel((s) => s.filter((x) => x !== lane)); }
+    done();
+  });
+  return (
+    <div>
+      <Banner err={a.err} />
+      {tile.heads > 1 && <div className="mb-3 grid grid-cols-2 gap-2"><Big kind={!heads ? "blue" : "plain"} onClick={() => setHeads(false)}>{t("Whole machine")}</Big><Big kind={heads ? "blue" : "plain"} onClick={() => setHeads(true)}>{t("Some heads")}</Big></div>}
+      {heads && <div className="mb-3"><div className="mb-1 text-xl font-semibold">{t("Which heads stopped?")} ({sel.length})</div>
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">{Array.from({ length: tile.heads }, (_, i) => i + 1).map((n) => <Big key={n} kind={sel.includes(n) ? "amber" : "plain"} disabled={taken.includes(n)} onClick={() => setSel(sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n])} className="!text-3xl">{sel.includes(n) ? "✔ " : ""}{n}</Big>)}</div></div>}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{reasons.map((r, i) => <Big key={r.id} disabled={a.busy || (heads && !sel.length)} onClick={() => stop(r.id)} className="min-h-[84px] !text-white" style={{ background: ["#b91c1c", "#c2410c", "#a16207", "#0f766e", "#1d4ed8", "#6d28d9", "#be185d"][i % 7] }}>{t(r.name)}</Big>)}</div>
+      {!reasons.length && <div className="p-4 text-xl">{t("Loading...")}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- reject and waste
+function RejectView({ tile, job, lookups, done }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const { card } = useCard(job?.id);
+  const [reason, setReason] = useState(""); const [rework, setRework] = useState(false); const [unit, setUnit] = useState<"kg" | "m">("kg"); const [v, setV] = useState(""); const [note, setNote] = useState("");
+  const gpm: number | null = card ? card.pieceWeightGpm : null; const reasons = (lookups?.reasons || []).filter((r) => r.kind === "reject" && (!r.dept || r.dept === tile.dept));
+  const kg = unit === "kg" ? Number(v) : gpm ? (Number(v) * gpm) / 1000 : 0;
+  return (
+    <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
+      <div>
+        <Banner err={a.err} />
+        <div className="mb-3 grid grid-cols-2 gap-2"><Big kind={!rework ? "danger" : "plain"} onClick={() => setRework(false)}>{t("Reject")}</Big><Big kind={rework ? "amber" : "plain"} onClick={() => setRework(true)}>{t("Rework")}</Big></div>
+        <div className="mb-1 text-xl font-semibold">{t("Reason")}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{reasons.map((r) => <Big key={r.id} kind={reason === r.name ? "blue" : "plain"} onClick={() => setReason(r.name)} className="min-h-[72px] !text-lg">{reason === r.name ? "✔ " : ""}{t(r.name)}</Big>)}</div>
+        <label className="mt-3 block text-xl font-semibold">{t("Note")}<input className={input} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} /></label>
+      </div>
+      <div>
+        <div className="mb-2 grid grid-cols-2 gap-2"><Big kind={unit === "kg" ? "blue" : "plain"} onClick={() => setUnit("kg")}>{t("Weight (kg)")}</Big><Big kind={unit === "m" ? "blue" : "plain"} disabled={!gpm} onClick={() => setUnit("m")}>{t("Length (m)")}</Big></div>
+        {!gpm && card && <div className="mb-2 text-base text-gray-700">{t("No weight per metre is set, so use kilograms.")}</div>}
+        <NumShow value={v} unit={unit} /><NumPad value={v} onChange={setV} />
+        <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !reason || !(kg > 0)} onClick={() => a.run(async () => { await axApi("/floor/rejects", send("POST", { operator: op.label, jobId: job?.id, machine: tile.code, dept: tile.dept, kg: Math.round(kg * 1000) / 1000, reason, rework, note })); done(); })}>{a.busy ? t("Saving...") : t("Save")}</Big>
+      </div>
+    </div>
+  );
+}
+
+function WasteView({ tile, job, lookups, done }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [cat, setCat] = useState(""); const [v, setV] = useState("");
+  const cats = (lookups?.reasons || []).filter((r) => r.kind === "waste" && (!r.dept || r.dept === tile.dept)).map((r) => r.name); const list = cats.length ? cats : WASTE_FALLBACK;
+  return (
+    <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
+      <div><Banner err={a.err} /><div className="mb-1 text-xl font-semibold">{t("Type of waste")}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{list.map((c) => <Big key={c} kind={cat === c ? "blue" : "plain"} onClick={() => setCat(c)} className="min-h-[72px]">{cat === c ? "✔ " : ""}{c}</Big>)}</div></div>
+      <div><NumShow value={v} unit="kg" /><NumPad value={v} onChange={setV} />
+        <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !cat || !(Number(v) > 0)} onClick={() => a.run(async () => { await axApi("/floor/waste", send("POST", { operator: op.label, dept: tile.dept, machine: tile.code, jobId: job?.id, category: cat, kg: Number(v) })); done(); })}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- checks
+type Due = { code: string; text: string; slot: string };
+function ChecksView({ tile, job }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [due, setDue] = useState<Due[] | null>(null); const [bad, setBad] = useState(""); const [note, setNote] = useState(""); const [loadErr, setLoadErr] = useState("");
+  const load = () => axApi<{ due: Due[] }>("/floor/checklists/due?dept=" + tile.dept + "&machine=" + encodeURIComponent(tile.code)).then((r) => setDue(r.due)).catch((e) => setLoadErr(e.message || "No connection."));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const post = (d: Due, ok: boolean) => a.run(async () => {
+    await axApi("/floor/checklists/" + encodeURIComponent(d.code), send("POST", { operator: op.label, machine: tile.code, jobId: job?.id, slot: d.slot, values: ok ? { result: "ok" } : { result: "not ok", note } }));
+    setBad(""); setNote(""); await load();
+  });
+  return (
+    <div className="space-y-3">
+      <Banner err={a.err || loadErr} />
+      {!due && !loadErr && <div className="text-xl">{t("Loading...")}</div>}
+      {due && !due.length && <Panel><div className="text-3xl font-bold">✔ {t("Nothing is due now")}</div></Panel>}
+      {due?.map((d) => (
+        <Panel key={d.code + d.slot}>
+          <div className="text-2xl font-bold">{d.code}</div><div className="text-lg text-gray-600">{d.text} · {t("Due at {}", d.slot)}</div>
+          {bad === d.code + d.slot ? (
+            <div className="mt-3"><label className="block text-xl font-semibold">{t("What is wrong?")}<input className={input} autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></label>
+              <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={() => setBad("")}>{t("Cancel")}</Big><Big kind="danger" disabled={a.busy || !note.trim()} onClick={() => post(d, false)}>{t("Save")}</Big></div></div>
+          ) : <div className="mt-3 grid grid-cols-2 gap-3"><Big kind="primary" icon="✔" disabled={a.busy} onClick={() => post(d, true)}>{t("OK")}</Big><Big kind="danger" icon="✕" disabled={a.busy} onClick={() => { setBad(d.code + d.slot); setNote(""); }}>{t("Not OK")}</Big></div>}
+        </Panel>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- finish
+function FinishView({ job, done, back }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(job ? String(job.producedM) : "");
+  if (!job) return null;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div><Panel><div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
+        <div className="mt-3 text-xl">{t("Metres made in total")}</div></Panel><Banner err={a.err} /></div>
+      <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
+        <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={back}>{t("Cancel")}</Big><Big kind="blue" icon="⚑" disabled={a.busy || v === ""} onClick={() => a.run(async () => { await axApi("/floor/jobs/" + job.id + "/finish", send("POST", { operator: op.label, total: Number(v) })); done(); })}>{a.busy ? t("Saving...") : t("Finish")}</Big></div></div>
+    </div>
+  );
+}

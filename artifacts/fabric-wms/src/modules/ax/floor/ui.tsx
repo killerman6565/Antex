@@ -1,0 +1,66 @@
+import { createContext, useContext, useState, type ReactNode } from "react";
+import type { TFn, TLang } from "./tabletText";
+
+// Building blocks for the tablet: big touch targets (at least 56 px), colour plus icon plus one short word, nothing small.
+export type Operator = { clock: string; name: string; label: string; lang: TLang };
+export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
+export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
+export type Tile = { code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
+
+export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang }>(null as any);
+export const useTab = () => useContext(Ctx);
+
+export type Tone = "green" | "amber" | "red" | "grey";
+export const TONE: Record<Tone, { bg: string; text: string; icon: string }> = {
+  green: { bg: "#16a34a", text: "#fff", icon: "●" }, amber: { bg: "#f59e0b", text: "#111", icon: "▲" }, red: { bg: "#dc2626", text: "#fff", icon: "■" }, grey: { bg: "#6b7280", text: "#fff", icon: "○" },
+};
+/** Colour for a tile: red down, red stopped 30+ min or late, amber stopped or waiting, green running, grey idle. */
+export function tileTone(t: Tile, now: number): { tone: Tone; word: string } {
+  if (t.state === "down") return { tone: "red", word: "Down" };
+  const ms = t.stops.find((s) => s.scope === "machine");
+  if (ms) return now - new Date(ms.startedAt).getTime() >= 30 * 60000 ? { tone: "red", word: "Stopped" } : { tone: "amber", word: "Stopped" };
+  if (t.stops.length) return { tone: "amber", word: "Stopped" };
+  const j = t.running.find((x) => x.status === "running");
+  // shortcut: late = planned end after the end of the due day (the board also allows a buffer), use /tv risk if this needs to match exactly
+  if (j) return j.due && j.plannedEnd && new Date(j.plannedEnd).getTime() > new Date(j.due).getTime() + 24 * 3600e3 ? { tone: "red", word: "Late" } : { tone: "green", word: "Running" };
+  if (t.running.length) return { tone: "amber", word: "Paused" };
+  return t.next.length ? { tone: "amber", word: "Waiting" } : { tone: "grey", word: "Idle" };
+}
+
+export const mmss = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600); const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0"), ss = String(s % 60).padStart(2, "0"); return h ? h + ":" + mm + ":" + ss : mm + ":" + ss; };
+
+const KIND = { primary: "bg-green-700 text-white", plain: "bg-white text-gray-900 border-2 border-gray-300", danger: "bg-red-600 text-white", amber: "bg-amber-400 text-gray-900", blue: "bg-blue-700 text-white" };
+export function Big({ kind = "plain", icon, className = "", style, children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof KIND; icon?: string }) {
+  return <button type="button" {...p} style={style} className={"flex min-h-[64px] items-center justify-center gap-2 rounded-xl px-4 py-3 text-xl font-bold leading-tight focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-[0.98] disabled:opacity-40 " + KIND[kind] + " " + className}>{icon && <span aria-hidden className="text-3xl">{icon}</span>}<span>{children}</span></button>;
+}
+
+/** Shown when a request fails. The entered values stay on screen. shortcut: no offline queue, the person must press again when the network is back. */
+export function Banner({ err, onClose }: { err: string; onClose?: () => void }) {
+  const { t } = useTab(); if (!err) return null;
+  return <div role="alert" className="mb-3 flex items-start gap-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-lg text-red-900"><span aria-hidden className="text-3xl">⚠</span><div className="flex-1"><div className="font-bold">{t("Not saved, try again")}</div><div>{t(err)}</div><div className="text-base">{t("Your numbers are kept.")}</div></div>{onClose && <button type="button" onClick={onClose} aria-label="Close" className="min-h-[56px] min-w-[56px] text-3xl">✕</button>}</div>;
+}
+
+/** One action at a time: disables buttons while saving and turns a failed request into a banner. */
+export function useAct() {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const run = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (busy) return undefined; setBusy(true); setErr("");
+    try { return await fn(); } catch (e: any) { setErr(e && e.message ? (e.message === "Failed to fetch" ? "No connection." : e.message) : "No connection."); return undefined; } finally { setBusy(false); }
+  };
+  return { busy, err, setErr, run };
+}
+
+/** Big number pad for metres and kilograms. */
+export function NumPad({ value, onChange, decimal = true }: { value: string; onChange: (v: string) => void; decimal?: boolean }) {
+  const key = (k: string) => onChange(k === "<" ? value.slice(0, -1) : k === "." ? (value.includes(".") ? value : (value || "0") + ".") : value.length < 9 ? (value === "0" && decimal ? k : value + k) : value);
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", decimal ? "." : "C", "0", "<"];
+  return <div className="grid grid-cols-3 gap-2" role="group" aria-label="Number pad">{keys.map((k) => <button key={k} type="button" aria-label={k === "<" ? "Delete" : k === "C" ? "Clear" : k} onClick={() => (k === "C" ? onChange("") : key(k))} className="min-h-[68px] rounded-xl border-2 border-gray-300 bg-white text-3xl font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-600 active:bg-gray-200">{k === "<" ? "⌫" : k === "C" ? "✕" : k}</button>)}</div>;
+}
+export const NumShow = ({ value, unit }: { value: string; unit?: string }) => <div className="mb-2 rounded-xl border-4 border-gray-800 bg-white px-4 py-3 text-right text-5xl font-bold tabular-nums">{value || "0"}{unit && <span className="ml-2 text-2xl text-gray-500">{unit}</span>}</div>;
+
+export function ViewHead({ title, onBack }: { title: string; onBack: () => void }) {
+  const { t } = useTab();
+  return <div className="mb-3 flex items-center gap-3"><Big icon="◀" onClick={onBack}>{t("Back")}</Big><h2 className="text-3xl font-bold">{title}</h2></div>;
+}
+
+export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) { return <div className={"rounded-2xl border-2 border-gray-300 bg-white p-4 " + className}>{children}</div>; }

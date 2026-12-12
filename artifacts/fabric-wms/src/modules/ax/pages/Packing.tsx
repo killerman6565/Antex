@@ -1,0 +1,245 @@
+import { useEffect, useRef, useState } from "react";
+import { PageHead, Notice, useLoad, inputCls } from "@/components/erp";
+import { axApi, send, useLookups, DeptButtons, fmtM, fmtNum, dueDay, saDayOf, todaySA } from "../shared";
+import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
+import { Dialog, NumPad } from "../packing/ui";
+import type { Unit, Packaging } from "../types";
+
+type Ready = { lineId: number; orderId: number; orderNo: string; customer: string; due: string | null; stockOrder: boolean; productCode: string; productName: string; dept: string; orderedM: number; madeM: number; packedM: number; units: number; rejectedM: number; availableM: number; pieceWeightGpm: number | null; packaging: string | null };
+type Calc = { targetGrossG?: number; toleranceG: number; check?: { status: "ok" | "low" | "high" | "none"; lowG: number; highG: number; diffG: number } };
+type Ask = { message: string; flags: Record<string, boolean> };
+type Reason = { kind: string; dept: string; name: string };
+
+const big = "h-14 rounded-lg px-4 text-lg font-semibold disabled:opacity-50";
+const primary = big + " bg-primary text-primary-foreground hover:opacity-90";
+const plain = big + " border-2 border-gray-300 bg-white text-gray-800 hover:bg-gray-50";
+
+export default function Packing(_p: any) {
+  const { lookups } = useLookups();
+  const size = asLabelSize(lookups?.settings.labelSize);
+  const [mode, setMode] = useState<"pieces" | "box">("pieces");
+  const [auto, setAuto] = useState(() => { try { return localStorage.getItem("ax.autoPrint") !== "0"; } catch { return true; } });
+  const setAutoSaved = (v: boolean) => { setAuto(v); try { localStorage.setItem("ax.autoPrint", v ? "1" : "0"); } catch { /* ignore */ } };
+  // a pop-up blocker can stop a print that starts without a tap, so say so and leave the Print button
+  const [printMsg, setPrintMsg] = useState("");
+  const print = (u: LabelUnit[]) => { setPrintMsg(printUnitLabels(u, size) ? "" : "The labels did not print (a pop-up was blocked or the sticker size was not confirmed). Press Print labels."); };
+
+  return (
+    <div>
+      <PageHead title="Packing" sub={"Labels print at " + size.replace("x", " x ") + " mm."}>
+        <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={auto} onChange={(e) => setAutoSaved(e.target.checked)} />Print labels straight after packing</label>
+      </PageHead>
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:max-w-md" role="group" aria-label="What are you packing">
+        <button type="button" aria-pressed={mode === "pieces"} className={mode === "pieces" ? primary : plain} onClick={() => setMode("pieces")}>Pack pieces</button>
+        <button type="button" aria-pressed={mode === "box"} className={mode === "box" ? primary : plain} onClick={() => setMode("box")}>Pack a box</button>
+      </div>
+      <Notice>{printMsg}</Notice>
+      {mode === "pieces" ? <PiecePacking packaging={lookups?.packaging || []} reasons={lookups?.reasons || []} depts={lookups?.departments || []} auto={auto} print={print} /> : <BoxPacking packaging={(lookups?.packaging || []).filter((p) => p.canHold)} auto={auto} print={print} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- pieces
+function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: Packaging[]; reasons: Reason[]; depts: { key: string; name: string; colour: string }[]; auto: boolean; print: (u: LabelUnit[]) => void }) {
+  const [dept, setDept] = useState(""); const [q, setQ] = useState(""); const [qd, setQd] = useState("");
+  const [sel, setSel] = useState<Ready | null>(null);
+  useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
+  const { data, err, reload } = useLoad<{ lines: Ready[] }>(() => axApi("/packing/ready?dept=" + encodeURIComponent(dept) + "&q=" + encodeURIComponent(qd)), [dept, qd]);
+  const live = sel ? data?.lines.find((l) => l.lineId === sel.lineId) ?? { ...sel, availableM: 0 } : null;
+
+  if (live) return <PackPanel line={live} packaging={packaging.filter((p) => !p.canHold)} reasons={reasons} auto={auto} print={print} reload={reload} back={() => setSel(null)} />;
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <DeptButtons value={dept} onChange={setDept} departments={depts} />
+        <div className="min-w-[220px] flex-1 sm:max-w-sm"><label className="sr-only" htmlFor="pk-search">Search order, customer or product</label><input id="pk-search" className={inputCls + " h-11 text-base"} placeholder="Search order, customer or product" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      <Notice>{err}</Notice>
+      {!data && !err ? <p className="text-gray-500">Loading the lines ready to pack...</p> : null}
+      {data && !data.lines.length ? <p className="rounded border border-gray-200 bg-white p-4 text-gray-600">Nothing is waiting to be packed{dept || qd ? " with this filter" : ""}. Metres appear here once a machine has made them.</p> : null}
+      <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {data?.lines.map((l) => {
+          const late = l.due && saDayOf(l.due) < todaySA();
+          return (
+            <li key={l.lineId}>
+              <button type="button" onClick={() => setSel(l)} className="min-h-[88px] w-full rounded-lg border-2 border-gray-200 bg-white p-3 text-left hover:border-primary focus:border-primary focus:outline-none">
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-base font-semibold">{l.customer}</div><div className="text-sm text-gray-600">{l.orderNo} &middot; {l.productCode}</div><div className="truncate text-sm text-gray-500">{l.productName}</div></div>
+                  <div className="shrink-0 text-right"><div className="text-2xl font-bold text-primary">{fmtM(l.availableM)}</div><div className="text-xs text-gray-500">to pack</div></div></div>
+                <div className="mt-1 text-xs text-gray-500">Made {fmtM(l.madeM)}, packed {fmtM(l.packedM)} of {fmtM(l.orderedM)} ordered &middot; <span className={late ? "font-semibold text-red-700" : ""}>{l.due ? (late ? "Late: due " : "Due ") + dueDay(saDayOf(l.due)) : "No due date"}</span></div>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { line: Ready; packaging: Packaging[]; reasons: Reason[]; auto: boolean; print: (u: LabelUnit[]) => void; reload: () => void; back: () => void }) {
+  const firstKey = packaging.some((p) => p.key === line.packaging) ? (line.packaging as string) : packaging[0]?.key || "";
+  const [pkKey, setPkKey] = useState(firstKey);
+  const pk = packaging.find((p) => p.key === pkKey);
+  const startM = (p?: Packaging) => String(p ? (line.availableM > 0 && line.availableM < p.defaultM ? Math.round(line.availableM * 10) / 10 : p.defaultM) : "");
+  const [metres, setMetres] = useState(() => startM(packaging.find((p) => p.key === firstKey)));
+  const [copies, setCopies] = useState(1); const [gross, setGross] = useState("");
+  const [calc, setCalc] = useState<Calc | null>(null);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [ask, setAsk] = useState<Ask | null>(null);
+  const [done, setDone] = useState<Unit[] | null>(null); const [rej, setRej] = useState(false);
+  const gpm = line.pieceWeightGpm; const m = Number(metres) || 0; const total = m * copies;
+  const over = total > line.availableM + Math.max(0.5, line.availableM * 0.005);
+
+  useEffect(() => {
+    if (!gpm || !pk || m <= 0) { setCalc(null); return; }
+    const t = setTimeout(() => { axApi("/packing/calc", send("POST", { metres: m, pieceWeightGpm: gpm, tareG: pk.tareG, grossG: gross ? Number(gross) : undefined })).then(setCalc).catch(() => setCalc(null)); }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m, gpm, pkKey, gross]);
+
+  const doPack = async (flags: Record<string, boolean> = {}) => {
+    setBusy(true); setErr(""); setAsk(null);
+    try {
+      const r = await axApi<{ units: Unit[] }>("/packing/units", send("POST", { lineId: line.lineId, packaging: pkKey, metres: m, copies, grossG: gross ? Number(gross) : undefined, ...flags }));
+      setDone(r.units); setGross(""); reload();
+      if (auto) print(r.units);
+    } catch (e: any) {
+      if (e.body?.needsConfirm) setAsk({ message: e.message, flags: { ...flags, ...(e.body.check ? { confirm: true } : { force: true }) } });
+      else setErr(e.message || "Could not pack");
+    } finally { setBusy(false); }
+  };
+  const status = calc?.check?.status;
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <button type="button" className={plain + " mb-3 h-12 text-base"} onClick={back}>&larr; Choose another line</button>
+      <div className="mb-3 rounded-lg border-2 border-gray-200 bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><div className="text-lg font-semibold">{line.customer}</div><div className="text-sm text-gray-600">{line.orderNo} &middot; {line.productCode}</div><div className="text-sm text-gray-500">{line.productName}</div></div>
+          <div className="text-right"><div className="text-3xl font-bold text-primary" aria-live="polite">{fmtM(line.availableM)}</div><div className="text-sm text-gray-600">left to pack of {fmtM(line.madeM)} made</div></div>
+        </div>
+      </div>
+      {done ? (
+        <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">
+          <div className="font-semibold text-green-900">Packed {done.length} {done.length === 1 ? "piece" : "pieces"}: {done.map((u) => u.label).join(", ")}</div>
+          <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={primary} onClick={() => print(done)}>Print labels</button><button type="button" className={plain} onClick={() => setDone(null)}>Next piece</button></div>
+        </div>
+      ) : null}
+      <Notice>{err}</Notice>
+      <div className="mb-3 grid gap-3 md:grid-cols-2">
+        <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
+          <div><div className="mb-1 text-sm font-medium text-gray-600">Packed as</div>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Packaging">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pkKey} className={p.key === pkKey ? primary : plain} onClick={() => { setPkKey(p.key); setMetres(startM(p)); }}>{p.name}</button>)}</div></div>
+          <div><label className="mb-1 block text-sm font-medium text-gray-600" htmlFor="pk-metres">Metres in each piece</label><input id="pk-metres" inputMode="decimal" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl font-semibold focus:border-primary focus:outline-none" value={metres} onChange={(e) => setMetres(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+          <div><div className="mb-1 text-sm font-medium text-gray-600">How many pieces</div>
+            <div className="flex items-center gap-2"><button type="button" aria-label="One fewer piece" className={plain + " w-16"} onClick={() => setCopies(Math.max(1, copies - 1))}>&minus;</button><div className="w-20 text-center text-3xl font-bold" aria-live="polite">{copies}</div><button type="button" aria-label="One more piece" className={plain + " w-16"} onClick={() => setCopies(Math.min(200, copies + 1))}>+</button>
+              <button type="button" className={plain + " flex-1 text-base"} onClick={() => setCopies(Math.max(1, Math.min(200, Math.floor(line.availableM / (m || 1)))))}>All left</button></div></div>
+          <div className="text-sm">This packs <b>{fmtM(total, total % 1 ? 1 : 0)}</b>.</div>
+          {over ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">That is more than the {fmtM(line.availableM)} made and not yet packed. You will be asked to confirm.</div> : null}
+          {!gpm ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This product has no weight per metre yet, so the scale check is off. You can still pack by metres.</div> : null}
+        </div>
+        <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
+          <NumPad label="Gross weight on the scale" unit="g" value={gross} onChange={setGross} />
+          {gpm && calc?.targetGrossG ? (
+            <div className={"rounded-lg border-2 p-3 " + (status === "ok" ? "border-green-600 bg-green-50 text-green-900" : status === "low" || status === "high" ? "border-red-600 bg-red-50 text-red-900" : "border-gray-300 bg-gray-50 text-gray-800")} role="status" aria-live="polite">
+              <div className="text-sm">Should weigh about <b>{weightText(calc.targetGrossG)}</b> (between {fmtNum(calc.check?.lowG ?? calc.targetGrossG - calc.toleranceG, 0)} and {fmtNum(calc.check?.highG ?? calc.targetGrossG + calc.toleranceG, 0)} g){pk ? ", with " + pk.name.toLowerCase() + " " + pk.tareG + " g" : ""}.</div>
+              {status === "ok" ? <div className="text-xl font-bold">&#10003; Weight is right</div> : status === "low" ? <div className="text-xl font-bold">&#10007; Too light by {fmtNum(Math.abs(calc.check!.diffG), 0)} g</div> : status === "high" ? <div className="text-xl font-bold">&#10007; Too heavy by {fmtNum(Math.abs(calc.check!.diffG), 0)} g</div> : <div className="text-sm">Weigh the piece to check it.</div>}
+              {copies > 1 && gross ? <div className="text-xs">This weight is used for every piece in this pack.</div> : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primary + " flex-1 text-xl"} disabled={busy || m <= 0 || !pkKey} onClick={() => doPack()}>{busy ? "Packing..." : "Pack " + copies + (copies === 1 ? " piece" : " pieces")}</button>
+        <button type="button" className={plain} onClick={() => setRej(true)}>Reject at packing</button>
+      </div>
+      {ask ? (
+        <Dialog title="Check before packing" onClose={() => setAsk(null)}>
+          <p className="mb-4 text-base">{ask.message}</p>
+          <div className="grid grid-cols-2 gap-2"><button type="button" className={primary} onClick={() => setAsk(null)}>{ask.flags.confirm ? "Weigh again" : "Go back"}</button><button type="button" className={plain} disabled={busy} onClick={() => doPack(ask.flags)}>Pack anyway</button></div>
+        </Dialog>
+      ) : null}
+      {rej ? <RejectDialog line={line} reasons={reasons} onClose={() => setRej(false)} onDone={() => { setRej(false); reload(); }} /> : null}
+    </div>
+  );
+}
+
+function RejectDialog({ line, reasons, onClose, onDone }: { line: Ready; reasons: Reason[]; onClose: () => void; onDone: () => void }) {
+  const list = reasons.filter((r) => r.kind === "reject" && (!r.dept || r.dept === line.dept));
+  const [by, setBy] = useState<"kg" | "m">(line.pieceWeightGpm ? "m" : "kg"); const [val, setVal] = useState(""); const [reason, setReason] = useState(""); const [rework, setRework] = useState(false); const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [okMsg, setOkMsg] = useState("");
+  // the server takes kilograms; metres are turned into kilograms with the piece weight
+  const kg = by === "kg" ? Number(val) : (Number(val) * (line.pieceWeightGpm || 0)) / 1000;
+  const save = async () => {
+    setBusy(true); setErr("");
+    try { const r = await axApi<{ metres: number | null }>("/floor/rejects", send("POST", { lineId: line.lineId, kg: Math.round(kg * 1000) / 1000, reason, rework, note, stage: "packing" })); setOkMsg("Saved" + (r.metres ? ": " + fmtM(r.metres, 1) + " rejected." : ".")); setTimeout(onDone, 900); }
+    catch (e: any) { setErr(e.message || "Could not save"); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog title="Reject at packing" onClose={onClose}>
+      <Notice>{err}</Notice><Notice kind="ok">{okMsg}</Notice>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Measured in">{line.pieceWeightGpm ? <button type="button" aria-pressed={by === "m"} className={by === "m" ? primary : plain} onClick={() => setBy("m")}>Metres</button> : null}<button type="button" aria-pressed={by === "kg"} className={by === "kg" ? primary : plain} onClick={() => setBy("kg")}>Kilograms</button></div>
+        <div><label htmlFor="rj-val" className="mb-1 block text-sm font-medium text-gray-600">{by === "m" ? "Metres rejected" : "Weight rejected (kg)"}</label><input id="rj-val" inputMode="decimal" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl focus:border-primary focus:outline-none" value={val} onChange={(e) => setVal(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+        <div><label htmlFor="rj-why" className="mb-1 block text-sm font-medium text-gray-600">Reason</label><select id="rj-why" className="h-14 w-full rounded-lg border-2 border-gray-300 bg-white px-2 text-lg" value={reason} onChange={(e) => setReason(e.target.value)}><option value="">Choose a reason</option>{list.map((r) => <option key={r.name}>{r.name}</option>)}</select></div>
+        <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={rework} onChange={(e) => setRework(e.target.checked)} />It can be reworked</label>
+        <div><label htmlFor="rj-note" className="mb-1 block text-sm font-medium text-gray-600">Note (optional)</label><input id="rj-note" className={inputCls + " h-11"} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div className="grid grid-cols-2 gap-2"><button type="button" className={primary} disabled={busy || !(kg > 0) || !reason} onClick={save}>{busy ? "Saving..." : "Save reject"}</button><button type="button" className={plain} onClick={onClose}>Cancel</button></div>
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- boxes
+function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: boolean; print: (u: LabelUnit[]) => void }) {
+  const [items, setItems] = useState<Unit[]>([]); const [scan, setScan] = useState(""); const [pk, setPk] = useState(packaging[0]?.key || ""); const [gross, setGross] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [made, setMade] = useState<LabelUnit | null>(null);
+  const [q, setQ] = useState(""); const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (!pk && packaging[0]) setPk(packaging[0].key); }, [packaging, pk]);
+  const { data: loose, reload } = useLoad<Unit[]>(() => axApi("/units?limit=300&q=" + encodeURIComponent(q)), [q]);
+  const add = (u: Unit) => {
+    if (u.kind !== "unit" || u.parentId || u.status === "dispatched" || u.status === "void") { setErr(u.label + " cannot go in a box (it is a box, already in a box, dispatched or voided)."); return; }
+    if (items.some((i) => i.id === u.id)) { setErr(u.label + " is already on the list."); return; }
+    setErr(""); setMade(null); setItems((x) => [...x, u]);
+  };
+  const doScan = async () => {
+    const code = scan.trim(); if (!code) return; setScan("");
+    try { const r = await axApi<{ type: string; unit?: Unit }>("/units/scan/" + encodeURIComponent(code)); if (r.type === "unit" && r.unit) add(r.unit); else setErr(code + " is not a packed unit."); }
+    catch (e: any) { setErr(e.message || "Not found"); }
+    input.current?.focus();
+  };
+  const metres = items.reduce((s, u) => s + u.metres, 0);
+  const make = async () => {
+    setBusy(true); setErr("");
+    try { const r = await axApi<{ box: Unit }>("/packing/box", send("POST", { unitIds: items.map((i) => i.id), packaging: pk, grossG: gross ? Number(gross) : undefined })); const box = { ...r.box, children: items }; setMade(box); setItems([]); setGross(""); reload(); if (auto) print([box]); }
+    catch (e: any) { setErr(e.message || "Could not make the box"); } finally { setBusy(false); }
+  };
+  const free = (loose || []).filter((u) => u.kind === "unit" && !u.parentId && !items.some((i) => i.id === u.id));
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      <div className="space-y-3">
+        <div className="rounded-lg border-2 border-gray-200 bg-white p-3">
+          <label htmlFor="bx-scan" className="mb-1 block text-sm font-medium text-gray-600">Scan or type a piece label</label>
+          <div className="flex gap-2"><input id="bx-scan" ref={input} autoFocus className="h-14 min-w-0 flex-1 rounded-lg border-2 border-gray-300 px-3 text-xl focus:border-primary focus:outline-none" placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><button type="button" className={primary} onClick={() => void doScan()}>Add</button></div>
+        </div>
+        <div className="rounded-lg border-2 border-gray-200 bg-white p-3">
+          <label htmlFor="bx-find" className="mb-1 block text-sm font-medium text-gray-600">Or pick from loose pieces</label>
+          <input id="bx-find" className={inputCls + " mb-2 h-11 text-base"} placeholder="Search label, product, customer" value={q} onChange={(e) => setQ(e.target.value)} />
+          <ul className="max-h-72 space-y-1 overflow-auto">
+            {free.map((u) => <li key={u.id}><button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => add(u)}><span><b>{u.label}</b> &middot; {u.productCode}</span><span className="text-sm text-gray-600">{u.customer} &middot; {fmtM(u.metres)}</span></button></li>)}
+            {loose && !free.length ? <li className="text-sm text-gray-500">No loose pieces.</li> : null}
+          </ul>
+        </div>
+      </div>
+      <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
+        <Notice>{err}</Notice>
+        {made ? <div className="rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status"><div className="font-semibold text-green-900">Box {made.label} made: {fmtM(made.metres)}</div><button type="button" className={primary + " mt-2"} onClick={() => print([made])}>Print box label</button></div> : null}
+        <div className="flex items-baseline justify-between"><h2 className="text-lg font-semibold">In this box</h2><div className="text-xl font-bold" aria-live="polite">{items.length} {items.length === 1 ? "piece" : "pieces"} &middot; {fmtM(metres)}</div></div>
+        {!items.length ? <p className="text-sm text-gray-500">Scan the pieces one by one. They add up here.</p> : null}
+        <ul className="max-h-60 space-y-1 overflow-auto">{items.map((u) => <li key={u.id} className="flex min-h-[44px] items-center justify-between gap-2 rounded border border-gray-200 px-3"><span><b>{u.label}</b> &middot; {u.productCode} &middot; {fmtM(u.metres)}</span><button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm" aria-label={"Take " + u.label + " out of the box"} onClick={() => setItems(items.filter((i) => i.id !== u.id))}>Remove</button></li>)}</ul>
+        {new Set(items.map((i) => i.customer)).size > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">These pieces are for more than one customer.</div> : null}
+        <div><div className="mb-1 text-sm font-medium text-gray-600">Box type</div><div className="grid grid-cols-2 gap-2" role="group" aria-label="Box type">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pk} className={p.key === pk ? primary : plain} onClick={() => setPk(p.key)}>{p.name}</button>)}</div></div>
+        <div><label htmlFor="bx-gross" className="mb-1 block text-sm font-medium text-gray-600">Gross weight of the box in grams (optional)</label><input id="bx-gross" inputMode="decimal" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl focus:border-primary focus:outline-none" value={gross} onChange={(e) => setGross(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+        <button type="button" className={primary + " w-full text-xl"} disabled={busy || !items.length || !pk} onClick={make}>{busy ? "Making the box..." : "Close the box"}</button>
+      </div>
+    </div>
+  );
+}

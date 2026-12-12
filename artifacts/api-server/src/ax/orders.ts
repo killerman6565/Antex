@@ -95,9 +95,8 @@ router.get("/last", view, async (req, res) => {
 
 // A pasted email or Excel block becomes a draft order to confirm: product codes are recognised, quantities read, a PO and a due date looked for.
 // It never creates anything: the order clerk checks the draft and saves it (and nothing here reads a mailbox; see docs/ANTEX_APP.md).
-router.post("/parse", view, async (req, res) => {
-  try {
-    const raw = String((req.body && req.body.text) || "").slice(0, 20000); if (!raw.trim()) throw bad("Paste the order text first.");
+export async function parseOrderText(raw: string) {
+    raw = raw.slice(0, 20000); if (!raw.trim()) throw bad("Paste the order text first.");
     const lines = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const po = (/\b(?:P\.?O\.?|purchase order|order no\.?|order number)\s*(?:(?:no\.?|number)\s*)?[#:]?\s*([A-Z0-9][A-Z0-9\/\-]{2,24})/i.exec(raw) || [])[1] || "";
     let due = "";
@@ -124,8 +123,11 @@ router.post("/parse", view, async (req, res) => {
       while ((mm = qm.exec(rest))) { const n = Number(mm[1].replace(/[ ,]/g, "")); if (n > 0 && (best === null || /m|roll|pcs|piece|each|unit/i.test(mm[0].replace(/[\d., ]/g, "")))) best = n; }
       if (prod || candidates.length) out.push({ raw: ln, productCode: prod ? prod.code : "", productName: prod ? prod.name : "", qty: best, confidence, candidates });
     }
-    res.json({ customer: cust ? cust.name : "", po, due, lines: out, note: "This is a draft. Check every line before saving." });
-  } catch (e) { fail(res, e); }
+  return { customer: cust ? cust.name : "", po, due, lines: out, note: "This is a draft. Check every line before saving." };
+}
+
+router.post("/parse", view, async (req, res) => {
+  try { res.json(await parseOrderText(String((req.body && req.body.text) || ""))); } catch (e) { fail(res, e); }
 });
 
 async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string) {

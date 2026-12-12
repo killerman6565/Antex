@@ -7,10 +7,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 // the existing modules read NUMERIC columns as strings and convert them themselves.
 const NUMERIC = 1700;
 const INT8 = 20;
+const DATE = 1082; // a DATE column stays "2026-12-21": a JS Date would shift by the time zone and lose its year when turned into text
 const customTypes = {
   getTypeParser(oid: number, format?: string) {
     if (oid === NUMERIC) return (v: string) => parseFloat(v);
     if (oid === INT8) return (v: string) => Number(v);
+    if (oid === DATE) return (v: string) => v;
     return (pgTypes as any).getTypeParser(oid, format);
   },
 };

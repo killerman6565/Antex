@@ -1,0 +1,141 @@
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
+import { axApi, send, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
+import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
+import { Dialog } from "../packing/ui";
+import type { Unit } from "../types";
+
+type Past = { id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number };
+type Doc = DispatchDoc & { id: number; children: Unit[] };
+
+export default function Dispatch({ id }: { id?: string }) {
+  return id ? <OneNote id={id} /> : <NewNote />;
+}
+
+// ---------------------------------------------------------------- one delivery note
+function OneNote({ id }: { id: string }) {
+  const { data, err } = useLoad<Doc>(() => axApi("/dispatch/" + encodeURIComponent(id)), [id]);
+  const [msg, setMsg] = useState("");
+  const out = (ok: boolean) => setMsg(ok ? "" : "It did not print: a pop-up was blocked. Allow pop-ups for this site and try again.");
+  return (
+    <div>
+      <PageHead title={data ? "Delivery note " + data.no : "Delivery note"} sub={data ? data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
+        <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All delivery notes</Link>
+        {data ? <><Btn className="min-h-[44px]" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px]" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
+      </PageHead>
+      <Notice>{err || msg}</Notice>
+      {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
+      {data ? (
+        <>
+          <p className="mb-3 text-sm text-gray-600">{[data.courier && "Courier: " + data.courier, data.waybill && "Waybill: " + data.waybill, data.note && "Note: " + data.note, "Made by " + data.createdBy].filter(Boolean).join(" · ")}</p>
+          <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
+            {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
+          </Table>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- new note and the list of past notes
+function NewNote() {
+  const [customer, setCustomer] = useState(""); const [load, setLoad] = useState<Unit[]>([]); const [mixed, setMixed] = useState(false);
+  const [courier, setCourier] = useState(""); const [waybill, setWaybill] = useState(""); const [note, setNote] = useState("");
+  const [scan, setScan] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Unit | null>(null);
+  const [made, setMade] = useState<Doc | null>(null); const [pq, setPq] = useState("");
+  const avail = useLoad<Unit[]>(() => axApi("/units?limit=500"), []);
+  const sum = useLoad<{ byProduct: { code: string; price: number | null }[] }>(() => axApi("/finished/summary"), []);
+  const past = useLoad<Past[]>(() => axApi("/dispatch?limit=100"), []);
+  const price = useMemo(() => new Map((sum.data?.byProduct || []).map((p) => [p.code, p.price])), [sum.data]);
+
+  const customers = useMemo(() => { const m = new Map<string, number>(); for (const u of avail.data || []) m.set(u.customer, (m.get(u.customer) || 0) + 1); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])); }, [avail.data]);
+  const inLoad = (u: Unit) => load.some((l) => l.id === u.id);
+  const offer = (avail.data || []).filter((u) => (!customer || u.customer === customer) && !inLoad(u));
+
+  const add = (u: Unit, force = false) => {
+    if (u.status === "dispatched" || u.status === "void") { setErr(u.label + " is " + (u.status === "void" ? "voided" : "already dispatched") + "."); return; }
+    if (u.parentId) { setErr(u.label + " is inside a box. Scan the box instead."); return; }
+    if (inLoad(u)) { setErr(u.label + " is already on the load."); return; }
+    const cust = customer || load[0]?.customer || "";
+    if (cust && u.customer !== cust && !force) { setAsk(u); return; }
+    if (force) setMixed(true);
+    if (!customer) setCustomer(u.customer);
+    setErr(""); setLoad((l) => [...l, u]);
+  };
+  const doScan = async () => {
+    const code = scan.trim(); if (!code) return; setScan("");
+    try { const r = await axApi<{ type: string; unit?: Unit }>("/units/scan/" + encodeURIComponent(code)); if (r.type === "unit" && r.unit) add(r.unit); else setErr(code + " is a raw material lot, not finished stock."); }
+    catch (e: any) { setErr(e.message || "Label not found"); }
+  };
+  const remove = (u: Unit) => { const rest = load.filter((l) => l.id !== u.id); setLoad(rest); if (!rest.some((l) => l.customer !== customer)) setMixed(false); };
+
+  const t = useMemo(() => ({ boxes: load.filter((u) => u.kind === "box").length, loose: load.filter((u) => u.kind === "unit").length, m: load.reduce((s, u) => s + u.metres, 0), g: load.reduce((s, u) => s + (unitWeightG(u) || 0), 0), v: load.reduce((s, u) => s + u.metres * (price.get(u.productCode) || 0), 0), est: load.some((u) => u.grossG === null), orders: [...new Set(load.map((u) => u.orderNo))] }), [load, price]);
+
+  const create = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await axApi<{ id: number }>("/dispatch", send("POST", { unitIds: load.map((u) => u.id), courier, waybill, note, mixed }));
+      const d = await axApi<Doc>("/dispatch/" + r.id);
+      setMade(d); setLoad([]); setMixed(false); setCustomer(""); setCourier(""); setWaybill(""); setNote(""); avail.reload(); past.reload(); sum.reload();
+      if (!printDeliveryNote(d)) setErr("The delivery note was saved but did not print (a pop-up was blocked). Press Print delivery note.");
+    } catch (e: any) { setErr(e.message || "Could not create the delivery note"); } finally { setBusy(false); }
+  };
+  const reprint = async (p: Past, packing = false) => { try { const d = await axApi<Doc>("/dispatch/" + p.id); if (!(packing ? printPackingList(d) : printDeliveryNote(d))) setErr("It did not print (a pop-up was blocked)."); } catch (e: any) { setErr(e.message); } };
+  const pastRows = (past.data || []).filter((p) => !pq || (p.no + " " + p.customer + " " + p.waybill + " " + p.courier).toLowerCase().includes(pq.toLowerCase()));
+
+  return (
+    <div>
+      <PageHead title="Dispatch" sub="Load boxes and pieces, make the delivery note, print it." />
+      <Notice>{err || avail.err || past.err}</Notice>
+      {made ? (
+        <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">
+          <div className="font-semibold text-green-900">Delivery note {made.no} made for {made.customer}.</div>
+          <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px]" onClick={() => printDeliveryNote(made)}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px]" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
+        </div>
+      ) : null}
+      <div className="mb-6 grid gap-3 lg:grid-cols-2">
+        <div className="space-y-3">
+          <div className="rounded-lg border border-gray-200 bg-white p-3">
+            <label htmlFor="ds-cust" className="mb-1 block text-xs font-medium text-gray-500">Customer</label>
+            <select id="ds-cust" className={inputCls + " mb-3 h-11 text-base"} value={customer} disabled={load.length > 0} onChange={(e) => setCustomer(e.target.value)}>
+              <option value="">Choose a customer (or scan a label)</option>{customers.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
+            </select>
+            <label htmlFor="ds-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan or type a label</label>
+            <div className="flex gap-2"><input id="ds-scan" className={inputCls + " h-12 text-lg"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[48px]" onClick={() => void doScan()}>Add</Btn></div>
+          </div>
+          <div className="rounded-lg border border-gray-200 bg-white p-3">
+            <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Ready to go{customer ? " for " + customer : ""}</h2>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Add all {offer.length}</Btn> : null}</div>
+            {!avail.data ? <p className="text-sm text-gray-500">Loading...</p> : null}
+            <ul className="max-h-80 space-y-1 overflow-auto">
+              {offer.map((u) => <li key={u.id}><button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => add(u)}><span><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null} &middot; {u.productCode}</span><span className="text-right text-sm text-gray-600">{customer ? "" : u.customer + " · "}{u.orderNo} &middot; {fmtM(u.metres)}</span></button></li>)}
+              {avail.data && !offer.length ? <li className="text-sm text-gray-500">Nothing in stock{customer ? " for this customer" : ""}.</li> : null}
+            </ul>
+          </div>
+        </div>
+        <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat label="Boxes" value={t.boxes} sub={t.loose + " loose"} /><Stat label="Metres" value={fmtM(t.m)} /><Stat label="Weight" value={weightText(t.g) || "0 g"} sub={t.est ? "est. for unweighed" : undefined} /><Stat label="Value" value={fmtRand(t.v)} /></div>
+          {t.orders.length > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load covers {t.orders.length} orders: {t.orders.join(", ")}.</div> : null}
+          {mixed ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load has items for more than one customer. One note will list them all.</div> : null}
+          {!load.length ? <p className="text-sm text-gray-500">Nothing loaded yet. Scan a label or tap an item on the left.</p> : null}
+          <ul className="max-h-64 space-y-1 overflow-auto">{load.map((u) => <li key={u.id} className="flex min-h-[44px] items-center justify-between gap-2 rounded border border-gray-200 px-3"><span><b className="font-mono">{u.label}</b> &middot; {u.productCode} &middot; {fmtM(u.metres)}{u.status === "stock" ? <span className="ml-1 text-xs text-amber-700">(not allocated)</span> : null}</span><button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm" aria-label={"Take " + u.label + " off the load"} onClick={() => remove(u)}>Remove</button></li>)}</ul>
+          <div className="grid gap-2 sm:grid-cols-2"><div><label htmlFor="ds-courier" className="mb-0.5 block text-xs text-gray-500">Courier</label><input id="ds-courier" className={inputCls + " h-10"} value={courier} onChange={(e) => setCourier(e.target.value)} /></div><div><label htmlFor="ds-way" className="mb-0.5 block text-xs text-gray-500">Waybill</label><input id="ds-way" className={inputCls + " h-10"} value={waybill} onChange={(e) => setWaybill(e.target.value)} /></div></div>
+          <div><label htmlFor="ds-note" className="mb-0.5 block text-xs text-gray-500">Note</label><input id="ds-note" className={inputCls + " h-10"} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          <Btn className="h-14 w-full text-lg" disabled={busy || !load.length} onClick={create}>{busy ? "Making the note..." : "Make delivery note and print"}</Btn>
+        </div>
+      </div>
+
+      <h2 className="mb-2 text-lg font-semibold">Past delivery notes</h2>
+      <div className="mb-2 max-w-sm"><label className="sr-only" htmlFor="ds-pq">Search delivery notes</label><input id="ds-pq" className={inputCls + " h-10"} placeholder="Search number, customer, waybill" value={pq} onChange={(e) => setPq(e.target.value)} /></div>
+      <Table head={["Note", "Customer", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
+        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link></td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2"><span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span></td></tr>)}
+      </Table>
+      {ask ? (
+        <Dialog title="Different customer" onClose={() => setAsk(null)}>
+          <p className="mb-4">{ask.label} is for <b>{ask.customer}</b> (order {ask.orderNo}), but this delivery is for <b>{customer || load[0]?.customer}</b>. Put it on this delivery anyway?</p>
+          <div className="grid grid-cols-2 gap-2"><Btn kind="plain" className="min-h-[48px]" onClick={() => setAsk(null)}>No, leave it</Btn><Btn className="min-h-[48px]" onClick={() => { const u = ask; setAsk(null); add(u, true); }}>Add it anyway</Btn></div>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}

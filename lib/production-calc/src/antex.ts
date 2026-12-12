@@ -1,0 +1,166 @@
+// Antex maths: packing weights, run rates, machine calendars, prediction, stock status. Pure functions, used by the API and the web app.
+// Machine time, not people time: Antex plans machines (metres divided by the run rate) and measures run minutes against planned minutes.
+
+export const r1 = (n: number) => Math.round(n * 10) / 10;
+export const r2 = (n: number) => Math.round(n * 100) / 100;
+export const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+// ---------------------------------------------------------------- packing
+
+/** Gross weight on the scale that a unit of `metres` should show: the tape (grams per metre times metres) plus the packaging. Grams. */
+export const targetGrossG = (metres: number, gpm: number, tareG: number): number => metres * gpm + tareG;
+
+/** How many metres are on the scale: (gross - tare) divided by grams per metre. Used in count mode for odd lots. */
+export const metresFromGross = (grossG: number, tareG: number, gpm: number): number => (gpm > 0 ? Math.max(0, (grossG - tareG) / gpm) : 0);
+
+export type WeightCheck = { status: "ok" | "low" | "high" | "none"; diffG: number; diffPct: number; lowG: number; highG: number };
+/** Is the scale reading inside tolerance of the target? Tolerance is a percentage of the net (tape) weight. */
+export function weightCheck(grossG: number | null | undefined, metres: number, gpm: number, tareG: number, tolerancePct: number): WeightCheck {
+  const target = targetGrossG(metres, gpm, tareG), net = metres * gpm, tol = (net * tolerancePct) / 100;
+  const base = { lowG: r1(target - tol), highG: r1(target + tol) };
+  if (grossG === null || grossG === undefined || !Number.isFinite(grossG) || !(gpm > 0)) return { status: "none", diffG: 0, diffPct: 0, ...base };
+  const diffG = grossG - target;
+  return { status: Math.abs(diffG) <= tol ? "ok" : diffG < 0 ? "low" : "high", diffG: r1(diffG), diffPct: net > 0 ? r2((diffG / net) * 100) : 0, ...base };
+}
+
+/** Rejects are weighed in kg; the run's piece weight turns them into metres. */
+export const rejectMetres = (kg: number, gpm: number): number => (gpm > 0 ? (kg * 1000) / gpm : 0);
+
+/** Yarn to issue for a job: metres times grams per metre, plus an allowance for waste. Kilograms. */
+export const yarnKg = (metres: number, gpm: number, allowancePct = 5): number => (metres * gpm * (1 + allowancePct / 100)) / 1000;
+
+/** Piece weight from a sample: a measured length and its weight. */
+export const gpmFromSample = (sampleG: number, sampleM: number): number => (sampleM > 0 ? sampleG / sampleM : 0);
+
+// ---------------------------------------------------------------- run rates
+
+/** The old stopwatch way: the time for the first N metres (10 by default) gives the run speed in metres per minute. */
+export const rateFromStopwatch = (seconds: number, metres = 10): number => (seconds > 0 ? metres / (seconds / 60) : 0);
+
+/** Measured rate per head: metres made, divided by the run minutes and the heads that were running. */
+export const measuredRate = (metres: number, runMinutes: number, heads = 1): number => (runMinutes > 0 && heads > 0 ? metres / runMinutes / heads : 0);
+
+/** Machine minutes a job needs: metres divided by (rate per head x heads), then divided by the efficiency the plan assumes (85% means one planned minute is 0.85 run minutes). */
+export function durationMin(metres: number, ratePerHead: number, heads: number, efficiencyPct = 85): number {
+  const rate = ratePerHead * Math.max(1, heads), eff = efficiencyPct > 0 ? efficiencyPct / 100 : 1;
+  return rate > 0 ? metres / rate / eff : 0;
+}
+
+/** Which rate to trust: measured (enough runs), then the product's own, then the department default. */
+export function chooseRate(measured: { rate: number; runs: number } | null | undefined, product: number | null | undefined, dept: number, minRuns = 3): { rate: number; source: "measured" | "product" | "default" } {
+  if (measured && measured.runs >= minRuns && measured.rate > 0) return { rate: r3(measured.rate), source: "measured" };
+  if (product && product > 0) return { rate: product, source: "product" };
+  return { rate: dept, source: "default" };
+}
+
+// ---------------------------------------------------------------- machine calendar (South African time, UTC+2, no daylight saving)
+
+export type Cal = { minutesPerDay: number; workDays: number; dayStart: string };
+const SA = 2 * 3600 * 1000, DAY = 86400000;
+const startMin = (c: Cal) => { const m = /^(\d{1,2}):(\d{2})$/.exec(c.dayStart || "07:00"); return m ? Number(m[1]) * 60 + Number(m[2]) : 420; };
+// "SA ms": the instant shifted so UTC getters read South African clock time.
+const toSA = (d: Date) => d.getTime() + SA;
+const fromSA = (ms: number) => new Date(ms - SA);
+const isWorkDay = (saMs: number, c: Cal) => { const wd = new Date(saMs).getUTCDay(); return wd >= 1 && wd <= Math.max(1, Math.min(7, c.workDays)); };
+const dayFloor = (saMs: number) => Math.floor(saMs / DAY) * DAY;
+
+/** The first moment work can happen at or after `from`: inside the working window of a working day. */
+export function workStart(from: Date, c: Cal): Date {
+  let t = toSA(from); const s = startMin(c) * 60000, len = c.minutesPerDay * 60000;
+  for (let i = 0; i < 20; i++) {
+    const d0 = dayFloor(t);
+    if (!isWorkDay(d0, c)) { t = d0 + DAY + s; continue; }
+    if (t < d0 + s) return fromSA(d0 + s);
+    if (t >= d0 + s + len) { t = d0 + DAY + s; continue; }
+    return fromSA(t);
+  }
+  return fromSA(t);
+}
+
+/** `from` plus working minutes, skipping evenings and weekends. */
+export function addWorkingMinutes(from: Date, minutes: number, c: Cal): Date {
+  const s = startMin(c) * 60000, len = c.minutesPerDay * 60000;
+  let t = toSA(workStart(from, c)), left = Math.max(0, minutes) * 60000;
+  for (let i = 0; i < 4000 && left > 0; i++) {
+    const d0 = dayFloor(t), end = d0 + s + len, avail = end - t;
+    if (left <= avail) { t += left; left = 0; break; }
+    left -= avail; t = toSA(workStart(fromSA(d0 + DAY + s), c));
+  }
+  return fromSA(t);
+}
+
+/** Working minutes between two instants. */
+export function workingMinutesBetween(a: Date, b: Date, c: Cal): number {
+  if (b <= a) return 0;
+  const s = startMin(c) * 60000, len = c.minutesPerDay * 60000; let total = 0;
+  for (let d0 = dayFloor(toSA(a)); d0 <= toSA(b); d0 += DAY) {
+    if (!isWorkDay(d0, c)) continue;
+    const lo = Math.max(d0 + s, toSA(a)), hi = Math.min(d0 + s + len, toSA(b));
+    if (hi > lo) total += hi - lo;
+  }
+  return total / 60000;
+}
+
+/** South African calendar day (YYYY-MM-DD) of an instant. */
+export const saDay = (d: Date): string => new Date(toSA(d)).toISOString().slice(0, 10);
+/** Today in South Africa. */
+export const saToday = (): string => saDay(new Date());
+/** Whole calendar days from day a to day b (b later is positive). */
+export const daysBetween = (a: string, b: string): number => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY);
+export const addDays = (day: string, n: number): string => new Date(Date.parse(day + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------- prediction
+
+export type PlanStatus = "on_track" | "at_risk" | "late" | "no_date";
+/**
+ * Is a job (or order line) going to be ready for its due date? `finish` is the predicted end of production; packing and dispatch take `packDays` more.
+ * Late: ready after the due date. At risk: ready within `bufferDays` of it. Otherwise on track.
+ */
+export function planStatus(finish: Date | null | undefined, due: string | null | undefined, packDays = 1, bufferDays = 1): PlanStatus {
+  if (!finish || !due) return "no_date";
+  const ready = addDays(saDay(finish), packDays), slack = daysBetween(ready, due.slice(0, 10));
+  return slack < 0 ? "late" : slack <= bufferDays ? "at_risk" : "on_track";
+}
+export const STATUS_COLOUR: Record<PlanStatus, string> = { on_track: "#2f875c", at_risk: "#e0a100", late: "#cc0000", no_date: "#8a8a8a" };
+export const STATUS_WORD: Record<PlanStatus, string> = { on_track: "On track", at_risk: "At risk", late: "Late", no_date: "No due date" };
+
+// ---------------------------------------------------------------- production figures
+
+/** Uptime: run minutes against planned minutes, as a percentage. Off-standard stops (management) come out of the planned minutes. */
+export const uptimePct = (runMin: number, plannedMin: number, offStandardMin = 0): number => { const base = plannedMin - offStandardMin; return base > 0 ? r1((runMin / base) * 100) : 0; };
+/** Metres packed or made beyond what the customer ordered. */
+export const overproduction = (orderedM: number, madeM: number): { overM: number; overPct: number } => ({ overM: r1(Math.max(0, madeM - orderedM)), overPct: orderedM > 0 ? r1((Math.max(0, madeM - orderedM) / orderedM) * 100) : 0 });
+/** Reject percentage of everything made (good plus rejected), both in kg. */
+export const rejectPct = (rejectKg: number, goodKg: number): number => (rejectKg + goodKg > 0 ? r2((rejectKg / (rejectKg + goodKg)) * 100) : 0);
+/** The rand cost of lost time: minutes times the factory minute rate. */
+export const lostCost = (minutes: number, minuteRate: number): number => Math.round(minutes * minuteRate);
+/** Factory minute rate: running costs excluding materials, divided by the machine minutes available at the target efficiency. */
+export const minuteRate = (annualCost: number, machines: number, minPerMachineWeek: number, weeks: number, effPct: number): number => { const m = machines * minPerMachineWeek * weeks * (effPct / 100); return m > 0 ? annualCost / m : 0; };
+/** Value of one efficiency point: 1% of the machine minutes, at the minute rate. */
+export const pointValue = (machines: number, minPerMachineWeek: number, weeks: number, rate: number): number => machines * minPerMachineWeek * weeks * 0.01 * rate;
+
+// ---------------------------------------------------------------- stock
+
+export type StockState = "below_min" | "ok" | "above_max" | "none";
+export const stockState = (onHand: number, min?: number | null, max?: number | null): StockState => (min !== null && min !== undefined && min > 0 && onHand < min ? "below_min" : max !== null && max !== undefined && max > 0 && onHand > max ? "above_max" : (min || max) ? "ok" : "none");
+/** Metres that can be made from the kg on hand, when the product uses `kgPer100m` of this material. */
+export const metresFromKg = (kg: number, kgPer100m: number): number => (kgPer100m > 0 ? (kg / kgPer100m) * 100 : Infinity);
+/** Beams needed to make `metres`, when one beam set gives `yieldM` metres. */
+export const beamsNeeded = (metres: number, yieldM: number): number => (yieldM > 0 ? Math.ceil(metres / yieldM) : 1);
+
+// ---------------------------------------------------------------- labels
+
+/** Code 128 safe label text: prefix, a dash, the number padded with zeros: U-000123. */
+export const labelText = (prefix: string, n: number, width = 6): string => prefix + "-" + String(n).padStart(width, "0");
+
+// ---------------------------------------------------------------- order numbers and splits
+
+/** The line suffix Antex uses on its orders: order, line, split: 1-1, 1-2, 2-1. */
+export const lineSuffix = (lineNo: number, part = 1): string => lineNo + "-" + part;
+
+/** Splits metres across parts as evenly as possible, in whole metres, the last part taking the remainder. */
+export function splitMetres(metres: number, parts: number): number[] {
+  const n = Math.max(1, Math.floor(parts)), base = Math.floor(metres / n), out = Array(n).fill(base);
+  out[n - 1] += Math.round(metres - base * n);
+  return out;
+}

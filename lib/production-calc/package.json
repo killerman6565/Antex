@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./antex": "./src/antex.ts"
   },
   "scripts": {
-    "test": "tsx --test test/production-calc.test.ts"
+    "test": "tsx --test test/production-calc.test.ts test/antex.test.ts"
   },
   "devDependencies": {
     "tsx": "catalog:"

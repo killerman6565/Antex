@@ -1,0 +1,239 @@
+import { query, withTx } from "../lib/pg";
+import { nextDocNo } from "../lib/docNumbers";
+import { durationMin, addWorkingMinutes, workStart, chooseRate, planStatus, saDay, splitMetres, type Cal } from "@workspace/production-calc/antex";
+import { settings, settingNum, event, type Q } from "./util";
+
+// The planning engine. Machine time, not people time: a job takes metres / (run rate x heads) planned minutes on its machine, laid out on the department's calendar.
+// Jobs on one machine run in sequence order. In a department with lanes on, jobs on different heads of one machine run side by side.
+// A main job cannot start before the prep jobs (warping, winding) that feed it have finished. Everything here is a suggestion: supervisors decide.
+
+export type Ctx = {
+  now: Date;
+  depts: Map<string, any>; machines: Map<string, any>; routes: Map<string, any[]>;
+  st: Record<string, any>; planEff: number;
+  rates: Map<string, { rate: number; runs: number }>;
+  cal: (dept: string) => Cal;
+};
+
+const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
+
+export async function loadCtx(): Promise<Ctx> {
+  const [depts, machines, routes, st, rateRows] = await Promise.all([
+    query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
+    // Measured speed per product: metres over run minutes (stops taken out) times heads. Only finished runs that made metres count.
+    query(`SELECT j.product_code AS code, count(*)::int AS runs, sum(r.metres)::float AS metres,
+      sum(greatest(0, extract(epoch FROM (r.ended_at - r.started_at)) / 60 - coalesce((SELECT sum(extract(epoch FROM (least(coalesce(s.ended_at, r.ended_at), r.ended_at) - greatest(s.started_at, r.started_at))) / 60) FROM ax_stops s WHERE s.machine = r.machine AND s.started_at < r.ended_at AND coalesce(s.ended_at, r.ended_at) > r.started_at), 0)) * r.heads)::float AS headmin
+      FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' GROUP BY j.product_code`),
+  ]);
+  const rates = new Map<string, { rate: number; runs: number }>();
+  for (const r of rateRows) if (r.headmin > 0) rates.set(r.code, { rate: r.metres / r.headmin, runs: r.runs });
+  const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
+  return {
+    now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
+    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates,
+    cal: (dept) => { const d = dm.get(dept); return { minutesPerDay: d ? Number(d.minutes_per_day) : 552, workDays: d ? Number(d.work_days) : 5, dayStart: d ? d.day_start : "07:00" }; },
+  };
+}
+
+/** The speed to plan a product at: measured if there are enough runs, then the product's own, then the department's default. */
+export function rateFor(ctx: Ctx, code: string, productRate: number | null | undefined, dept: string) {
+  const d = ctx.depts.get(dept);
+  return chooseRate(ctx.rates.get(code), productRate === null || productRate === undefined ? null : Number(productRate), d ? Number(d.default_rate) : 3, settingNum(ctx.st, "minRunsForMeasured", 3));
+}
+
+export const mainStep = (ctx: Ctx, route: string) => (ctx.routes.get(route) || []).find((s: any) => s.kind === "main");
+export const productGroupKey = (code: string, name: string, family?: string) => (family || code.replace(/[^A-Z]/g, "").slice(0, 2)) + "|" + ((/(\d+(?:\.\d+)?)\s*mm/i.exec(name) || [])[1] || code.replace(/\D/g, "").slice(0, 3));
+
+// ---------------------------------------------------------------- the scheduler
+
+type LaneState = { free: Date; last: string };
+export type SimJob = { id: number; kind: string; machine: string; lane: number; heads: number; seq: number; status: string; metres: number; produced: number; rate: number; product: string; dept: string; actualStart: Date | null; feeds: number | null; fixedMin?: number | null };
+export type SimOut = { start: Date; end: Date; minutes: number };
+
+/** The minutes a job needs on its machine. Prep jobs carry their own fixed minutes; main jobs are metres over rate. */
+export function jobMinutes(ctx: Ctx, j: SimJob): number {
+  if (j.fixedMin && j.fixedMin > 0) return j.fixedMin;
+  const left = Math.max(0, j.metres - (j.status === "running" || j.status === "stopped" ? j.produced : 0));
+  return durationMin(left, j.rate, j.heads, ctx.planEff);
+}
+
+/** Lays out the given jobs (all of one department) in sequence order, per machine lane, prep before main. Returns start and end for each. */
+export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<string, LaneState> = new Map(), endOf: Map<number, Date> = new Map()): Map<number, SimOut> {
+  const cal = ctx.cal(dept), out = new Map<number, SimOut>(), co = Number(ctx.depts.get(dept)?.changeover_min || 0);
+  const order = [...jobs].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "prep" ? -1 : 1) || a.machine.localeCompare(b.machine) || a.seq - b.seq);
+  const key = (m: string, l: number) => m + "|" + l;
+  const start0 = workStart(ctx.now, cal);
+  for (const j of order) {
+    if (!j.machine) continue;
+    const lanes: number[] = []; for (let i = 0; i < Math.max(1, j.heads); i++) lanes.push(j.lane + i);
+    let free = start0, last = "";
+    for (const l of lanes) { const s = state.get(key(j.machine, l)); if (s) { if (s.free > free) free = s.free; last = s.last; } }
+    const mins = jobMinutes(ctx, j);
+    let start = free;
+    if (j.status === "running" || j.status === "stopped") { start = j.actualStart || free; const end = addWorkingMinutes(free > ctx.now ? free : start0, mins, cal); out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end); for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product }); continue; }
+    // a main job waits for its prep jobs
+    if (j.kind === "main") for (const [id, e] of endOf) { const p = jobs.find((x) => x.id === id); if (p && p.feeds === j.id && e > start) start = e; }
+    if (last && last !== j.product && j.kind === "main") start = addWorkingMinutes(start, co, cal);
+    start = workStart(start, cal);
+    const end = addWorkingMinutes(start, mins, cal);
+    out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end);
+    for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product });
+  }
+  return out;
+}
+
+const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
+
+/** Recomputes planned_start and planned_end for every active job of a department. Cheap enough to run after every change. */
+export async function recalcDept(dept: string, ctx?: Ctx, q: Q = (s, p) => query(s, p as unknown[])): Promise<number> {
+  const c = ctx || await loadCtx();
+  const rows = await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> ''", [dept, ACTIVE]);
+  if (!rows.length) return 0;
+  const sims = rows.map((r: any) => toSim(r, c)), res = simulate(c, sims, dept);
+  const ids = [...res.keys()];
+  await q("UPDATE ax_jobs j SET planned_start = t.s, planned_end = t.e, updated_at = now() FROM unnest($1::int[], $2::timestamptz[], $3::timestamptz[]) AS t(id, s, e) WHERE j.id = t.id", [ids, ids.map((i) => res.get(i)!.start), ids.map((i) => res.get(i)!.end)]);
+  return ids.length;
+}
+
+// ---------------------------------------------------------------- prep jobs
+
+/** Machines of a group in a department, with how soon each is free (from a simulation state). */
+function pickMachine(ctx: Ctx, state: Map<string, LaneState>, dept: string, group: string, kinds: string[], needHeads = 1, earliest?: Date) {
+  const cal = ctx.cal(dept); let best: { code: string; lane: number; free: Date; last: string } | null = null;
+  for (const m of ctx.machines.values()) {
+    if (m.dept !== dept || m.status === "down" || !kinds.includes(m.kind) || (group && m.grp !== group)) continue;
+    const H = Number(m.heads) || 1; if (needHeads > H) continue;
+    for (let lane = 1; lane + needHeads - 1 <= H; lane++) {
+      let free = workStart(earliest && earliest > ctx.now ? earliest : ctx.now, cal), last = "";
+      for (let i = 0; i < needHeads; i++) { const s = state.get(m.code + "|" + (lane + i)); if (s) { if (s.free > free) free = s.free; last = s.last; } }
+      if (!best || free < best.free) best = { code: m.code, lane, free, last };
+      if (H > 1 && !best) best = { code: m.code, lane, free, last };
+    }
+  }
+  return best;
+}
+
+/** Creates the prep jobs a main job needs (warping, winding, first stage) on the prep machines that are free soonest. Does nothing if it already has them. */
+export async function ensurePrep(ctx: Ctx, mainId: number, state: Map<string, LaneState>, q: Q, status: "draft" | "planned"): Promise<number> {
+  const m = (await q("SELECT * FROM ax_jobs WHERE id = $1", [mainId]))[0]; if (!m || m.kind !== "main") return 0;
+  if ((await q("SELECT 1 FROM ax_jobs WHERE feeds_job = $1 AND status <> 'cancelled' LIMIT 1", [mainId])).length) return 0;
+  const prod = (await q("SELECT route FROM ax_products WHERE code = $1", [m.product_code]))[0]; if (!prod) return 0;
+  const steps = (ctx.routes.get(prod.route) || []).filter((s: any) => s.kind === "prep" && !s.optional);
+  const beamYield = settingNum(ctx.st, "beamYieldM", 20000), prepMin = settingNum(ctx.st, "prepMinutes", 120);
+  let made = 0;
+  for (const s of steps) {
+    const pm = pickMachine(ctx, state, m.dept, s.group, ["prep", "production"], 1); if (!pm) continue;
+    const beams = Math.max(1, Math.ceil(Number(m.metres) / beamYield)), minutes = prepMin * beams;
+    const no = await nextDocNo("JC", q, 4);
+    const j = await q("INSERT INTO ax_jobs (no, kind, prep_type, order_id, line_id, product_code, product_name, customer, dept, machine, lane, heads, metres, status, seq, due, feeds_job, beams, created_by) VALUES ($1,'prep',$2,$3,$4,$5,$6,$7,$8,$9,1,1,$10,$11,(SELECT coalesce(max(seq),0)+1 FROM ax_jobs WHERE machine = $9),$12,$13,$14,'system') RETURNING id",
+      [no, s.name, m.order_id, m.line_id, m.product_code, m.product_name, m.customer, m.dept, pm.code, m.metres, status, m.due, mainId, JSON.stringify({ minutes, beams, group: s.group })]);
+    // place it in the state so the next prep job and the main job see the machine as busy
+    const st0 = state.get(pm.code + "|1") || { free: pm.free, last: "" };
+    state.set(pm.code + "|1", { free: addWorkingMinutes(pm.free, minutes, ctx.cal(m.dept)), last: st0.last });
+    made++; void j;
+  }
+  return made;
+}
+
+// ---------------------------------------------------------------- the draft plan
+
+export type DraftResult = { placed: number; splits: number; late: number; skipped: { no: string; reason: string }[]; preps: number };
+
+/** Proposes a plan for every job in a department's queue: earliest finish, same products together, long jobs split across machines. Creates DRAFT jobs for the supervisor to approve. */
+export async function draftPlan(dept: string, who: string): Promise<DraftResult> {
+  const ctx = await loadCtx();
+  if (!ctx.depts.get(dept)) throw Object.assign(new Error("Unknown department."), { status: 400 });
+  const cal = ctx.cal(dept), res: DraftResult = { placed: 0, splits: 0, late: 0, skipped: [], preps: 0 };
+  return withTx(async (q: Q) => {
+    const drafts = await q("SELECT id FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'main'", [dept]);
+    if (drafts.length) { await q("DELETE FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'prep'", [dept]); await q("UPDATE ax_jobs SET status = 'queued', machine = '', lane = 1, planned_start = NULL, planned_end = NULL WHERE dept = $1 AND status = 'draft'", [dept]); }
+    // the state from what is already planned or running
+    const existing = await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> ''", [dept, ["planned", "ready", "running", "stopped"]]);
+    const state = new Map<string, LaneState>(), ends = new Map<number, Date>();
+    simulate(ctx, existing.map((r: any) => toSim(r, ctx)), dept, state, ends);
+    const queue = await q("SELECT j.*, p.route, p.family, p.run_rate_mpm FROM ax_jobs j JOIN ax_products p ON p.code = j.product_code WHERE j.dept = $1 AND j.status = 'queued' AND j.kind = 'main' ORDER BY j.due ASC NULLS LAST, j.seq", [dept]);
+    // same product together: within a due-date week, group by product family and width
+    queue.sort((a: any, b: any) => { const da = a.due ? String(a.due).slice(0, 10) : "9999", db = b.due ? String(b.due).slice(0, 10) : "9999"; const wa = da.slice(0, 7) + Math.floor(Number(da.slice(8, 10)) / 7), wb = db.slice(0, 7) + Math.floor(Number(db.slice(8, 10)) / 7); return wa < wb ? -1 : wa > wb ? 1 : productGroupKey(a.product_code, a.product_name, a.family).localeCompare(productGroupKey(b.product_code, b.product_name, b.family)) || (da < db ? -1 : da > db ? 1 : 0); });
+    const pack = settingNum(ctx.st, "packLeadDays", 1);
+    const deptRow = ctx.depts.get(dept), laneOn = !!deptRow.lanes;
+    for (const j of queue) {
+      const step = mainStep(ctx, j.route); if (!step) { res.skipped.push({ no: j.no, reason: "Its route has no machine step." }); continue; }
+      const rt = rateFor(ctx, j.product_code, j.run_rate_mpm, dept);
+      // a long job is split across machines (the boards show one order on KM 9-12 and KM 5 and 8)
+      const eligible = [...ctx.machines.values()].filter((m: any) => m.dept === dept && m.kind === "production" && m.status !== "down" && (!step.group || m.grp === step.group));
+      if (!eligible.length) { res.skipped.push({ no: j.no, reason: "No machine in " + deptRow.name + " can do " + step.name + "." }); continue; }
+      const oneDay = cal.minutesPerDay;
+      const single = durationMin(Number(j.metres), rt.rate, 1, ctx.planEff);
+      let parts = 1;
+      if (single > 3 * oneDay && eligible.length > 1 && !laneOn) parts = Math.min(4, eligible.length, Math.ceil(single / (2 * oneDay)));
+      const metres = splitMetres(Number(j.metres), parts);
+      const jobIds: number[] = [j.id];
+      for (let k = 1; k < parts; k++) {
+        const no = await nextDocNo("JC", q, 4);
+        const r = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, created_by) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, dept, metres[k], Number(j.seq) + k / 100, j.due, j.id, j.piece_weight_gpm, who]);
+        jobIds.push(r[0].id); res.splits++;
+      }
+      for (let k = 0; k < parts; k++) {
+        const jid = jobIds[k], m = metres[k]; let best: { code: string; lane: number; heads: number; start: Date; end: Date; late: boolean } | null = null;
+        const headChoices = laneOn ? [1, 2, 4, 8, 16] : [1];
+        for (const em of eligible) {
+          for (const hc of headChoices) {
+            if (hc > Number(em.heads)) break;
+            const pm = pickMachine({ ...ctx, machines: new Map([[em.code, em]]) } as Ctx, state, dept, em.grp, ["production"], hc);
+            if (!pm) continue;
+            let start = pm.free; if (pm.last && pm.last !== j.product_code) start = addWorkingMinutes(start, Number(deptRow.changeover_min), cal);
+            const end = addWorkingMinutes(start, durationMin(m, rt.rate, hc, ctx.planEff) + 0, cal);
+            const due = j.due ? String(j.due).slice(0, 10) : null, late = planStatus(end, due, pack, 0) === "late";
+            const cand = { code: em.code, lane: pm.lane, heads: hc, start, end, late };
+            // on time beats late; among on-time options use the fewest heads; among late options the earliest finish
+            const better = !best || (!cand.late && best.late) || (cand.late === best.late && (cand.late ? cand.end < best.end : (cand.heads < best.heads || (cand.heads === best.heads && cand.end < best.end))));
+            if (better) best = cand;
+          }
+        }
+        if (!best) { res.skipped.push({ no: j.no, reason: "No free machine found." }); continue; }
+        const seq = Number((await q("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE machine = $1", [best.code]))[0].s);
+        await q("UPDATE ax_jobs SET machine = $2, lane = $3, heads = $4, metres = $5, rate_mpm = $6, rate_source = $7, status = 'draft', seq = $8, planned_start = $9, planned_end = $10, updated_at = now() WHERE id = $1", [jid, best.code, best.lane, best.heads, m, rt.rate, rt.source, seq, best.start, best.end]);
+        // prep jobs first, then the main job's state
+        const before = new Map(state);
+        res.preps += await ensurePrep(ctx, jid, state, q, "draft");
+        void before;
+        for (let i = 0; i < best.heads; i++) state.set(best.code + "|" + (best.lane + i), { free: best.end, last: j.product_code });
+        res.placed++; if (best.late) res.late++;
+      }
+    }
+    // the final times come from one pass of the scheduler, so prep jobs and the jobs they feed agree
+    await recalcDept(dept, ctx, q);
+    await event("plan", who, "Draft plan made for " + deptRow.name + ": " + res.placed + " jobs placed" + (res.splits ? ", " + res.splits + " split across machines" : "") + (res.late ? ", " + res.late + " would still be late" : ""), {}, q);
+    return res;
+  });
+}
+
+export async function approveDrafts(dept: string, ids: number[] | null, who: string): Promise<number> {
+  return withTx(async (q: Q) => {
+    const rows = await q("UPDATE ax_jobs SET status = 'planned', updated_at = now() WHERE dept = $1 AND status = 'draft' AND ($2::int[] IS NULL OR id = ANY($2::int[]) OR feeds_job = ANY($2::int[])) RETURNING id, order_id", [dept, ids && ids.length ? ids : null]);
+    await event("plan", who, rows.length + " draft jobs approved in " + dept, {}, q);
+    for (const r of rows.slice(0, 1)) void r;
+    await recalcDept(dept, undefined, q);
+    return rows.length;
+  });
+}
+
+export async function discardDrafts(dept: string, who: string): Promise<number> {
+  return withTx(async (q: Q) => {
+    await q("DELETE FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'prep'", [dept]);
+    const rows = await q("UPDATE ax_jobs SET status = 'queued', machine = '', lane = 1, planned_start = NULL, planned_end = NULL, updated_at = now() WHERE dept = $1 AND status = 'draft' RETURNING id", [dept]);
+    // split parts made by a draft go back into their parent
+    const parts = await q("SELECT id, parent_job, metres FROM ax_jobs WHERE dept = $1 AND parent_job IS NOT NULL AND status = 'queued'", [dept]);
+    for (const p of parts) { await q("UPDATE ax_jobs SET metres = metres + $2 WHERE id = $1", [p.parent_job, p.metres]); await q("DELETE FROM ax_jobs WHERE id = $1", [p.id]); }
+    await event("plan", who, rows.length + " draft jobs discarded in " + dept, {}, q);
+    return rows.length;
+  });
+}
+
+/** The lane state (when each head of each machine is next free) from what is already planned or running in a department, for placing one more job. */
+export async function stateOf(ctx: Ctx, dept: string, q: Q, skipId = 0): Promise<Map<string, LaneState>> {
+  const rows = (await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> '' AND id <> $3", [dept, ACTIVE, skipId])).filter((r: any) => r.status !== "draft");
+  const state = new Map<string, LaneState>();
+  simulate(ctx, rows.map((r: any) => toSim(r, ctx)), dept, state);
+  return state;
+}

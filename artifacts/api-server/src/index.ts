@@ -76,6 +76,7 @@ app.listen(port, (err) => {
         try { const r = await runOnce(key, fn); logger.info({ task: key, result: r, ms: Date.now() - t0 }, "Start-up task"); }
         catch (err) { logger.error({ err, task: key }, "Start-up task failed"); }
       };
+      await t("ax-seed-masters", async () => (await import("./ax/seed")).seedMasters());
       await t("backfill-masters", async () => (await import("./ref/resolve")).backfillMasters());
       await t("critical-path-seed", async () => (await import("./om/cpSync")).seedCriticalPath());
       await t("ledger-backfill", async () => (await import("./stock/ledger")).backfillLedger());

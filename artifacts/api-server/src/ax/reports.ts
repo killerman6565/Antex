@@ -1,0 +1,212 @@
+import { Router, type IRouter } from "express";
+import { query } from "../lib/pg";
+import { requirePerm } from "../lib/authorization";
+import { workingMinutesBetween, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
+import { text, fail, int, dayStr, settings, settingNum, r1, r2 } from "./util";
+import { loadCtx, type Ctx } from "./engine";
+import { tiles } from "./floor";
+import { jobOut } from "./plan";
+
+// Reports and the numbers behind the dashboards and the factory-floor screens. Everything is worked out from what the tablets recorded.
+// Time is working time: only the hours a department works count (see departments), so a job left open overnight does not look like a night of production. Mounted at /api/ax/reports, /api/ax/tv and /api/ax/home.
+const router: IRouter = Router();
+const view = requirePerm("ax.view");
+
+type Iv = [number, number];
+const merge = (a: Iv[]): Iv[] => { const s = a.filter((x) => x[1] > x[0]).sort((p, q) => p[0] - q[0]); const out: Iv[] = []; for (const x of s) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([x[0], x[1]]); } return out; };
+const subtract = (a: Iv[], b: Iv[]): Iv[] => { const out: Iv[] = []; for (const [s, e] of a) { let cur = s; for (const [bs, be] of b) { if (be <= cur || bs >= e) continue; if (bs > cur) out.push([cur, bs]); cur = Math.max(cur, be); if (cur >= e) break; } if (cur < e) out.push([cur, e]); } return out; };
+const clamp = (s: number, e: number, lo: number, hi: number): Iv => [Math.max(s, lo), Math.min(e, hi)];
+const work = (a: Iv[], cal: Cal) => a.reduce((s, [x, y]) => s + workingMinutesBetween(new Date(x), new Date(y), cal), 0);
+
+/** The reporting window: from/to as SA days. Default is the last 7 days up to now. */
+export function span(q: Record<string, unknown>) {
+  const today = saToday(); const to = dayStr(q.to) || today; const from = dayStr(q.from) || addDays(to, -6);
+  const lo = new Date(from + "T00:00:00+02:00").getTime(), hi = Math.min(Date.now(), new Date(to + "T23:59:59+02:00").getTime());
+  return { from, to, lo, hi, days: Math.max(1, daysBetween(from, to) + 1) };
+}
+
+export async function uptimeReport(ctx: Ctx, w: { lo: number; hi: number; from: string; to: string }, dept = "") {
+  const mach = [...ctx.machines.values()].filter((m: any) => m.kind === "production" && (!dept || m.dept === dept));
+  const codes = mach.map((m: any) => m.code);
+  const [runs, stops] = await Promise.all([
+    query("SELECT machine, extract(epoch FROM started_at)*1000 AS s, extract(epoch FROM coalesce(ended_at, now()))*1000 AS e FROM ax_runs WHERE machine = ANY($1::text[]) AND started_at < to_timestamp($3/1000.0) AND coalesce(ended_at, now()) > to_timestamp($2/1000.0)", [codes, w.lo, w.hi]),
+    query("SELECT machine, off_standard, extract(epoch FROM started_at)*1000 AS s, extract(epoch FROM coalesce(ended_at, now()))*1000 AS e FROM ax_stops WHERE machine = ANY($1::text[]) AND scope = 'machine' AND started_at < to_timestamp($3/1000.0) AND coalesce(ended_at, now()) > to_timestamp($2/1000.0)", [codes, w.lo, w.hi]),
+  ]);
+  const rows = mach.map((m: any) => {
+    const d: any = ctx.depts.get(m.dept); const cal = ctx.cal(m.dept);
+    const R = merge(runs.filter((r: any) => r.machine === m.code).map((r: any) => clamp(Number(r.s), Number(r.e), w.lo, w.hi)));
+    const S = merge(stops.filter((s: any) => s.machine === m.code).map((s: any) => clamp(Number(s.s), Number(s.e), w.lo, w.hi)));
+    const O = merge(stops.filter((s: any) => s.machine === m.code && s.off_standard).map((s: any) => clamp(Number(s.s), Number(s.e), w.lo, w.hi)));
+    const planned = workingMinutesBetween(new Date(w.lo), new Date(w.hi), cal);
+    const runMin = work(subtract(R, S), cal), stopMin = work(S, cal), offMin = Math.min(work(O, cal), planned);
+    return { machine: m.code, dept: m.dept, plannedMin: Math.round(planned), runMin: Math.round(runMin), stopMin: Math.round(stopMin), offStdMin: Math.round(offMin), uptimePct: uptimePct(runMin, planned, offMin), target: Number(d ? d.target_eff : 85) };
+  });
+  const depts = [...new Set(rows.map((r) => r.dept))].map((k) => { const rs = rows.filter((r) => r.dept === k); const planned = rs.reduce((s, r) => s + r.plannedMin, 0), run = rs.reduce((s, r) => s + r.runMin, 0), off = rs.reduce((s, r) => s + r.offStdMin, 0), stop = rs.reduce((s, r) => s + r.stopMin, 0); const d: any = ctx.depts.get(k); return { dept: k, name: d ? d.name : k, target: Number(d ? d.target_eff : 85), machines: rs.length, plannedMin: planned, runMin: run, stopMin: stop, offStdMin: off, uptimePct: uptimePct(run, planned, off) }; });
+  const all = { plannedMin: rows.reduce((s, r) => s + r.plannedMin, 0), runMin: rows.reduce((s, r) => s + r.runMin, 0), offStdMin: rows.reduce((s, r) => s + r.offStdMin, 0) };
+  return { from: w.from, to: w.to, depts, machines: rows.sort((a, b) => a.uptimePct - b.uptimePct), total: { ...all, uptimePct: uptimePct(all.runMin, all.plannedMin, all.offStdMin) } };
+}
+
+router.get("/uptime", view, async (req, res) => { try { res.json(await uptimeReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
+
+// Lost time by reason (the Pareto), costed at the minute rate. A head stop counts as its share of the machine (one head of eight is an eighth).
+export async function lostReport(ctx: Ctx, w: { lo: number; hi: number; from: string; to: string; days: number }, dept = "") {
+  const rate = Number((ctx.st.minuteRate && ctx.st.minuteRate.rand) || ctx.st.minuteRate || 3.342);
+  const rows = await query("SELECT s.machine, s.dept, s.scope, s.reason, s.off_standard, m.heads, extract(epoch FROM s.started_at)*1000 AS s, extract(epoch FROM coalesce(s.ended_at, now()))*1000 AS e FROM ax_stops s JOIN ax_machines m ON m.code = s.machine WHERE s.started_at < to_timestamp($2/1000.0) AND coalesce(s.ended_at, now()) > to_timestamp($1/1000.0) AND ($3::text = '' OR s.dept = $3)", [w.lo, w.hi, dept]);
+  const by = new Map<string, any>(), byM = new Map<string, number>(), byD = new Map<string, number>();
+  for (const r of rows) {
+    const [a, b] = clamp(Number(r.s), Number(r.e), w.lo, w.hi); if (b <= a) continue;
+    const share = r.scope === "head" ? 1 / Math.max(1, Number(r.heads)) : 1; const mins = workingMinutesBetween(new Date(a), new Date(b), ctx.cal(r.dept)) * share;
+    if (mins <= 0) continue;
+    const g = by.get(r.reason) || { reason: r.reason, minutes: 0, count: 0, offStandard: r.off_standard }; g.minutes += mins; g.count += 1; by.set(r.reason, g);
+    byM.set(r.machine, (byM.get(r.machine) || 0) + mins); byD.set(r.dept, (byD.get(r.dept) || 0) + mins);
+  }
+  const list = [...by.values()].sort((x, y) => y.minutes - x.minutes); const total = list.reduce((s, x) => s + x.minutes, 0); let cum = 0;
+  const pareto = list.map((x) => { cum += x.minutes; return { reason: x.reason, minutes: Math.round(x.minutes), count: x.count, offStandard: x.offStandard, cost: lostCost(x.minutes, rate), pct: total ? r1((x.minutes / total) * 100) : 0, cumPct: total ? r1((cum / total) * 100) : 0 }; });
+  const cost = lostCost(total, rate);
+  return { from: w.from, to: w.to, minuteRate: rate, totalMin: Math.round(total), totalCost: cost, annualCost: Math.round((cost * 365) / w.days), pareto,
+    byMachine: [...byM.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([machine, m]) => ({ machine, minutes: Math.round(m), cost: lostCost(m, rate) })),
+    byDept: [...byD.entries()].map(([k, m]) => ({ dept: k, name: (ctx.depts.get(k) as any)?.name || k, minutes: Math.round(m), cost: lostCost(m, rate) })), note: "Annual cost is this period's cost scaled to a year. It is an estimate and gets better with more weeks of data." };
+}
+router.get("/lost-time", view, async (req, res) => { try { res.json(await lostReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
+
+// Rejects and rework: by day, department, machine, reason and stage, against the weekly cap and the knitting target.
+router.get("/rejects", view, async (req, res) => {
+  try {
+    const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30);
+    const base = "FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3)"; const p = [w.lo, w.hi, dept];
+    const [daily, byDept, byReason, byMachine, byStage, good, week] = await Promise.all([
+      query("SELECT to_char(r.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 1", p),
+      query("SELECT r.dept, sum(kg)::float AS kg, sum(metres)::float AS metres, count(*)::int AS n, sum(kg) FILTER (WHERE rework)::float AS \"reworkKg\" " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
+      query("SELECT r.reason, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
+      query("SELECT r.machine, sum(kg)::float AS kg, count(*)::int AS n " + base + " AND r.machine <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 15", p),
+      query("SELECT r.stage, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1", p),
+      query("SELECT p.dept, sum(coalesce(u.net_g, u.metres * coalesce(u.piece_weight_gpm, 0)))::float / 1000 AS kg FROM ax_units u JOIN ax_products p ON p.code = u.product_code WHERE u.kind = 'unit' AND u.status <> 'void' AND u.packed_at >= to_timestamp($1/1000.0) AND u.packed_at <= to_timestamp($2/1000.0) GROUP BY 1", [w.lo, w.hi]),
+      query("SELECT r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at > now() - interval '7 days' GROUP BY 1"),
+    ]);
+    const goodBy = new Map(good.map((g: any) => [g.dept, Number(g.kg)]));
+    const cap = settingNum(st, "rejectCapKgWeek", 10), knit = settingNum(st, "knitRejectTargetPct", 0.5);
+    res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage,
+      byDept: byDept.map((d: any) => ({ ...d, kg: r2(d.kg), goodKg: r1(goodBy.get(d.dept) || 0), pct: rejectPct(d.kg, goodBy.get(d.dept) || 0), target: d.dept === "knitting" ? knit : null })),
+      weekly: { capKg: cap, byDept: week.map((x: any) => ({ dept: x.dept, kg: r2(x.kg), over: x.kg > cap })) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + d.kg, 0)) });
+  } catch (e) { fail(res, e); }
+});
+
+// Overproduction: lines where more was made or packed than was ordered.
+router.get("/overproduction", view, async (req, res) => {
+  try {
+    const w = span(req.query); const st = await settings(); const warn = settingNum(st, "overrunWarnPct", 25);
+    const rows = await query(`SELECT o.no AS "orderNo", o.customer, l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty::float AS ordered,
+      coalesce((SELECT sum(produced_m) FROM ax_jobs j WHERE j.line_id = l.id AND j.kind = 'main' AND j.status <> 'cancelled'),0)::float AS made,
+      coalesce((SELECT sum(metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status <> 'void'),0)::float AS packed
+      FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE NOT l.cancelled AND o.status <> 'cancelled' AND o.created_at >= to_timestamp($1/1000.0) - interval '60 days' AND l.qty > 0`, [w.lo]);
+    const out = rows.map((r: any) => { const m = Math.max(r.made, r.packed); return { ...r, overM: r1(Math.max(0, m - r.ordered)), overPct: r1((Math.max(0, m - r.ordered) / r.ordered) * 100), flag: m - r.ordered > r.ordered * warn / 100 }; }).filter((r: any) => r.overM > 0.5).sort((a: any, b: any) => b.overPct - a.overPct);
+    res.json({ lines: out.slice(0, 200), totalOverM: r1(out.reduce((s: number, r: any) => s + r.overM, 0)), lines_over: out.length, warnPct: warn });
+  } catch (e) { fail(res, e); }
+});
+
+// Output: metres packed per packer per day, and metres recorded per department per day.
+router.get("/output", view, async (req, res) => {
+  try {
+    const w = span(req.query);
+    const [packers, depts] = await Promise.all([
+      query("SELECT to_char(packed_at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, packer, sum(metres) FILTER (WHERE kind = 'unit')::float AS metres, count(*) FILTER (WHERE kind = 'unit')::int AS units, count(*) FILTER (WHERE kind = 'box')::int AS boxes FROM ax_units WHERE status <> 'void' AND packed_at >= to_timestamp($1/1000.0) AND packed_at <= to_timestamp($2/1000.0) GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC", [w.lo, w.hi]),
+      query("SELECT to_char(o.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, m.dept, sum(o.metres)::float AS metres FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) GROUP BY 1, 2 ORDER BY 1, 2", [w.lo, w.hi]),
+    ]);
+    res.json({ from: w.from, to: w.to, packers, depts });
+  } catch (e) { fail(res, e); }
+});
+
+// Heads per machine: how many of a machine's heads were in use while it ran, by product.
+router.get("/heads", view, async (req, res) => {
+  try {
+    const w = span(req.query);
+    const rows = await query(`SELECT r.machine, m.heads AS "machineHeads", j.product_code AS "productCode", count(*)::int AS runs, round(avg(r.heads),1)::float AS "avgHeads", sum(r.metres)::float AS metres,
+      sum(extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at))/60)::float AS minutes, sum(r.heads * extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at)))::float / nullif(sum(m.heads * extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at))),0) AS util
+      FROM ax_runs r JOIN ax_machines m ON m.code = r.machine JOIN ax_jobs j ON j.id = r.job_id WHERE r.started_at >= to_timestamp($1/1000.0) AND r.started_at <= to_timestamp($2/1000.0) AND m.heads > 1 GROUP BY r.machine, m.heads, j.product_code ORDER BY 1, 6 DESC`, [w.lo, w.hi]);
+    res.json({ from: w.from, to: w.to, rows: rows.map((r: any) => ({ ...r, minutes: Math.round(r.minutes), metres: r1(r.metres), util: r.util === null ? null : Math.round(r.util * 100) })) });
+  } catch (e) { fail(res, e); }
+});
+
+// Speeds the system measured against the speed in the product list (and the stopwatch).
+router.get("/rates", view, async (_req, res) => {
+  try {
+    const ctx = await loadCtx(); if (!ctx.rates.size) { res.json([]); return; }
+    const codes = [...ctx.rates.keys()];
+    const prods = await query("SELECT code, name, dept, run_rate_mpm::float AS rate, rate_source FROM ax_products WHERE code = ANY($1::text[])", [codes]);
+    res.json(prods.map((p: any) => { const m = ctx.rates.get(p.code)!; return { code: p.code, name: p.name, dept: p.dept, setRate: p.rate, source: p.rate_source, measured: r2(m.rate), runs: m.runs, diffPct: p.rate ? r1(((m.rate - p.rate) / p.rate) * 100) : null, used: m.runs >= settingNum(ctx.st, "minRunsForMeasured", 3) }; }).sort((a: any, b: any) => Math.abs(b.diffPct || 0) - Math.abs(a.diffPct || 0)));
+  } catch (e) { fail(res, e); }
+});
+
+// The value of an efficiency point, and what stops cost, on the same minute rate used in the proposal.
+router.get("/value", view, async (req, res) => {
+  try {
+    const ctx = await loadCtx(); const w = span({ from: addDays(saToday(), -27), to: saToday() }); const st = ctx.st;
+    const rate = Number((st.minuteRate && st.minuteRate.rand) || 3.342);
+    const machines = settingNum(st, "machinesCounted", 47), perWeek = settingNum(st, "minPerMachineWeek", 2490), weeks = settingNum(st, "weeksPerYear", 48);
+    const one = pointValue(machines, perWeek, weeks, rate); const lost = await lostReport(ctx, w); const up = await uptimeReport(ctx, w);
+    res.json({ minuteRate: rate, basis: st.minuteRate && st.minuteRate.basis, machines, minPerMachineWeek: perWeek, weeks, pointValue: Math.round(one * 100) / 100, points: [1, 2, 3, 5].map((n) => ({ points: n, value: Math.round(one * n * 100) / 100 })),
+      last28: { uptimePct: up.total.uptimePct, lostMin: lost.totalMin, lostCost: lost.totalCost, annualised: lost.annualCost }, note: "Point value = machines x minutes a week x weeks x 1% x minute rate. The same working as the proposal (47 x 2,490 x 48 x 1% x R3.342)." });
+  } catch (e) { fail(res, e); }
+});
+
+// ---------------------------------------------------------------- home and the factory floor screens
+const TV_AMBER_STOP_MIN = 10, TV_RED_STOP_MIN = 30;
+const mins = (since: unknown) => since ? Math.max(0, Math.round((Date.now() - new Date(since as string).getTime()) / 60000)) : 0;
+
+/** Green, amber or red for a machine tile, with the words for it. Rules: stopped past 30 minutes, down, or a job that will be late is red; a stop of 10 minutes, a head stop, a paused job or a job at risk is amber. */
+export function tileColour(t: any, risk: string): { colour: "green" | "amber" | "red" | "grey"; why: string } {
+  if (t.state === "down") return { colour: "red", why: "Machine down" };
+  const stop = (t.stops || []).find((s: any) => s.scope === "machine");
+  if (stop) { const m = mins(stop.startedAt); return m >= TV_RED_STOP_MIN ? { colour: "red", why: "Stopped " + m + " min: " + stop.reason } : { colour: m >= TV_AMBER_STOP_MIN ? "amber" : "amber", why: "Stopped: " + stop.reason }; }
+  if ((t.stops || []).length) return { colour: "amber", why: "Head stopped: " + t.stops[0].reason };
+  if (t.state === "running") return risk === "late" ? { colour: "red", why: "Will finish late" } : risk === "at_risk" ? { colour: "amber", why: "At risk of finishing late" } : { colour: "green", why: "Running on track" };
+  if (t.state === "paused") return { colour: "amber", why: "Job paused" };
+  return t.next && t.next.length ? { colour: "amber", why: "Waiting to start " + t.next[0].no } : { colour: "grey", why: "Nothing planned" };
+}
+
+router.get("/tv", view, async (req, res) => {
+  try {
+    const dept = text(req.query.dept, 30); const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
+    const t = await tiles(dept);
+    const ids = t.flatMap((x: any) => x.running.map((j: any) => j.id));
+    const jobs = ids.length ? await query("SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.id = ANY($1::int[])", [ids]) : [];
+    const risk = new Map(jobs.map((j: any) => [j.id, jobOut(j, pack, buf).risk]));
+    const today = new Date(); const w = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
+    const [up, metres, rej] = await Promise.all([uptimeReport(ctx, w, dept), query("SELECT coalesce(sum(o.metres),0)::float AS m FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND ($2::text = '' OR m.dept = $2)", [w.lo, dept]), query("SELECT coalesce(sum(kg),0)::float AS kg FROM ax_rejects WHERE at >= to_timestamp($1/1000.0) AND ($2::text = '' OR dept = $2)", [w.lo, dept])]);
+    const tiles2 = t.map((x: any) => { const j = x.running.find((r: any) => r.status === "running") || x.running[0]; const rk = j ? (risk.get(j.id) as string) || "no_date" : "no_date"; const c = tileColour(x, rk); const stop = (x.stops || []).find((s: any) => s.scope === "machine") || (x.stops || [])[0];
+      return { code: x.code, name: x.name, dept: x.dept, heads: x.heads, state: x.state, colour: c.colour, why: c.why, jobs: x.running.map((r: any) => ({ no: r.no, productCode: r.productCode, customer: r.customer, metres: Number(r.metres), producedM: r1(Number(r.producedM)), pct: Number(r.metres) ? Math.min(100, Math.round((Number(r.producedM) / Number(r.metres)) * 100)) : 0, plannedEnd: r.plannedEnd, due: r.due, status: r.status, operator: r.operator, lane: r.lane, heads: r.heads })), risk: rk,
+        stop: stop ? { reason: stop.reason, minutes: mins(stop.startedAt), scope: stop.scope } : null, next: x.next.slice(0, 1).map((n: any) => ({ no: n.no, productCode: n.productCode })) }; });
+    const c = (k: string) => tiles2.filter((x) => x.colour === k).length;
+    res.json({ now: today.toISOString(), dept, kpis: { green: c("green"), amber: c("amber"), red: c("red"), grey: c("grey"), running: tiles2.filter((x) => x.state === "running").length, metresToday: r1(metres[0].m), rejectKgToday: r2(rej[0].kg), uptimeToday: up.total.uptimePct, target: up.depts[0] ? up.depts[0].target : 85 }, machines: tiles2 });
+  } catch (e) { fail(res, e); }
+});
+
+// The home page: what needs attention today, in a handful of numbers.
+router.get("/home", view, async (_req, res) => {
+  try {
+    const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
+    const week = span({}); const today = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
+    const [jobs, t, up, lost, rej, packed, fin, orders, low, drafts, longStops] = await Promise.all([
+      query("SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.status IN ('queued','draft','planned','ready','running','stopped') AND j.kind = 'main'"),
+      tiles(""), uptimeReport(ctx, week), lostReport(ctx, week),
+      query("SELECT coalesce(sum(kg),0)::float AS kg, count(*)::int AS n FROM ax_rejects WHERE at >= to_timestamp($1/1000.0)", [week.lo]),
+      query("SELECT coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS m, count(*) FILTER (WHERE kind = 'unit')::int AS units FROM ax_units WHERE status <> 'void' AND packed_at >= to_timestamp($1/1000.0)", [today.lo]),
+      query("SELECT count(*) FILTER (WHERE kind = 'box')::int AS boxes, coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS metres FROM ax_units WHERE status IN ('stock','allocated')"),
+      query("SELECT count(*) FILTER (WHERE status <> 'cancelled')::int AS total FROM ax_orders"),
+      query("SELECT count(*)::int AS n FROM ax_materials m WHERE m.active AND m.min_qty > 0 AND coalesce((SELECT sum(qty) FROM ax_mat_lots l WHERE l.material_code = m.code AND l.status = 'in_stock'),0) < m.min_qty"),
+      query("SELECT dept, count(*)::int AS n FROM ax_jobs WHERE status = 'draft' AND kind = 'main' GROUP BY dept"),
+      query("SELECT machine, reason, started_at FROM ax_stops WHERE ended_at IS NULL AND scope = 'machine' ORDER BY started_at LIMIT 10"),
+    ]);
+    const out = jobs.map((j: any) => jobOut(j, pack, buf));
+    const late = out.filter((j) => j.risk === "late"), risky = out.filter((j) => j.risk === "at_risk");
+    res.json({ today: saToday(),
+      orders: { total: orders[0].total, jobsOpen: out.length, unplanned: out.filter((j) => j.status === "queued").length, late: late.length, atRisk: risky.length },
+      machines: { total: t.length, running: t.filter((m: any) => m.state === "running").length, stopped: t.filter((m: any) => m.state === "stopped").length, paused: t.filter((m: any) => m.state === "paused").length, down: t.filter((m: any) => m.state === "down").length, idle: t.filter((m: any) => m.state === "idle").length },
+      uptime: { pct: up.total.uptimePct, target: 85, depts: up.depts.map((d) => ({ dept: d.dept, name: d.name, pct: d.uptimePct, target: d.target })) },
+      lost: { minutes: lost.totalMin, cost: lost.totalCost, top: lost.pareto.slice(0, 3) },
+      rejects: { kgWeek: r2(rej[0].kg), entries: rej[0].n }, packedToday: { metres: r1(packed[0].m), units: packed[0].units }, finished: fin[0], rawBelowMin: low[0].n, drafts,
+      attention: { late: late.slice(0, 6).map((j) => ({ no: j.no, orderNo: j.orderNo, customer: j.customer, product: j.productCode, due: j.due, machine: j.machine, plannedEnd: j.plannedEnd })), stops: longStops.map((s: any) => ({ machine: s.machine, reason: s.reason, minutes: mins(s.started_at) })).filter((s: any) => s.minutes >= 10) } });
+  } catch (e) { fail(res, e); }
+});
+
+export default router;

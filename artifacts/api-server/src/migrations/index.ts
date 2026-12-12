@@ -37,6 +37,7 @@ import m0034 from "../../migrations/0034_bill_allocation_lines.sql";
 import m0035 from "../../migrations/0035_cp_source.sql";
 import m0036 from "../../migrations/0036_cut_flow.sql";
 import m0037 from "../../migrations/0037_bundle_rework.sql";
+import m0038 from "../../migrations/0038_antex.sql";
 
 export type Migration = { id: string; sql: string };
 
@@ -78,4 +79,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0035_cp_source", sql: m0035 },
   { id: "0036_cut_flow", sql: m0036 },
   { id: "0037_bundle_rework", sql: m0037 },
+  { id: "0038_antex", sql: m0038 },
 ];

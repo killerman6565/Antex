@@ -221,6 +221,14 @@ router.use("/improve", async (req, res, next) => {
     res.status(503).json({ message: "Daily management is unavailable: " + e.message });
   }
 });
+router.use("/ax", async (req, res, next) => {
+  try {
+    const mod = await import("../ax/index");
+    mod.default(req, res, next);
+  } catch (e: any) {
+    res.status(503).json({ message: "Antex is unavailable: " + e.message });
+  }
+});
 router.use("/maintenance", async (req, res, next) => {
   try {
     const mod = await import("../maintenance/index");

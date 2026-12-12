@@ -1,0 +1,34 @@
+name: Build
+# Every push builds the web app and the API server, fails on any type error that is not in the baseline, and runs the checks that need no database,
+# so a change that does not compile, has a broken import or breaks a checked rule shows up here before it is published.
+# The full type check still only reports: the old errors in the baseline are not fixed yet.
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the web app
+        run: pnpm --filter @workspace/fabric-wms build
+      - name: Build the API server
+        run: pnpm --filter @workspace/api-server build
+      - name: No new type errors (compared with scripts/typecheck-baseline.json)
+        run: node scripts/tc-diff.mjs
+      - name: Checks that need no database (every *.check.ts, the shared calculation package, the sign-in tests)
+        run: |
+          node scripts/run-checks.mjs
+          pnpm --filter @workspace/production-calc run test
+          pnpm --filter @workspace/api-server run test:accounts
+      - name: Type check (reports only)
+        run: pnpm run typecheck
+        continue-on-error: true

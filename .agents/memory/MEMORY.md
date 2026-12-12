@@ -1,0 +1,3 @@
+- [Publishing workspace installs](publishing-workspace-installs.md) — artifact publishing installs the entire pnpm workspace; filtered local installs may hide blocked dependencies.
+- [Argento Clerk integration](argento-clerk-integration.md) — keep the existing external Clerk app and bearer-token API transport for Argento MMS.
+- [Shared API codegen inference](shared-codegen-inference.md) — generator peer versions can differ from the consuming apps; verify explicit compatibility after regeneration.

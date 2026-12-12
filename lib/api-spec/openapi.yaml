@@ -1,0 +1,1033 @@
+openapi: 3.1.0
+info:
+  title: Api
+  version: 0.1.0
+  description: Fabric Warehouse Management System API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: rolls
+    description: Fabric roll management
+  - name: history
+    description: Transaction history
+  - name: transfers
+    description: Roll transfers between locations
+  - name: discrepancies
+    description: Discrepancy tracking
+  - name: receivings
+    description: Receiving records
+  - name: dashboard
+    description: Dashboard summaries and metrics
+  - name: Storage
+    description: Object storage upload and serving endpoints.
+
+paths:
+  /auth/permissions:
+    get:
+      operationId: getPermissions
+      responses:
+        "200":
+          description: Current authoritative Clerk permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Permissions"
+  /reference/fabric-types:
+    get:
+      operationId: getOperationalFabricTypes
+      responses:
+        "200":
+          description: Fabric names only, for operational forms
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+  /admin/users:
+    get:
+      operationId: listManagedUsers
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: Clerk accounts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedUserPage"
+    post:
+      operationId: createManagedUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountInput" }
+      responses:
+        "201":
+          description: Confirmed Clerk account and immediate password handoff
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountHandoff" }
+  /admin/users/{userId}/role:
+    patch:
+      operationId: updateManagedUserRole
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleInput" }
+      responses:
+        "200":
+          description: Confirmed current Clerk account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedUser" }
+  /admin/users/{userId}/password:
+    post:
+      operationId: resetManagedUserPassword
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordInput" }
+      responses:
+        "200":
+          description: Confirmed password reset and immediate handoff
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountHandoff" }
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /rolls:
+    get:
+      operationId: getRolls
+      tags: [rolls]
+      summary: List all rolls
+      parameters:
+        - name: location
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [STOCK, CMT, REMNANT]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ok, low, out]
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of rolls
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Roll"
+
+    post:
+      operationId: createRoll
+      tags: [rolls]
+      summary: Register a new fabric roll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoll"
+      responses:
+        "201":
+          description: Roll created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+
+  /rolls/{id}:
+    get:
+      operationId: getRoll
+      tags: [rolls]
+      summary: Get a single roll
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Roll detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateRoll
+      tags: [rolls]
+      summary: Update a roll (issue, return, adjust balance)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRoll"
+      responses:
+        "200":
+          description: Roll updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+
+  /rolls/{id}/issue:
+    post:
+      operationId: issueRoll
+      tags: [rolls]
+      summary: Issue metres from a roll
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueRoll"
+      responses:
+        "200":
+          description: Roll issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+
+  /rolls/{id}/return:
+    post:
+      operationId: returnRoll
+      tags: [rolls]
+      summary: Return metres or reconcile balance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReturnRoll"
+      responses:
+        "200":
+          description: Roll updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+
+  /rolls/{id}/remnant:
+    post:
+      operationId: createRemnant
+      tags: [rolls]
+      summary: Split a remnant from a roll
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRemnant"
+      responses:
+        "201":
+          description: Remnant created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Roll"
+
+  /history:
+    get:
+      operationId: getHistory
+      tags: [history]
+      summary: Get transaction history
+      parameters:
+        - name: rollId
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: History entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoryEntry"
+
+  /transfers:
+    get:
+      operationId: getTransfers
+      tags: [transfers]
+      summary: List all transfers
+      responses:
+        "200":
+          description: Transfer records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Transfer"
+
+    post:
+      operationId: createTransfer
+      tags: [transfers]
+      summary: Transfer a roll to another location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransfer"
+      responses:
+        "201":
+          description: Transfer recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+
+  /discrepancies:
+    get:
+      operationId: getDiscrepancies
+      tags: [discrepancies]
+      summary: List all discrepancies
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, RESOLVED]
+      responses:
+        "200":
+          description: Discrepancy records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Discrepancy"
+
+    post:
+      operationId: createDiscrepancy
+      tags: [discrepancies]
+      summary: Raise a discrepancy manually
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDiscrepancy"
+      responses:
+        "201":
+          description: Discrepancy raised
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discrepancy"
+
+  /discrepancies/{id}/resolve:
+    post:
+      operationId: resolveDiscrepancy
+      tags: [discrepancies]
+      summary: Resolve a discrepancy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discrepancy"
+
+  /receivings:
+    get:
+      operationId: getReceivings
+      tags: [receivings]
+      summary: List receiving records
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Receiving records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Receiving"
+
+    post:
+      operationId: createReceiving
+      tags: [receivings]
+      summary: Finalise a receiving session (creates rolls + discrepancies)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReceiving"
+      responses:
+        "201":
+          description: Receiving finalised
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receiving"
+
+  /dashboard/metrics:
+    get:
+      operationId: getDashboardMetrics
+      tags: [dashboard]
+      summary: Get summary metrics
+      responses:
+        "200":
+          description: Dashboard metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardMetrics"
+
+  /dashboard/activity:
+    get:
+      operationId: getRecentActivity
+      tags: [dashboard]
+      summary: Get recent activity feed
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoryEntry"
+
+  /dashboard/by-location:
+    get:
+      operationId: getRollsByLocation
+      tags: [dashboard]
+      summary: Aggregate roll counts and metres by location
+      responses:
+        "200":
+          description: Location breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LocationSummary"
+
+  /dashboard/by-fabric:
+    get:
+      operationId: getRollsByFabric
+      tags: [dashboard]
+      summary: Aggregate roll counts and metres by fabric type
+      responses:
+        "200":
+          description: Fabric type breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FabricSummary"
+
+  /storage/uploads/request-url:
+    post:
+      tags: [Storage]
+      operationId: requestUploadUrl
+      summary: Request a presigned URL for file upload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadUrlRequest'
+      responses:
+        '200':
+          description: Presigned upload URL generated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadUrlResponse'
+        '400':
+          description: Missing or invalid required fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /storage/objects/{objectPath}:
+    get:
+      tags: [Storage]
+      operationId: getStorageObject
+      summary: Serve an object entity
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Object content streamed.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+
+components:
+  schemas:
+    Permissions:
+      type: object
+      required: [userId, username, role, isAdmin]
+      properties:
+        userId: { type: string }
+        username: { type: ["string", "null"] }
+        role: { type: string, enum: [admin, standard] }
+        isAdmin: { type: boolean }
+    ManagedUser:
+      type: object
+      required: [id, username, emails, role, isAdmin, canDemote]
+      properties:
+        id: { type: string }
+        username: { type: ["string", "null"] }
+        emails: { type: array, items: { type: string } }
+        role: { type: string, enum: [admin, standard] }
+        isAdmin: { type: boolean }
+        canDemote: { type: boolean }
+        hasPin: { type: boolean }
+    ManagedUserPage:
+      type: object
+      required: [users, total, offset, limit]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+        total: { type: integer }
+        offset: { type: integer }
+        limit: { type: integer }
+    PasswordInput:
+      type: object
+      properties:
+        password: { type: string, minLength: 8, maxLength: 256 }
+        generatePassword: { type: boolean, default: false }
+    AccountInput:
+      type: object
+      required: [username]
+      properties:
+        username: { type: string, minLength: 4, maxLength: 64, pattern: "^[a-zA-Z0-9_-]+$" }
+        password: { type: string, minLength: 8, maxLength: 256 }
+        generatePassword: { type: boolean, default: false }
+    RoleInput:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, standard] }
+    AccountHandoff:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: "#/components/schemas/ManagedUser" }
+        generatedPassword: { type: string }
+    UploadUrlRequest:
+      type: object
+      required: [name, size, contentType]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        size:
+          type: integer
+          minimum: 1
+        contentType:
+          type: string
+          minLength: 1
+    UploadUrlResponse:
+      type: object
+      required: [uploadURL, objectPath]
+      properties:
+        uploadURL:
+          type: string
+        objectPath:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/UploadUrlRequest'
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+
+    Roll:
+      type: object
+      properties:
+        id:
+          type: integer
+        rollId:
+          type: string
+        type:
+          type: string
+        cat:
+          type: string
+          enum: [STOCK, CMT, REMNANT]
+        colour:
+          type: string
+        colCode:
+          type: string
+        fabricCat:
+          type: string
+        len:
+          type: number
+        remain:
+          type: number
+        loc:
+          type: string
+        supplier:
+          type: string
+        customer:
+          type: string
+        po:
+          type: string
+        cost:
+          type: number
+        colourCode:
+          type: string
+        comp:
+          type: string
+        width:
+          type: string
+        gsm:
+          type: string
+        date:
+          type: string
+        notes:
+          type: string
+        isRemnant:
+          type: boolean
+        sourceRoll:
+          type: string
+        status:
+          type: string
+          enum: [ok, low, out]
+        createdAt:
+          type: string
+      required: [id, rollId, type, cat, len, remain, loc]
+
+    CreateRoll:
+      type: object
+      properties:
+        type:
+          type: string
+        cat:
+          type: string
+          enum: [STOCK, CMT, REMNANT]
+        colour:
+          type: string
+        len:
+          type: number
+        loc:
+          type: string
+        supplier:
+          type: string
+        customer:
+          type: string
+        po:
+          type: string
+        cost:
+          type: number
+        colourCode:
+          type: string
+        comp:
+          type: string
+        width:
+          type: string
+        gsm:
+          type: string
+        date:
+          type: string
+        notes:
+          type: string
+      required: [type, colour, len, loc]
+
+    UpdateRoll:
+      type: object
+      properties:
+        notes:
+          type: string
+        cost:
+          type: number
+
+    IssueRoll:
+      type: object
+      properties:
+        qty:
+          type: number
+        operator:
+          type: string
+        cutOrder:
+          type: string
+      required: [qty]
+
+    ReturnRoll:
+      type: object
+      properties:
+        qty:
+          type: number
+        operator:
+          type: string
+        notes:
+          type: string
+      required: [qty]
+
+    CreateRemnant:
+      type: object
+      properties:
+        len:
+          type: number
+        loc:
+          type: string
+        operator:
+          type: string
+      required: [len, loc]
+
+    HistoryEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+        rollId:
+          type: string
+        type:
+          type: string
+        qty:
+          type: number
+        balance:
+          type: number
+        operator:
+          type: string
+        notes:
+          type: string
+        createdAt:
+          type: string
+      required: [id, date, rollId, type, qty, balance]
+
+    Transfer:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+        rollId:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        reason:
+          type: string
+        operator:
+          type: string
+        notes:
+          type: string
+        createdAt:
+          type: string
+      required: [id, date, rollId, from, to]
+
+    CreateTransfer:
+      type: object
+      properties:
+        rollId:
+          type: string
+        to:
+          type: string
+        reason:
+          type: string
+        operator:
+          type: string
+        notes:
+          type: string
+      required: [rollId, to]
+
+    Discrepancy:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+        rollId:
+          type: string
+        expected:
+          type: number
+        actual:
+          type: number
+        variance:
+          type: number
+        raisedBy:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, RESOLVED]
+        notes:
+          type: string
+        createdAt:
+          type: string
+      required: [id, date, rollId, expected, actual, variance, status]
+
+    CreateDiscrepancy:
+      type: object
+      properties:
+        rollId:
+          type: string
+        expected:
+          type: number
+        actual:
+          type: number
+        raisedBy:
+          type: string
+        notes:
+          type: string
+      required: [rollId, expected, actual]
+
+    ReceivingLine:
+      type: object
+      properties:
+        type:
+          type: string
+        colour:
+          type: string
+        pl:
+          type: number
+        actual:
+          type: number
+      required: [type, colour, actual]
+
+    CreateReceiving:
+      type: object
+      properties:
+        supplier:
+          type: string
+        dn:
+          type: string
+        date:
+          type: string
+        receivedBy:
+          type: string
+        mode:
+          type: string
+          enum: [STOCK, CMT]
+        customer:
+          type: string
+        location:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReceivingLine"
+        qcColour:
+          type: string
+        qcShade:
+          type: string
+        qcWidth:
+          type: string
+        qcFourPt:
+          type: string
+        qcNotes:
+          type: string
+        qcInspector:
+          type: string
+        qcSupervisor:
+          type: string
+      required: [supplier, lines]
+
+    Receiving:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+        supplier:
+          type: string
+        dn:
+          type: string
+        receivedBy:
+          type: string
+        mode:
+          type: string
+        customer:
+          type: string
+        location:
+          type: string
+        lineCount:
+          type: integer
+        discCount:
+          type: integer
+        qcColour:
+          type: string
+        qcShade:
+          type: string
+        qcWidth:
+          type: string
+        qcFourPt:
+          type: string
+        qcNotes:
+          type: string
+        qcInspector:
+          type: string
+        qcSupervisor:
+          type: string
+        createdAt:
+          type: string
+      required: [id, date, supplier, lineCount, discCount]
+
+    DashboardMetrics:
+      type: object
+      properties:
+        totalRolls:
+          type: integer
+        activeRolls:
+          type: integer
+        totalMetres:
+          type: number
+        cmtRolls:
+          type: integer
+        stockRolls:
+          type: integer
+        remnantRolls:
+          type: integer
+        lowOrDepletedRolls:
+          type: integer
+        openDiscrepancies:
+          type: integer
+        stockValue:
+          type: number
+        totalTransfers:
+          type: integer
+      required:
+        - totalRolls
+        - activeRolls
+        - totalMetres
+        - cmtRolls
+        - stockRolls
+        - remnantRolls
+        - lowOrDepletedRolls
+        - openDiscrepancies
+        - stockValue
+        - totalTransfers
+
+    LocationSummary:
+      type: object
+      properties:
+        location:
+          type: string
+        rollCount:
+          type: integer
+        totalMetres:
+          type: number
+        activeMetres:
+          type: number
+      required: [location, rollCount, totalMetres, activeMetres]
+
+    FabricSummary:
+      type: object
+      properties:
+        type:
+          type: string
+        fabricCat:
+          type: string
+        rollCount:
+          type: integer
+        totalMetres:
+          type: number
+        remainMetres:
+          type: number
+      required: [type, fabricCat, rollCount, totalMetres, remainMetres]

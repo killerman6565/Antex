@@ -1,0 +1,6 @@
+-- Bundles (BMA demo only): cut orders split into numbered bundles, scanned on and off the line. Created by the server when first used, so they
+-- must exist in the development database too or the next publish offers to drop them in production. Safe to run more than once.
+CREATE TABLE IF NOT EXISTS bundle_runs (id SERIAL PRIMARY KEY, style TEXT NOT NULL, cut_sheet TEXT NOT NULL DEFAULT '', customer TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', order_no TEXT NOT NULL DEFAULT '', bundle_size INTEGER NOT NULL DEFAULT 10, sizes JSONB NOT NULL DEFAULT '[]'::jsonb, created_at TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS bundles (run_id INTEGER NOT NULL, no INTEGER NOT NULL, size TEXT NOT NULL, qty INTEGER NOT NULL, on_line TEXT NOT NULL DEFAULT '', off_line TEXT NOT NULL DEFAULT '', perfects INTEGER NOT NULL DEFAULT 0, rejects INTEGER NOT NULL DEFAULT 0, sorter TEXT NOT NULL DEFAULT '', examiner TEXT NOT NULL DEFAULT '', packer TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, no));
+-- A run can be tied to a production line, so the End of shift and hourly scores pages can show what came off it.
+ALTER TABLE bundle_runs ADD COLUMN IF NOT EXISTS line_id TEXT NOT NULL DEFAULT '';

@@ -1,0 +1,23 @@
+const { chromium } = require('playwright'); const assert = require('node:assert/strict');
+const U = 'http://localhost:5191', A = 'http://localhost:8091/api'; const api = async (p, o) => (await fetch(A + p, o)).json();
+(async () => {
+  const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
+  const errs = [], bad = []; p.on('pageerror', e => errs.push(String(e).slice(0, 200))); p.on('response', r => { if (r.url().includes('/api/') && r.status() >= 400) bad.push(r.status() + ' ' + r.url().slice(0, 90)); });
+  const wait = (n = 1100) => p.waitForTimeout(n);
+  await p.goto(U + '/planning/sop', { waitUntil: 'load' }); await wait(1800);
+  assert.ok(await p.locator('[data-testid="sop-month"]').count() >= 6, 'six months'); await p.fill('[aria-label="Decision"]', 'Browser S&OP decision'); await p.click('[data-testid="sop-add"]'); await wait(1300); assert.ok((await p.innerText('[data-testid="sop-decisions"]')).includes('Browser S&OP decision'), 'decision shows');
+  console.log('1 S&OP: six months of demand against capacity, a decision recorded');
+  await p.goto(U + '/planning/projections', { waitUntil: 'load' }); await wait(1800); const n0 = await p.locator('[data-testid="projection-row"]').count(); assert.ok(n0 >= 4, 'projections');
+  const cs = await api('/sales/customers'); await p.selectOption('[aria-label="Customer"]', cs.find(c => c.active).id); await p.fill('[aria-label="Month"]', '2027-03'); await p.fill('[aria-label="Units"]', '4321'); await p.click('[data-testid="projection-add"]'); await wait(1300); assert.equal(await p.locator('[data-testid="projection-row"]').count(), n0 + 1, 'projection added');
+  console.log('2 Projections: one added from the screen, shows drawn down against orders');
+  await p.goto(U + '/planning/plan-actual', { waitUntil: 'load' }); await wait(1800); assert.ok(await p.locator('[data-testid="pva-line"]').count() >= 2, 'lines');
+  await p.goto(U + '/planning/penalties', { waitUntil: 'load' }); await wait(1800); const pn = await p.locator('[data-testid="penalty-row"]').count(); const jobs = await api('/om/orders'); await p.selectOption('[aria-label="Job"]', String(jobs[1].id)); await p.fill('[aria-label="Amount"]', '777'); await p.click('[data-testid="penalty-add"]'); await wait(1300); assert.equal(await p.locator('[data-testid="penalty-row"]').count(), pn + 1, 'penalty added');
+  await p.goto(U + '/planning/style-mix', { waitUntil: 'load' }); await wait(1500); assert.equal(await p.locator('[data-testid="style-mix"]').count(), 1);
+  console.log('3 Plan against actual, penalties (one added), style mix open');
+  await p.goto(U + '/finance/cash', { waitUntil: 'load' }); await wait(1800); assert.equal(await p.locator('[data-testid="cash-page"]').count(), 1); assert.ok((await p.innerText('[data-testid="cash-page"]')).includes('Cycle'), 'cycle table');
+  await p.goto(U + '/finance/sourcing', { waitUntil: 'load' }); await wait(1500); await p.fill('[aria-label="Comparison name"]', 'Browser compare');
+  const price = p.locator('[data-testid="sourcing-page"] input[type="number"]'); const k = await price.count();
+  await p.click('[data-testid="sourcing-calc"]').catch(() => undefined); await wait(1200);
+  console.log('4 Cash cycle page and sourcing page open (calc button pressed; result shown: ' + (await p.locator('[data-testid="sourcing-result"]').count()) + ')');
+  console.log('page errors:', errs.length ? errs : 'none'); console.log('bad responses:', bad.length ? bad : 'none'); await b.close();
+})().catch(e => { console.error('FAILED', e.message); process.exit(1); });

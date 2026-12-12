@@ -1,0 +1,30 @@
+{
+ "api": {
+  "artifacts/api-server/src/om/controlPanel.ts | TS7030 | Not all code paths return a value.": 14,
+  "artifacts/api-server/src/om/qms.ts | TS7030 | Not all code paths return a value.": 4,
+  "artifacts/api-server/src/om/quality.ts | TS7030 | Not all code paths return a value.": 6,
+  "artifacts/api-server/src/om/routes.ts | TS7030 | Not all code paths return a value.": 7,
+  "artifacts/api-server/src/om/routes.ts | TS2345 | Argument of type 'string | string[]' is not assignable to parameter of type 'string'.": 3
+ },
+ "web": {
+  "artifacts/fabric-wms/src/modules/costing/pages/Calculator.tsx | TS7030 | Not all code paths return a value.": 1,
+  "artifacts/fabric-wms/src/modules/om/OmModule.tsx | TS2322 | Type 'LazyExoticComponent<({ lateView }: { lateView?: boolean | undefined; }) => Element>' is not assignable to type 'JSXElementConstructor<RouteComponentProps<{ [param: number]: string | undefined; }>> | undefined'.": 1,
+  "artifacts/fabric-wms/src/modules/om/components/orders/OrderForm.tsx | TS2322 | Type 'Resolver<{ status: string; colour: string; orderNo: string; client: string; deliveryDate: string; styleName: string; orderedQuantity: number; materialDeliveryDate: string; description?: string | undefined; ... 13 more ...; priority?: string | ... 1 more ... | undefined; }, any, { ...; }>' is not assignable to type 'Resolver<{ status: string; description: string; garmentType: string; colour: string; orderNo: string; client: string; deliveryDate: string; styleName: string; orderedQuantity: number; materialDeliveryDate: string; ... 12 more ...; priority?: string | ... 1 more ... | undefined; }, any, { ...; }>'.": 1,
+  "artifacts/fabric-wms/src/modules/om/components/orders/OrderForm.tsx | TS2345 | Argument of type '(data: OrderFormValues) => void' is not assignable to parameter of type 'SubmitHandler<TFieldValues>'.": 1,
+  "artifacts/fabric-wms/src/modules/om/components/orders/OrderForm.tsx | TS2322 | Type 'Control<{ status: string; description: string; garmentType: string; colour: string; orderNo: string; client: string; deliveryDate: string; styleName: string; orderedQuantity: number; materialDeliveryDate: string; ... 12 more ...; priority?: string | ... 1 more ... | undefined; }, any, TFieldValues>' is not assignable to type 'Control<{ status: string; description: string; garmentType: string; colour: string; orderNo: string; client: string; deliveryDate: string; styleName: string; orderedQuantity: number; materialDeliveryDate: string; ... 12 more ...; priority?: string | ... 1 more ... | undefined; }, any, { ...; }>'.": 15,
+  "artifacts/fabric-wms/src/modules/om/hooks/use-orders.ts | TS2739 | Type '{ id: string; client: any; deliveryDate: any; orderNo: any; styleName: any; description: any; colour: any; orderedQuantity: any; materialDeliveryDate: any; cutQuantity: any; dispatchedQuantity: any; ... 12 more ...; productionEndDate: any; }' is missing the following properties from type 'Order': productionLines, priority": 1,
+  "artifacts/fabric-wms/src/modules/om/lib/xlsxLite.ts | TS2322 | Type 'Uint8Array<ArrayBufferLike>' is not assignable to type 'BlobPart'.": 1,
+  "artifacts/fabric-wms/src/modules/om/pages/CuttingPlan.tsx | TS2345 | Argument of type 'number' is not assignable to parameter of type 'string'.": 3,
+  "artifacts/fabric-wms/src/modules/om/pages/CuttingPlan.tsx | TS2345 | Argument of type 'string' is not assignable to parameter of type 'number'.": 2,
+  "artifacts/fabric-wms/src/modules/om/pages/HistorySummary.tsx | TS2322 | Type '{ id: any; orderNo: any; client: any; styleName: any; colour: any; garmentType: any; orderType: any; dispatchedQuantity: any; dispatchedDate: any; productionStartDate: any; productionEndDate: any; daysInProduction: number; avgDailyOutput: any; }[]' is not assignable to type 'ProductionRow[]'.": 1,
+  "artifacts/fabric-wms/src/modules/om/pages/HistorySummary.tsx | TS2339 | Property 'productionStartDate' does not exist on type 'ProductionRow'.": 2,
+  "artifacts/fabric-wms/src/modules/om/pages/HistorySummary.tsx | TS2339 | Property 'productionEndDate' does not exist on type 'ProductionRow'.": 2,
+  "artifacts/fabric-wms/src/modules/om/pages/orders/OrdersList.tsx | TS2345 | Argument of type 'string' is not assignable to parameter of type 'number'.": 9,
+  "artifacts/fabric-wms/src/modules/om/pages/orders/OrdersList.tsx | TS2322 | Type 'number[]' is not assignable to type 'string[]'.": 1,
+  "artifacts/fabric-wms/src/modules/robot/RobotModule.tsx | TS2322 | Type '(props: { tv?: boolean | undefined; tvKey?: string | undefined; }) => Element' is not assignable to type 'JSXElementConstructor<RouteComponentProps<{ [param: number]: string | undefined; }>> | undefined'.": 1,
+  "artifacts/fabric-wms/src/modules/robot/RobotModule.tsx | TS2322 | Type '(props: { embedded?: boolean | undefined; date?: string | undefined; onChange?: ((a: AttendanceData) => void) | undefined; }) => Element' is not assignable to type 'JSXElementConstructor<RouteComponentProps<{ [param: number]: string | undefined; }>> | undefined'.": 1,
+  "artifacts/fabric-wms/src/modules/robot/components/SkillsImport.tsx | TS2345 | Argument of type 'File | null' is not assignable to parameter of type 'File | undefined'.": 1,
+  "artifacts/fabric-wms/src/pages/issue.tsx | TS2741 | Property 'qty' is missing in type '{ notes?: string | undefined; }' but required in type 'IssueRoll'.": 1,
+  "artifacts/fabric-wms/src/pages/issue.tsx | TS2559 | Type '{ date: string; operator: string; qty: number; cutOrder?: string | undefined; }' has no properties in common with type '{ notes?: string | undefined; }'.": 1
+ }
+}

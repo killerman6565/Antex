@@ -1,0 +1,76 @@
+const { execSync } = require("node:child_process");
+const A = process.env.API || "http://localhost:8091"; let pass = 0, failN = 0;
+const call = async (m, p, b) => { const r = await fetch(A + "/api" + p, { method: m, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) }); const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = t; } return { s: r.status, d }; };
+const sql = (q) => execSync(`psql -U postgres -h 127.0.0.1 -d bma7a_run -At -c "${q.replace(/"/g, '\\"')}"`, { env: { ...process.env, PGPASSWORD: process.env.PGPASSWORD || "" } }).toString().trim();
+const ok = (name, cond, extra) => { if (cond) { pass++; console.log("ok   " + name); } else { failN++; console.log("FAIL " + name + (extra !== undefined ? " :: " + JSON.stringify(extra).slice(0, 400) : "")); } };
+const near = (a, b, t = 0.06) => Math.abs(a - b) < t;
+const run = async (k, body = {}) => (await call("POST", `/reports/${k}/run`, { pageSize: 5000, ...body })).d;
+const day = (n) => new Date(Date.now() + 2 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+(async () => {
+  let h = (await call("GET", "/mgmt/health")).d; const A_ = (k) => h.areas.find((a) => a.key === k); const M = (a, k) => A_(a).metrics.find((m) => m.key === k);
+  const keys = ["sales", "styles", "purchasing", "materials", "trims", "cutting", "production", "quality", "maintenance", "fg", "despatch", "finance"];
+  ok("the health check has the twelve areas of the plan", keys.every((k) => A_(k)) && h.areas.length === 12, h.areas.map((a) => a.key));
+  ok("every area has a headline, a 13-week trend ending this week, and at most three exceptions", h.areas.every((a) => a.headline.label && a.series.values.length === 13 && a.series.weeks.length === 13 && a.exceptions.length <= 3) && new Date(h.weeks[12] + "T00:00:00Z").getUTCDay() === 1, h.weeks);
+  ok("the counts of red, amber, green and unmeasured add up to twelve", h.counts.red + h.counts.amber + h.counts.green + h.counts.none === 12, h.counts);
+  // cards equal the module numbers
+  const book = Number(sql("select coalesce(sum((l.qty_ordered - l.qty_shipped) * l.unit_price),0) from sales_order_lines l join sales_orders so on so.id = l.sales_order_id where so.status not in ('cancelled','closed','invoiced','shipped')"));
+  ok("Sales: the open order book equals the sales order lines (checked in SQL)", near(A_("sales").headline.value, book), [A_("sales").headline.value, book]);
+  const ot = (await run("otif")).rows; const both = ot.reduce((a, r) => a + r.both, 0), ord = ot.reduce((a, r) => a + r.orders, 0);
+  ok("Sales: on time and in full equals the OTIF report", M("sales", "otif_pct").value === Math.round(both / ord * 100), [M("sales", "otif_pct").value, both, ord]);
+  const risk = (await call("GET", "/om/jobs-at-risk")).d;
+  ok("Sales: its exceptions are the jobs the Jobs at risk page says are late", A_("sales").exceptions.every((e) => risk.rows.some((r) => e.text.startsWith(r.orderNo + " is predicted " + r.daysLate))), A_("sales").exceptions);
+  const pg = (await call("GET", "/stock/valuation")).d; ok("Materials: stock value equals the Valuation page", near(A_("materials").headline.value, pg.total), [A_("materials").headline.value, pg.total]);
+  ok("Purchasing: orders late equals the open orders past due (checked in SQL)", A_("purchasing").headline.value === Number(sql("select count(*) from purchase_orders where status in ('issued','part_received') and due < current_date")));
+  const sh7 = (await call("GET", "/trims/shortages?days=7")).d; ok("Trims: shortages equals the Trims page", A_("trims").headline.value === sh7.rows.length, [A_("trims").headline.value, sh7.rows.length]);
+  ok("Cutting: recut cost equals the recuts (checked in SQL)", near(A_("cutting").headline.value, Number(sql("select coalesce(sum(cost),0) from recuts"))));
+  const eff = (await run("efficiency_by_line", { filters: { from: day(-7) } })).rows; const e = eff.reduce((a, r) => a + r.earned, 0), p = eff.reduce((a, r) => a + r.present, 0), o = eff.reduce((a, r) => a + r.offStd, 0);
+  ok("Production: efficiency on standard equals the efficiency report for the same seven days", near(M("production", "efficiency_on_standard_pct").value, Math.round(e / (p - o) * 1000) / 10, 0.2), [M("production", "efficiency_on_standard_pct").value, e, p, o]);
+  const dh = (await run("dhu_by_line", { filters: { from: day(-14) } })).rows; const ch = dh.reduce((a, r) => a + r.checked, 0), df = dh.reduce((a, r) => a + r.defects, 0);
+  ok("Quality: DHU equals the DHU report for the same fourteen days", near(M("quality", "dhu").value, Math.round(df / ch * 1000) / 10, 0.2), [M("quality", "dhu").value, df, ch]);
+  ok("Maintenance: minutes down equals the breakdowns (checked in SQL)", A_("maintenance").headline.value === Math.round(Number(sql(`select coalesce(sum(minutes_down),0) from breakdowns where reported_at >= '${day(-30)}'`))));
+  const fgs = (await call("GET", "/fg/reports/summary")).d; ok("Finished goods: value equals the Product stock report", near(A_("fg").headline.value, fgs.stockValue, 1), [A_("fg").headline.value, fgs.stockValue]);
+  ok("Despatch: shipments in seven days equals the shipments (checked in SQL)", A_("despatch").headline.value === Number(sql(`select count(*) from shipments where shipped_at >= '${day(-7)}'`)));
+  const ar = (await run("ar_aged")).rows; const over = ar.filter((r) => r.daysOverdue > 60).reduce((a, r) => a + r.balance, 0), tot = ar.reduce((a, r) => a + r.balance, 0);
+  ok("Finance: receivables over 60 days equals the Receivables report, and the percentage is of the total", near(A_("finance").headline.value, over) && near(M("finance", "ar_over_60_pct").value, Math.round(over / tot * 1000) / 10, 0.2), [A_("finance").headline.value, over]);
+  // thresholds and colours
+  const th = (await call("GET", "/mgmt/thresholds")).d; ok("the thresholds list has the seeded measures with their direction", th.length >= 8 && th.some((t) => t.area === "production" && t.metric === "efficiency_on_standard_pct" && t.direction === "down"), th.length);
+  const eStd = M("production", "efficiency_on_standard_pct").value;
+  await call("PUT", "/mgmt/thresholds", { area: "production", metric: "efficiency_on_standard_pct", direction: "down", amber: 20, red: 10 }); h = (await call("GET", "/mgmt/health")).d;
+  ok("lowering the thresholds turns the production card green at once", M("production", "efficiency_on_standard_pct").rag === "green", M("production", "efficiency_on_standard_pct"));
+  await call("PUT", "/mgmt/thresholds", { area: "production", metric: "efficiency_on_standard_pct", direction: "down", amber: 95, red: 90 }); h = (await call("GET", "/mgmt/health")).d;
+  ok("raising them turns it red, and the area takes the worst colour of its measures", M("production", "efficiency_on_standard_pct").rag === "red" && A_("production").rag === "red");
+  await call("PUT", "/mgmt/thresholds", { area: "quality", metric: "dhu", direction: "up", amber: 1, red: 2 }); h = (await call("GET", "/mgmt/health")).d;
+  ok("a higher-is-worse measure goes red when it is above red", M("quality", "dhu").rag === "red");
+  await call("PUT", "/mgmt/thresholds", { area: "quality", metric: "dhu", direction: "up", amber: 5, red: 10 }); await call("PUT", "/mgmt/thresholds", { area: "production", metric: "efficiency_on_standard_pct", direction: "down", amber: 55, red: 45 });
+  ok("a lower-is-worse threshold with red above amber is refused", (await call("PUT", "/mgmt/thresholds", { area: "sales", metric: "otif_pct", direction: "down", amber: 80, red: 90 })).s === 400);
+  ok("a higher-is-worse threshold with red below amber is refused", (await call("PUT", "/mgmt/thresholds", { area: "quality", metric: "dhu", direction: "up", amber: 10, red: 5 })).s === 400);
+  ok("a bad direction or non-number is refused", (await call("PUT", "/mgmt/thresholds", { area: "quality", metric: "dhu", direction: "sideways", amber: 1, red: 2 })).s === 400 && (await call("PUT", "/mgmt/thresholds", { area: "quality", metric: "dhu", direction: "up", amber: "x", red: 2 })).s === 400);
+  const held = Number(M("finance", "unmatched").value); /* the seed decides how many bills are held, so the thresholds are set around that number */ const nw = await call("PUT", "/mgmt/thresholds", { area: "finance", metric: "unmatched", direction: "up", amber: Math.max(held - 1, 0), red: held + 3 }); h = (await call("GET", "/mgmt/health")).d;
+  ok("a new threshold on an existing measure takes effect (the held bills are between amber and red)", nw.s === 200 && M("finance", "unmatched").rag === "amber", M("finance", "unmatched"));
+  ok("the changes are in the audit log", Number(sql("select count(*) from audit_log where entity = 'health_threshold'")) >= 5);
+  // today
+  const roles = ["planner", "merchandiser", "buyer", "stores", "trims", "cutting", "supervisor", "quality", "mechanic", "warehouse", "finance", "management"]; let allTiles = true;
+  const T = {}; for (const r of roles) { const d = (await call("GET", "/mgmt/today?role=" + r)).d; T[r] = d; if (!d.tiles || d.tiles.length < 3 || d.tiles.some((t) => !t.label || !t.href || !["ok", "warn", "bad", "plain"].includes(t.tone))) allTiles = false; }
+  ok("every role has its tiles, each with a label, a link and a tone", allTiles);
+  ok("an unknown role is refused", (await call("GET", "/mgmt/today?role=wizard")).s === 400);
+  const tv = (r, k) => T[r].tiles.find((t) => t.key === k).value;
+  ok("Planner: overdue tasks equals the Overdue tasks report", tv("planner", "overdue") === (await run("overdue_tasks")).total);
+  ok("Planner: jobs late or at risk equals the Jobs at risk page", tv("planner", "risk") === risk.late + risk.atRisk, [tv("planner", "risk"), risk.late, risk.atRisk]);
+  ok("Merchandiser: lines short of stock equals the ATS report", tv("merchandiser", "ats") === (await run("ats")).rows.filter((r) => r.shortfall > 0).length);
+  ok("Buyer: orders past due equals the SQL count", tv("buyer", "late") === Number(sql("select count(*) from purchase_orders where status in ('issued','part_received') and due < current_date")));
+  ok("Trims: shortages this week equals the Trims page", tv("trims", "short7") === sh7.rows.length);
+  ok("Warehouse: unfinished picks equals the SQL count", tv("warehouse", "picks") === Number(sql("select count(*) from fg_picks where status <> 'shipped'")));
+  ok("Warehouse: closed cartons waiting equals the SQL count", tv("warehouse", "cartons") === Number(sql("select count(*) from cartons where closed and shipment_id is null")));
+  ok("Finance: bills waiting equals the Unmatched bills report", tv("finance", "unmatched") === (await run("unmatched_bills")).total);
+  ok("Finance: receivables over 60 days equals the Receivables report", near(tv("finance", "over60"), over, 1));
+  ok("Quality: open non-conformances equals the SQL count", tv("quality", "ncs") === Number(sql("select count(*) from quality_actions where status = 'open'")));
+  ok("Mechanic: open breakdowns equals the SQL count", tv("mechanic", "open") === Number(sql("select count(*) from breakdowns where status = 'open'")));
+  h = (await call("GET", "/mgmt/health")).d; ok("Management: areas in red and amber equal the health check", tv("management", "red") === h.counts.red && tv("management", "amber") === h.counts.amber, [tv("management", "red"), h.counts]);
+  ok("a tile with work to do is coloured, a tile at zero is green", T.planner.tiles.some((t) => t.value > 0 && t.tone !== "ok") && (T.stores.tiles.find((t) => t.value === 0) || { tone: "ok" }).tone === "ok");
+  // weekly pack
+  const pk = (await call("GET", "/mgmt/weekly-pack")).d;
+  ok("the weekly pack has the health check, the late jobs and the actions", pk.health.areas.length === 12 && pk.risk.rows.length > 0 && pk.actions.length > 0, Object.keys(pk));
+  const overdue = Number(sql(`select count(*) from actions where kind = 'action' and status = 'open' and due <> '' and due < '${day(0)}'`));
+  ok("overdue actions are counted and listed first", pk.overdueActions === overdue && overdue > 0 && pk.actions.slice(0, overdue).every((a) => a.overdue), [pk.overdueActions, overdue]);
+  console.log(`\n${pass} passed, ${failN} failed`); process.exit(failN ? 1 : 0);
+})();

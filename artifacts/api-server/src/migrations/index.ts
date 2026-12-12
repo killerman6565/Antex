@@ -1,0 +1,81 @@
+// The migration list. Each file in artifacts/api-server/migrations is embedded in the bundle as text (loader in build.mjs).
+// Add new files here, in order, and run `node scripts/dev-sync-all.mjs` from the repo root to refresh scripts/dev-sync-all.sql.
+import m0001 from "../../migrations/0001_foundation.sql";
+import m0002 from "../../migrations/0002_stores.sql";
+import m0003 from "../../migrations/0003_masters.sql";
+import m0004 from "../../migrations/0004_jobs.sql";
+import m0005 from "../../migrations/0005_order_units_position.sql";
+import m0006 from "../../migrations/0006_shift_efficiency.sql";
+import m0007 from "../../migrations/0007_critical_path.sql";
+import m0008 from "../../migrations/0008_prediction.sql";
+import m0009 from "../../migrations/0009_purchasing.sql";
+import m0010 from "../../migrations/0010_requisitions.sql";
+import m0011 from "../../migrations/0011_cutting.sql";
+import m0012 from "../../migrations/0012_stock_operations.sql";
+import m0013 from "../../migrations/0013_quality.sql";
+import m0014 from "../../migrations/0014_maintenance.sql";
+import m0015 from "../../migrations/0015_finished_goods.sql";
+import m0016 from "../../migrations/0016_finance.sql";
+import m0017 from "../../migrations/0017_reports.sql";
+import m0018 from "../../migrations/0018_app_settings.sql";
+import m0019 from "../../migrations/0019_startup_tasks.sql";
+import m0020 from "../../migrations/0020_daily_facts.sql";
+import m0021 from "../../migrations/0021_rename_capacity_columns.sql";
+import m0022 from "../../migrations/0022_calls.sql";
+import m0023 from "../../migrations/0023_style_operations.sql";
+import m0024 from "../../migrations/0024_asset_care.sql";
+import m0025 from "../../migrations/0025_flow.sql";
+import m0026 from "../../migrations/0026_improvement.sql";
+import m0027 from "../../migrations/0027_quality_loop.sql";
+import m0028 from "../../migrations/0028_planning_cash.sql";
+import m0029 from "../../migrations/0029_portal.sql";
+import m0030 from "../../migrations/0030_people_safety_utilities.sql";
+import m0031 from "../../migrations/0031_idempotency.sql";
+import m0032 from "../../migrations/0032_assistant_chain_backup.sql";
+import m0033 from "../../migrations/0033_bill_allocation.sql";
+import m0034 from "../../migrations/0034_bill_allocation_lines.sql";
+import m0035 from "../../migrations/0035_cp_source.sql";
+import m0036 from "../../migrations/0036_cut_flow.sql";
+import m0037 from "../../migrations/0037_bundle_rework.sql";
+
+export type Migration = { id: string; sql: string };
+
+export const MIGRATIONS: Migration[] = [
+  { id: "0001_foundation", sql: m0001 },
+  { id: "0002_stores", sql: m0002 },
+  { id: "0003_masters", sql: m0003 },
+  { id: "0004_jobs", sql: m0004 },
+  { id: "0005_order_units_position", sql: m0005 },
+  { id: "0006_shift_efficiency", sql: m0006 },
+  { id: "0007_critical_path", sql: m0007 },
+  { id: "0008_prediction", sql: m0008 },
+  { id: "0009_purchasing", sql: m0009 },
+  { id: "0010_requisitions", sql: m0010 },
+  { id: "0011_cutting", sql: m0011 },
+  { id: "0012_stock_operations", sql: m0012 },
+  { id: "0013_quality", sql: m0013 },
+  { id: "0014_maintenance", sql: m0014 },
+  { id: "0015_finished_goods", sql: m0015 },
+  { id: "0016_finance", sql: m0016 },
+  { id: "0017_reports", sql: m0017 },
+  { id: "0018_app_settings", sql: m0018 },
+  { id: "0019_startup_tasks", sql: m0019 },
+  { id: "0020_daily_facts", sql: m0020 },
+  { id: "0021_rename_capacity_columns", sql: m0021 },
+  { id: "0022_calls", sql: m0022 },
+  { id: "0023_style_operations", sql: m0023 },
+  { id: "0024_asset_care", sql: m0024 },
+  { id: "0025_flow", sql: m0025 },
+  { id: "0026_improvement", sql: m0026 },
+  { id: "0027_quality_loop", sql: m0027 },
+  { id: "0028_planning_cash", sql: m0028 },
+  { id: "0029_portal", sql: m0029 },
+  { id: "0030_people_safety_utilities", sql: m0030 },
+  { id: "0031_idempotency", sql: m0031 },
+  { id: "0032_assistant_chain_backup", sql: m0032 },
+  { id: "0033_bill_allocation", sql: m0033 },
+  { id: "0034_bill_allocation_lines", sql: m0034 },
+  { id: "0035_cp_source", sql: m0035 },
+  { id: "0036_cut_flow", sql: m0036 },
+  { id: "0037_bundle_rework", sql: m0037 },
+];

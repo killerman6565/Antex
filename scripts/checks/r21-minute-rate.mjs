@@ -1,0 +1,31 @@
+// The factory minute rate: bills allocated to cost categories recommend, a tick makes a category follow them, one answer is used everywhere. Run against a seeded API (API=http://localhost:8091).
+const API = process.env.API || "http://localhost:8091";
+let bad = 0; const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) bad++; };
+const call = async (m, p, b) => { const r = await fetch(API + "/api" + p, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined }); let j = null; try { j = await r.json(); } catch {} return { s: r.status, j }; };
+const lk = (await call("GET", "/finance/lookups")).j; const v = lk.vendors.find((x) => x.kind !== "CMT");
+const tag = Date.now(); const ids = [];
+const monthDate = (back) => { const d = new Date(); d.setUTCDate(15); d.setUTCMonth(d.getUTCMonth() - back); return d.toISOString().slice(0, 10); };
+let r0 = (await call("GET", "/costing/rate")).j; ok(typeof r0.rate === "number" && r0.lines.length >= 22, "the rate and its cost lines come from one endpoint (" + r0.lines.length + " lines, R " + r0.rate + ")");
+const kinds = (await call("GET", "/finance/allocation-kinds")).j; ok(kinds.some((k) => k.kind === "l3") && kinds.some((k) => k.kind === "utility") && !kinds.some((k) => k.kind === "l1"), "bills can be allocated to every cost category except wages");
+const typedRent = r0.lines.find((l) => l.id === "l3").typedMonthly;
+for (const back of [1, 2, 3]) { const b = await call("POST", "/finance/bills", { kind: "vendor", vendorId: v.id, supplierInvoiceNo: "RATE-" + tag + "-" + back, date: monthDate(back), lines: [{ description: "Rent", qty: 1, unitPrice: 90000, allocKind: "l3" }] }); ok(b.s === 201, "a rent bill for " + back + " month(s) ago is captured"); if (b.j && b.j.id) ids.push(b.j.id); }
+let r1 = (await call("GET", "/costing/rate")).j; const l3 = r1.lines.find((l) => l.id === "l3");
+ok(l3.billsMonthly >= 89999 && l3.billsMonths === 3, "the bills average R " + l3.billsMonthly + " a month over " + l3.billsMonths + " months");
+ok(r1.rate === r0.rate, "bills alone do not move the rate: it only recommends");
+ok(r1.recommendations.some((x) => x.line === "l3"), "the page recommends following the rent bills");
+let p = await call("PUT", "/costing/rate/lines/l3", { source: "bills" }); ok(p.s === 200 && p.j.rate > r0.rate, "ticking Follow the bills raises the rate (" + r0.rate + " to " + p.j.rate + ")");
+const eff = (await call("GET", "/costing/settings?effective=1")).j; const plain = (await call("GET", "/costing/settings")).j;
+ok(Number(eff.costLines.find((l) => l.id === "l3").amount) >= 89999, "the calculator's settings carry the bills' amount");
+ok(String(plain.costLines.find((l) => l.id === "l3").amount) === String(r0.lines.find((l) => l.id === "l3").amount), "the settings page still shows what was typed, so saving never overwrites it");
+const ac = await call("GET", "/finance/aftercost/variance"); ok(ac.s === 200, "after-costing still answers with the new rate");
+p = await call("PUT", "/costing/rate/lines/l3", { include: false }); ok(p.j.rate < r0.rate, "leaving a category out of the rate lowers it");
+p = await call("PUT", "/costing/rate/lines/l3", { include: true, source: "typed" }); ok(Math.abs(p.j.rate - r0.rate) < 1e-9, "putting it back restores the rate exactly");
+const nc = await call("POST", "/costing/rate/lines", { name: "Cleaning contract " + tag, group: "Overheads", source: "bills" }); ok(nc.s === 201, "a new category is added");
+const nid = nc.j.lines.find((l) => l.name === "Cleaning contract " + tag).id; const k2 = (await call("GET", "/finance/allocation-kinds")).j; ok(k2.some((k) => k.kind === nid), "the new category is in the Bills in list at once");
+const nb = await call("POST", "/finance/bills", { kind: "vendor", vendorId: v.id, supplierInvoiceNo: "RATE-" + tag + "-c", date: monthDate(1), lines: [{ description: "Cleaning", qty: 1, unitPrice: 12000, allocKind: nid }] }); ok(nb.s === 201, "a bill can be allocated to it"); if (nb.j && nb.j.id) ids.push(nb.j.id);
+ok((await call("GET", "/costing/rate")).j.lines.find((l) => l.id === nid).billsMonthly > 0, "and it shows in the new category's bills figure");
+ok((await call("PUT", "/costing/rate/lines/" + nid, { amount: "abc" })).s === 400, "a non-number amount is refused");
+ok((await call("POST", "/costing/rate/lines", { name: "Cleaning contract " + tag })).s === 409, "a duplicate category name is refused");
+ok((await call("PUT", "/costing/rate/policy", { months: 99 })).s === 400, "a silly number of months is refused");
+for (const i of ids) await call("POST", "/finance/invoices/" + i + "/void", { reason: "test" });
+console.log(bad ? bad + " FAILED" : "all passed"); process.exit(bad ? 1 : 0);

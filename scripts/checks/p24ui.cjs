@@ -1,0 +1,9 @@
+const { chromium } = require('playwright'); const assert = require('node:assert/strict');
+(async () => { const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1366, height: 800 } })).newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+  await p.goto('http://localhost:5191/', { waitUntil: 'load' }); await p.waitForTimeout(1800);
+  const ask = async (q) => { await p.keyboard.press('Control+k'); await p.waitForTimeout(250); await p.fill('[data-testid="palette-input"]', q); await p.waitForTimeout(250); const rows = await p.locator('[data-testid="palette-row"]').allInnerTexts(); await p.keyboard.press('Escape'); await p.waitForTimeout(150); return rows.map(r => r.replace(/\n/g, ' | ')); };
+  const cases = [['invoce', /Invoicing/], ['attendence', /Roll call/], ['machine breakdwon', /Breakdowns|Maintenance/], ['late jobs', /Jobs at risk|Late jobs/], ['buy', /Purchasing/], ['defects', /Quality/], ['electricty', /Utilities/], ['stuck', /Value chain/], ['bakup', /Backups/], ['staff skils', /Skills|People/], ['who is off', /Roll call|People/], ['fabrc stock', /Fabric store/], ['ai', /AI assistant/], ['planing bord', /Planning board/], ['costing', /Costing/]];
+  for (const [q, re] of cases) { const rows = await ask(q); console.log(q.padEnd(20), '->', rows.slice(0, 3).join(' ; ')); assert.ok(rows.slice(0, 4).some(r => re.test(r)), q + ' should find ' + re + ' in the first four: ' + rows.join(' ; ')); }
+  const none = await ask('zzzzqqq'); assert.equal(none.length, 0, 'gibberish finds nothing');
+  const empty = await ask(''); assert.ok(empty.length >= 8, 'an empty box lists the modules');
+  console.log('Find a page: typos, aliases and near words all find the right page; page errors', errs.length ? errs : 'none'); await b.close(); })().catch(e => { console.error('FAILED', e.message); process.exit(1); });

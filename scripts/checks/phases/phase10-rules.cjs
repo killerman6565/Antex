@@ -1,0 +1,96 @@
+const A = process.env.API || "http://localhost:8091"; let pass = 0, failN = 0;
+const call = async (m, p, b, raw) => { const r = await fetch(A + "/api" + p, { method: m, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) }); const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = t; } return { s: r.status, d, h: r.headers }; };
+const ok = (name, cond, extra) => { if (cond) { pass++; console.log("ok   " + name); } else { failN++; console.log("FAIL " + name + (extra !== undefined ? " :: " + JSON.stringify(extra).slice(0, 400) : "")); } };
+const near = (a, b, t = 0.011) => Math.abs(a - b) < t;
+(async () => {
+  // ---- settings ----
+  const g = (await call("GET", "/app-settings")).d;
+  ok("the settings list gives every rule with its default", g.defs.length >= 8 && g.settings["lead.materialDays"] === 2 && g.settings["lead.finishDays"] === 2 && g.settings["invoice.defaultStatus"] === "issued" && g.settings["accounting.format"] === "generic", g.settings);
+  ok("a lead time below 0 is refused", (await call("PUT", "/app-settings", { settings: { "lead.materialDays": -1 } })).s === 400);
+  ok("a lead time of 1.5 days is refused (whole days)", (await call("PUT", "/app-settings", { settings: { "lead.materialDays": 1.5 } })).s === 400);
+  ok("a choice must be one of the listed ones", (await call("PUT", "/app-settings", { settings: { "invoice.defaultStatus": "maybe" } })).s === 400);
+  ok("a base currency must be three capital letters", (await call("PUT", "/app-settings", { settings: { "finance.baseCurrency": "rand" } })).s === 400);
+  ok("an unknown setting is refused", (await call("PUT", "/app-settings", { settings: { "made.up": 1 } })).s === 400);
+  ok("nothing is saved when one value in the request is bad", (await call("GET", "/app-settings")).d.settings["lead.finishDays"] === 2);
+  // lead times flow into the prediction
+  const jobs = (await call("GET", "/om/orders")).d; const open = jobs.find((o) => !o.dispatchedDate && o.status !== "Dispatched" && o.status !== "Delivered") || jobs[0];
+  const p0 = (await call("GET", "/om/predictions/" + open.id)).d;
+  ok("the prediction starts on two and two", p0.lead && p0.lead.materialDays === 2 && p0.lead.finishDays === 2, p0.lead);
+  ok("lead times are saved", (await call("PUT", "/app-settings", { settings: { "lead.materialDays": 6, "lead.finishDays": 4 } })).s === 200);
+  const p1 = (await call("GET", "/om/predictions/" + open.id)).d;
+  ok("the prediction uses the saved lead times", p1.lead.materialDays === 6 && p1.lead.finishDays === 4, p1.lead);
+  ok("longer lead times never bring the predicted date forward", !p0.predicted || !p1.predicted || p1.predicted >= p0.predicted, [p0.predicted, p1.predicted]);
+  await call("PUT", "/app-settings", { settings: { "lead.materialDays": 2, "lead.finishDays": 2 } });
+  // ---- invoices: draft, currency ----
+  const lk = (await call("GET", "/finance/lookups")).d; const cust = lk.customers[0];
+  ok("lookups carry the options: base currency, default status, formats", lk.options.baseCurrency === "ZAR" && lk.options.defaultInvoiceStatus === "issued" && lk.options.formats.length === 3, lk.options);
+  const ar0 = (await call("GET", "/finance/ar")).d.totals.total;
+  const mk = async (extra = {}) => call("POST", "/finance/invoices", { customerId: cust.id, reference: "RULES", lines: [{ description: "Sample charge", qty: 1, unitPrice: 1000, vatCode: "S15" }], ...extra });
+  const i1 = await mk(); ok("an invoice is issued straight away by default", i1.s === 201 && i1.d.status === "issued" && i1.d.fxRate === 1, i1.d);
+  const d1 = await mk({ status: "draft" }); ok("an invoice can be saved as a draft on request", d1.s === 201 && d1.d.status === "draft" && d1.d.balance === 0, d1.d);
+  ok("a draft does not count in the receivables ageing", near((await call("GET", "/finance/ar")).d.totals.total - ar0, 1150), [(await call("GET", "/finance/ar")).d.totals.total, ar0]);
+  ok("a draft cannot be paid", (await call("POST", `/finance/invoices/${d1.d.id}/payments`, { amount: 100, method: "eft" })).s === 400);
+  ok("a draft cannot be credited", (await call("POST", `/finance/invoices/${d1.d.id}/credit`, { reason: "x", lines: [{ lineId: d1.d.lines[0].id, qty: 1 }] })).s === 400);
+  const ex1 = (await call("GET", "/finance/export?direction=out&from=2020-01-01&to=2030-01-01")).d; ok("a draft is not in the accounting export", !ex1.rows.some((r) => r.docNo === d1.d.invNo) && ex1.rows.some((r) => r.docNo === i1.d.invNo));
+  const fin = await call("POST", `/finance/invoices/${d1.d.id}/finalise`, {}); ok("a draft is issued with finalise", fin.s === 200 && fin.d.status === "issued" && fin.d.balance === 1150, fin.d);
+  ok("a draft can only be issued once", (await call("POST", `/finance/invoices/${d1.d.id}/finalise`, {})).s === 400);
+  ok("once issued it counts in the ageing", near((await call("GET", "/finance/ar")).d.totals.total - ar0, 2300));
+  ok("the factory default can be turned to draft", (await call("PUT", "/app-settings", { settings: { "invoice.defaultStatus": "draft" } })).s === 200);
+  const d2 = await mk(); ok("with the default on draft, a new invoice starts as a draft", d2.d.status === "draft");
+  const d3 = await mk({ status: "issued" }); ok("and can still be issued straight away on request", d3.d.status === "issued");
+  await call("PUT", "/app-settings", { settings: { "invoice.defaultStatus": "issued" } });
+  ok("a draft can be voided", (await call("POST", `/finance/invoices/${d2.d.id}/void`, { reason: "test" })).d.status === "void");
+  // currency
+  ok("an invoice in a currency with no rate is refused", (await mk({ currency: "JPY" })).s === 400);
+  await call("DELETE", "/finance/fx/USD");
+  ok("the base currency has no rate to set", (await call("PUT", "/finance/fx/ZAR", { rate: 1 })).s === 400);
+  ok("a rate must be more than zero", (await call("PUT", "/finance/fx/USD", { rate: 0 })).s === 400);
+  ok("a rate is saved", (await call("PUT", "/finance/fx/USD", { rate: 18.5 })).s === 200);
+  const arB = (await call("GET", "/finance/ar")).d.totals.total;
+  const u = await mk({ currency: "USD", lines: [{ description: "USD sample", qty: 1, unitPrice: 100, vatCode: "S15" }] });
+  ok("a dollar invoice keeps its rate and its own total", u.s === 201 && u.d.currency === "USD" && u.d.fxRate === 18.5 && u.d.total === 115, u.d);
+  ok("the ageing counts it in rand at that rate", near((await call("GET", "/finance/ar")).d.totals.total - arB, 115 * 18.5), [(await call("GET", "/finance/ar")).d.totals.total, arB]);
+  await call("PUT", "/finance/fx/USD", { rate: 20 });
+  ok("changing the rate later does not change an invoice already issued", (await call("GET", `/finance/invoices/${u.d.id}`)).d.fxRate === 18.5);
+  ok("a rate cannot be deleted while invoices use it", (await call("DELETE", "/finance/fx/USD")).s === 400);
+  ok("the rate list is served", (await call("GET", "/finance/fx")).d.rates.some((r) => r.currency === "USD" && r.rate === 20));
+  // ---- accounting export ----
+  const q = "/finance/export?direction=out&from=2020-01-01&to=2030-01-01&preview=1";
+  const xr = (await call("GET", q + "&package=xero")).d; ok("the Xero layout has the import template headings and a line per invoice line", xr.columns[0] === "*ContactName" && xr.columns.includes("*TaxType") && xr.count >= 3, xr.columns);
+  const sg = (await call("GET", q + "&package=sage")).d; ok("the Sage layout has its own headings", sg.columns[0] === "Type" && sg.columns.includes("Nominal A/C Ref") && sg.rows.every((r) => ["SI", "SC"].includes(r[0])), sg.columns);
+  const gn = (await call("GET", q + "&package=generic")).d; ok("the plain layout is unchanged", gn.columns[0] === "Date" && gn.columns.includes("DocumentNo"));
+  await call("PUT", "/app-settings", { settings: { "accounting.format": "xero" } });
+  ok("the export uses the factory's package when none is asked for", (await call("GET", q)).d.package === "xero");
+  const csv = await call("GET", "/finance/export?direction=out&from=2020-01-01&to=2030-01-01&format=csv");
+  ok("the CSV download follows the package and quotes the values", /text\/csv/.test(csv.h.get("content-type")) && /^\*ContactName,/.test(csv.d) && /xero/.test(csv.h.get("content-disposition")), String(csv.d).slice(0, 120));
+  ok("a dollar invoice is exported in dollars with its currency", /USD/.test(csv.d));
+  await call("PUT", "/app-settings", { settings: { "accounting.format": "generic", "accounting.salesAccount": "4000" } });
+  const sg2 = (await call("GET", q + "&package=sage")).d; ok("the sales account code in the export is the one set", sg2.rows[0][2] === "4000", sg2.rows[0]);
+  await call("PUT", "/app-settings", { settings: { "accounting.salesAccount": "200" } });
+  // ---- second approver on big bills ----
+  const v = lk.vendors[0];
+  const bill = await call("POST", "/finance/bills", { kind: "vendor", vendorId: v.id, supplierInvoiceNo: "RULES-" + Date.now(), date: new Date().toISOString().slice(0, 10), by: "Thandi", lines: [{ description: "Courier", qty: 1, unitPrice: 5000 }] });
+  ok("a bill with no purchase order line is captured", bill.s === 201, bill.d);
+  await call("PUT", "/app-settings", { settings: { "bill.secondApprovalOver": 1000 } });
+  const own = await call("POST", `/finance/invoices/${bill.d.id}/approve`, { by: "Thandi", note: "ok" });
+  ok("the person who captured a big bill cannot approve it", own.s === 400 && /second person/.test(own.d.message || own.d.error || ""), own.d);
+  const other = await call("POST", `/finance/invoices/${bill.d.id}/approve`, { by: "Sipho", note: "ok" });
+  ok("someone else can", other.s === 200 && other.d.status === "approved" && other.d.approvedBy === "Sipho", other.d);
+  const small = await call("POST", "/finance/bills", { kind: "vendor", vendorId: v.id, supplierInvoiceNo: "RULES-S" + Date.now(), date: new Date().toISOString().slice(0, 10), by: "Thandi", lines: [{ description: "Tape", qty: 1, unitPrice: 100 }] });
+  ok("a small bill can be approved by the person who captured it", (await call("POST", `/finance/invoices/${small.d.id}/approve`, { by: "Thandi", note: "small, agreed by phone" })).s === 200);
+  await call("PUT", "/app-settings", { settings: { "bill.secondApprovalOver": 0 } });
+  // ---- after-costing on both bases ----
+  const boxer = jobs.find((o) => o.orderNo === "SS-26-1014");
+  const a = (await call("GET", `/finance/aftercost/jobs/${boxer.id}`)).d;
+  ok("after-costing carries both bases", a.compare && a.compare.cut.units === a.unitsCut && a.compare.shipped.units === a.unitsShipped && a.basisUsed === "cut", a.compare);
+  ok("the same actual cost sits under both bases", a.compare.cut.actual === a.compare.shipped.actual && near(a.compare.cut.actual, a.actualTotal));
+  ok("each basis costs at the same costing per unit", near(a.compare.cut.costedCaptured, a.compare.costedPerUnit * a.compare.cut.units, 0.5) || near(a.compare.cut.costedCaptured, a.costedCaptured, 0.5));
+  await call("PUT", "/app-settings", { settings: { "aftercost.basis": "shipped" } });
+  const a2 = (await call("GET", `/finance/aftercost/jobs/${boxer.id}`)).d;
+  ok("with the basis on shipped the main figures are on units shipped (when something shipped)", a.unitsShipped === 0 ? a2.basisUsed === "cut" : a2.basisUsed === "shipped" && a2.units === a.unitsShipped, [a.unitsShipped, a2.basisUsed, a2.units]);
+  await call("PUT", "/app-settings", { settings: { "aftercost.basis": "both", "aftercost.rateBasis": "onstandard" } });
+  const a3 = (await call("GET", `/finance/aftercost/jobs/${boxer.id}`)).d; const c0 = a.buckets.find((b) => b.bucket === "cmt").actual, c3 = a3.buckets.find((b) => b.bucket === "cmt").actual;
+  ok("costing own sewing on on-standard minutes never costs more than on present minutes", c3 === null || c0 === null || c3 <= c0 + 0.01, [c0, c3]);
+  await call("PUT", "/app-settings", { settings: { "aftercost.rateBasis": "present" } });
+  console.log(`${pass} passed, ${failN} failed`); process.exit(failN ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

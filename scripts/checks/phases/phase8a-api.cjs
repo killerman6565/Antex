@@ -1,0 +1,75 @@
+const { execSync } = require("node:child_process");
+const A = process.env.API || "http://localhost:8091"; let pass = 0, failN = 0;
+const call = async (m, p, b) => { const r = await fetch(A + "/api" + p, { method: m, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) }); const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = t; } return { s: r.status, d }; };
+const sql = (q) => execSync(`psql -U postgres -h 127.0.0.1 -d bma7a_run -At -c "${q.replace(/"/g, '\\"')}"`, { env: { ...process.env, PGPASSWORD: process.env.PGPASSWORD || "" } }).toString().trim();
+const ok = (name, cond, extra) => { if (cond) { pass++; console.log("ok   " + name); } else { failN++; console.log("FAIL " + name + (extra !== undefined ? " :: " + JSON.stringify(extra).slice(0, 400) : "")); } };
+const near = (a, b, t = 0.011) => Math.abs(a - b) < t;
+(async () => {
+  const jobs = (await call("GET", "/om/orders")).d; const boxer = jobs.find((o) => o.orderNo === "SS-26-1014"), golfer = jobs.find((o) => o.orderNo === "SS-26-1028");
+  const a = (await call("GET", `/finance/aftercost/jobs/${boxer.id}`)).d;
+  ok("the boxer job is costed from its bill of materials", a.costedSource === "bom" && /bill of materials/.test(a.costedFrom), [a.costedSource, a.costedFrom]);
+  const cap = a.buckets.filter((b) => b.captured);
+  ok("every captured bucket: variance = costed - actual", cap.length >= 4 && cap.every((b) => near(b.variance, b.costed - b.actual)), cap.map((b) => [b.bucket, b.costed, b.actual, b.variance]));
+  ok("every bucket with a difference has a cause", cap.filter((b) => Math.abs(b.variance) >= 0.01).every((b) => b.cause && b.cause !== "On costing" && b.causeKind), cap.map((b) => b.cause));
+  ok("a bucket with no bills (outwork and other) says so instead of showing a saving", a.buckets.find((b) => b.bucket === "other").captured === false && a.buckets.find((b) => b.bucket === "other").variance === null);
+  ok("totals add up over the captured buckets", near(a.actualTotal, cap.reduce((x, b) => x + b.actual, 0)) && near(a.costedCaptured, cap.reduce((x, b) => x + b.costed, 0)) && near(a.variance, a.costedCaptured - a.actualTotal));
+  const fab = a.buckets.find((b) => b.bucket === "fabric");
+  const lays = Number(sql(`select sum(l.metres_used * coalesce(nullif(r.data->>'cost','')::numeric,0)) from cut_lays l join cut_sheets cs on cs.id=l.cut_sheet_id left join rolls r on r.roll_id=l.roll_id where cs.order_id=${boxer.id}`));
+  ok("fabric actual equals metres laid at each roll's cost (checked in SQL)", near(fab.actual, lays), [fab.actual, lays]);
+  const trims = Number(sql(`select sum(-t.value) from stock_txns t join items i on i.id=t.item_id where t.order_id=${boxer.id} and i.kind='trim' and t.kind in ('ISSUE','RETURN')`));
+  ok("trims actual equals what was issued to the job less returns (checked in SQL)", near(a.buckets.find((b) => b.bucket === "trims").actual, trims));
+  const rec = Number(sql(`select coalesce(sum(cost),0) from recuts where order_id=${boxer.id}`));
+  ok("rejects bucket equals the recut cost", near(a.buckets.find((b) => b.bucket === "rejects").actual, rec), [rec]);
+  const cmt = a.buckets.find((b) => b.bucket === "cmt");
+  const present = Number(sql(`select sum(d.present_minutes) from robot_run r join robot_dash_daily d on d.day=r.day and d.line_id=r.line_id where r.order_id='${boxer.id}'`));
+  ok("own CMT actual is the minutes the line worked on the job at the minute rate", near(cmt.actual, present * a.minuteRate, 1) && /minutes over standard|minutes under standard/.test(cmt.cause), [cmt.actual, present, a.minuteRate, cmt.cause]);
+  const inv = Number(sql(`select coalesce(sum(case when i.kind='customer' then i.subtotal else -i.subtotal end),0) from invoices i where i.status<>'void' and i.kind in ('customer','customer_credit') and (i.order_id=${boxer.id} or i.shipment_id in (select c.shipment_id from cartons c join fg_picks p on p.id=c.pick_id join sales_orders so on so.id=p.sales_order_id where so.order_id=${boxer.id} and c.shipment_id is not null))`));
+  ok("revenue is the job's invoices less credit notes (ex VAT)", near(a.revenue, inv) && a.revenue > 0, [a.revenue, inv]);
+  ok("margin = revenue - actual cost", near(a.margin, a.revenue - a.actualTotal), [a.margin]);
+  // proposal costed job
+  const props = (await call("GET", "/costing/proposals")).d; const prop = props.find((p) => /golfer/i.test(p.style) && p.customer === golfer.client);
+  const g = (await call("GET", `/finance/aftercost/jobs/${golfer.id}`)).d;
+  ok("the golfer job is costed from its linked proposal", g.costedSource === "proposal" && g.proposalId === prop.id, [g.costedSource, g.proposalId]);
+  const perUnit = (g.costedTotal + g.allowance) / g.units;
+  ok("the server's costing maths agrees with the proposal's saved final cost per unit (within 1%)", Math.abs(perUnit - prop.finalCost) / prop.finalCost < 0.01, [perUnit, prop.finalCost]);
+  const bad = await call("PUT", `/finance/aftercost/jobs/${golfer.id}/proposal`, { proposalId: "nope" });
+  ok("linking to a proposal that does not exist is refused", bad.s === 400, bad.d);
+  const cleared = await call("PUT", `/finance/aftercost/jobs/${golfer.id}/proposal`, { proposalId: "" });
+  ok("the link can be cleared (back to the bill of materials)", cleared.s === 200 && cleared.d.costedSource !== "proposal", cleared.d.costedSource);
+  await call("PUT", `/finance/aftercost/jobs/${golfer.id}/proposal`, { proposalId: prop.id });
+  // variance report
+  const v = (await call("GET", "/finance/aftercost/variance")).d;
+  ok("variance report lists the jobs that have actuals", v.jobs.some((j) => j.orderId === Number(boxer.id)) && v.jobs.some((j) => j.orderId === Number(golfer.id)), v.jobs.map((j) => j.orderNo));
+  ok("by bucket adds up to the totals", near(v.byBucket.reduce((x, b) => x + b.variance, 0), v.totals.variance) && near(v.byBucket.reduce((x, b) => x + b.actual, 0), v.totals.actual), [v.totals]);
+  ok("by cause adds up to the total variance", near(v.byCause.reduce((x, c) => x + c.amount, 0), v.totals.variance), [v.byCause.length, v.totals.variance]);
+  ok("a job's row equals its own page", near(v.jobs.find((j) => j.orderId === Number(boxer.id)).variance, a.variance));
+  const none = (await call("GET", "/finance/aftercost/variance?from=2030-01-01")).d;
+  ok("a date range with no jobs gives an empty report", none.jobs.length === 0 && none.totals.variance === 0);
+  // snapshots
+  const snaps = (await call("GET", `/finance/aftercost/jobs/${boxer.id}/snapshots`)).d;
+  ok("the seeded snapshot is kept with its figures", snaps.length === 1 && near(snaps[0].data.actualTotal, a.actualTotal), snaps.length);
+  const noAct = jobs.find((o) => !v.jobs.some((j) => j.orderId === Number(o.id)));
+  const refuse = await call("POST", `/finance/aftercost/jobs/${noAct.id}/snapshot`, {});
+  ok("a job with no actual cost cannot be frozen", refuse.s === 400, refuse.d);
+  const sn2 = await call("POST", `/finance/aftercost/jobs/${boxer.id}/snapshot`, { note: "Test", by: "Tester" });
+  ok("another snapshot", sn2.s === 201 && (await call("GET", `/finance/aftercost/jobs/${boxer.id}/snapshots`)).d.length === 2);
+  // feedback
+  const fb = (await call("GET", `/finance/aftercost/feedback?style=${encodeURIComponent("Everyday Boxer 3-pack")}`)).d;
+  ok("feedback for a style: metres and minutes per unit from past jobs", fb.jobs.length === 1 && near(fb.avgMetresPerUnit, 6229.44 / boxer.cutQuantity, 0.01) && fb.avgMinutesPerUnit > 0, fb);
+  ok("feedback with no style is refused", (await call("GET", "/finance/aftercost/feedback")).s === 400);
+  ok("feedback for a style never made says nothing", (await call("GET", "/finance/aftercost/feedback?style=Unmade%20thing")).d.jobs.length === 0);
+  // push
+  const pushable = props.find((p) => p.status === "Costed" && !p.pushedOrderId);
+  const pu = await call("POST", `/costing/proposals/${pushable.id}/push`, {});
+  ok("push creates the job", pu.s === 200 && pu.d.pushedOrderId, pu.d);
+  const oid = pu.d.pushedOrderId;
+  ok("the job keeps the proposal it was priced from", sql(`select proposal_id from orders where id=${oid}`) === pushable.id);
+  const sid = sql(`select style_id from orders where id=${oid}`);
+  const nLines = (pushable.fabricRows || []).length + (pushable.trimRows || []).length + (pushable.packRows || []).length;
+  ok("the style gets a bill of materials from the proposal's rows", Number(sql(`select count(*) from style_bom_lines l join style_boms b on b.id=l.bom_id where b.style_id='${sid}'`)) >= nLines && nLines > 0, [nLines]);
+  ok("the job's unit rows carry the price per unit", Number(sql(`select count(*) from order_units where order_id=${oid} and selling_price = ${pushable.finalCost}`)) >= 1);
+  const pa = (await call("GET", `/finance/aftercost/jobs/${oid}`)).d;
+  ok("the new job is costed from its proposal and shows no actuals yet", pa.costedSource === "proposal" && pa.buckets.every((b) => !b.captured || b.bucket === "rejects" && false), pa.buckets.map((b) => [b.bucket, b.captured]));
+  ok("pushing the same proposal again is refused", (await call("POST", `/costing/proposals/${pushable.id}/push`, {})).s === 409);
+  console.log(`\n${pass} passed, ${failN} failed`); process.exit(failN ? 1 : 0);
+})();

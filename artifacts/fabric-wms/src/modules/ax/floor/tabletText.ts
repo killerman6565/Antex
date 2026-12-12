@@ -168,6 +168,84 @@ const T: Record<string, [string, string, string]> = {
   "Sending...": ["Stuur...", "Iyathunyelwa...", "E romeloa..."], // check zu,st
   "You can keep working. Saves are kept on this tablet.": ["Jy kan aanhou werk. Alles word op hierdie tablet gestoor.", "Ungaqhubeka usebenza. Konke kugcinwa kule thebhulethi.", "O ka tsoela pele ho sebetsa. Tsohle li bolokiloe ho tablet ena."], // check zu,st
   "Not accepted": ["Nie aanvaar nie", "Akwamukelwanga", "Ha e a amoheloa"], // check zu,st
+  // reject reasons, waste types and breakdown causes (draft)
+  "Planned maintenance": ["Beplande instandhouding", "Ukulungiswa okuhlelwe kusengaphambili", "Tlhokomelo e hlophisitsoeng"], // check zu,st
+  "Wavey": ["Golwend", "Kunamagagasi", "E na le maqhubu"], // check zu,st
+  "Double yarn": ["Dubbele garing", "Intambo ephindiwe", "Khoele e habeli"], // check zu,st
+  "Missing rubber": ["Rubber ontbreek", "Irabha ayikho", "Rabara e haelloa"], // check zu,st
+  "Missing weft": ["Inslag ontbreek", "Intambo yokuluka ayikho", "Weft e haelloa"], // check zu,st
+  "Rubber knots": ["Rubberknope", "Amafindo erabha", "Mafito a rabara"], // check zu,st
+  "Dirty": ["Vuil", "Kunodoti", "E litšila"], // check zu,st
+  "Line centre": ["Lynmidde", "Umugqa maphakathi", "Moleng o bohareng"], // check zu,st
+  "Broken end": ["Gebreekte end", "Isiphetho esiphukile", "Qetello e robehileng"], // check zu,st
+  "Wrong width": ["Verkeerde wydte", "Ububanzi obungalungile", "Bophara bo fosahetseng"], // check zu,st
+  "Colour fault": ["Kleurfout", "Iphutha lombala", "Phoso ea 'mala"], // check zu,st
+  "Short length": ["Te kort", "Ubude obufushane", "Bolelele bo bokhutšoanyane"], // check zu,st
+  "Hairy": ["Harig", "Kunoboya", "E na le boya"], // check zu,st
+  "Weight out": ["Gewig verkeerd", "Isisindo asilungile", "Boima bo fosahetse"], // check zu,st
+  "Beam row": ["Balkry", "Umugqa webhimu", "Mothalo oa beam"], // check zu,st
+  "Weft": ["Inslag", "Ukuluka", "Weft"], // check zu,st
+  "Warping": ["Skeerwerk", "Ukuhlela ama-warp", "Ho lokisa warp"], // check zu,st
+  "Bobbins": ["Spoele", "Ama-bobbin", "Li-bobbin"], // check zu,st
+  "Spandex tail": ["Spandex-stert", "Umsila we-spandex", "Mohatla oa spandex"], // check zu,st
+  "Yarn ends": ["Garingente", "Imisila yentambo", "Mehatla ea khoele"], // check zu,st
+  "Needle broken": ["Naald gebreek", "Inalithi iphukile", "Nale e robehile"], // check zu,st
+  "Latch or hook worn": ["Knip of haak verslyt", "Ihuku noma i-latch elilimele", "Haka kapa latch e tsofetse"], // check zu,st
+  "Yarn feed fault": ["Garingtoevoerfout", "Iphutha lokondla intambo", "Phoso ea phepelo ea khoele"], // check zu,st
+  "Rubber or spandex feed fault": ["Rubber- of spandex-toevoerfout", "Iphutha lokondla irabha noma i-spandex", "Phoso ea phepelo ea rabara kapa spandex"], // check zu,st
+  "Bar or cam fault": ["Stang- of nokfout", "Iphutha lebha noma lekhamu", "Phoso ea bar kapa cam"], // check zu,st
+  "Motor or drive fault": ["Motor- of aandrywingfout", "Iphutha lemoto noma lokushayela", "Phoso ea motor kapa drive"], // check zu,st
+  "Electrical fault": ["Elektriese fout", "Iphutha likagesi", "Phoso ea motlakase"], // check zu,st
+  "Lubrication or wear": ["Smering of slytasie", "Ukuthambisa noma ukuguga", "Ho tlotsa kapa ho tsofala"], // check zu,st
+  "Air or pneumatic": ["Lug of pneumaties", "Umoya noma i-pneumatic", "Moea kapa pneumatic"], // check zu,st
+  "Safety guard or sensor": ["Veiligheidskerm of sensor", "Isivikelo noma inzwa", "Sesireletsi kapa sensor"], // check zu,st
+  "Broken warp thread": ["Gebreekte skeerdraad", "Intambo ye-warp ephukile", "Khoele ea warp e robehileng"], // check zu,st
+  "Broken weft": ["Gebreekte inslag", "Ukuluka okuphukile", "Weft e robehileng"], // check zu,st
+  "Needle or hook broken": ["Naald of haak gebreek", "Inalithi noma ihuku liphukile", "Nale kapa haka e robehile"], // check zu,st
+  "Reed or heddle damage": ["Kam- of lisbeskadiging", "Umonakalo we-reed noma i-heddle", "Tšenyo ea reed kapa heddle"], // check zu,st
+  "Weft carrier fault": ["Inslagdraerfout", "Iphutha lomthwali wokuluka", "Phoso ea mothwari oa weft"], // check zu,st
+  "Gear or chain fault": ["Rat- of kettingfout", "Iphutha legiya noma iketanga", "Phoso ea gear kapa ketane"], // check zu,st
+  "Spindle fault": ["Spilfout", "Iphutha le-spindle", "Phoso ea spindle"], // check zu,st
+  "Horn gear or carrier worn": ["Horingrat of draer verslyt", "I-horn gear noma isithwali silimele", "Horn gear kapa mothwari o tsofetse"], // check zu,st
+  "Bobbin brake or spring": ["Spoelrem of veer", "Ibhuleki noma isipringi se-bobbin", "Boraka kapa selikalikoe sa bobbin"], // check zu,st
+  "Stop motion fault": ["Stopbewegingfout", "Iphutha le-stop motion", "Phoso ea stop motion"], // check zu,st
+  // set-up sheet field names and department names (draft)
+  "Knitting": ["Breiwerk", "Ukuboha", "Ho tlama"], // check zu,st
+  "Weaving": ["Weefwerk", "Ukuluka", "Ho loha"], // check zu,st
+  "Braiding": ["Vlegwerk", "Ukuluka intambo", "Ho loka"], // check zu,st
+  "School cord": ["Skoolkoord", "Intambo yesikole", "Thapo ea sekolo"], // check zu,st
+  "Decor": ["Dekor", "Ukuhlobisa", "Mahabo"], // check zu,st
+  "Article": ["Artikel", "Impahla", "Sehlahisoa"], // check zu,st
+  "Bar directions": ["Stangrigtings", "Izinkomba zebha", "Litsela tsa bar"], // check zu,st
+  "Beam counts and lengths": ["Balktellings en lengtes", "Ukubalwa nobude bamabhimu", "Palo le bolelele ba beam"], // check zu,st
+  "Bobbins per colour": ["Spoele per kleur", "Ama-bobbin ngombala", "Li-bobbin ka 'mala"], // check zu,st
+  "Colour codes (P numbers)": ["Kleurkodes (P-nommers)", "Amakhodi ombala (izinombolo ze-P)", "Likhoutu tsa 'mala (linomoro tsa P)"], // check zu,st
+  "Colours by head": ["Kleure per kop", "Imibala ngekhanda", "Mebala ka hlooho"], // check zu,st
+  "Ends (tapes across the machine)": ["Ente (bande oor die masjien)", "Izihloko (amatheyipi emshinini)", "Mehatla (litheipi mochining)"], // check zu,st
+  "Ends per spindle": ["Ente per spil", "Izihloko ngesipindili", "Mehatla ka spindle"], // check zu,st
+  "Finish time": ["Eindtyd", "Isikhathi sokuphela", "Nako ea ho fela"], // check zu,st
+  "Gauge or setting": ["Maat of instelling", "Isilinganisi noma izilungiselelo", "Tekanyo kapa tlhophiso"], // check zu,st
+  "Gear A": ["Rat A", "Igiya A", "Gear A"], // check zu,st
+  "Gear B": ["Rat B", "Igiya B", "Gear B"], // check zu,st
+  "Gear C": ["Rat C", "Igiya C", "Gear C"], // check zu,st
+  "Metres per spindle": ["Meter per spil", "Amamitha ngesipindili", "Limithara ka spindle"], // check zu,st
+  "Needles": ["Naalde", "Izinalithi", "Linale"], // check zu,st
+  "Pick gear A": ["Inslagrat A", "Igiya lokuluka A", "Gear ea pick A"], // check zu,st
+  "Pick gear B": ["Inslagrat B", "Igiya lokuluka B", "Gear ea pick B"], // check zu,st
+  "Pick setting": ["Inslaginstelling", "Izilungiselelo zokuluka", "Tlhophiso ea pick"], // check zu,st
+  "Piece weight (g per metre)": ["Stukgewig (g per meter)", "Isisindo sesicucu (g ngemitha)", "Boima ba sekotwana (g ka mithara)"], // check zu,st
+  "Plies": ["Lae", "Izingqimba", "Likarolo"], // check zu,st
+  "Position": ["Posisie", "Indawo", "Sebaka"], // check zu,st
+  "Rubber gauge": ["Rubbermaat", "Isilinganisi serabha", "Tekanyo ea rabara"], // check zu,st
+  "Run speed (m per minute)": ["Loopspoed (m per minuut)", "Isivinini sokugijima (m ngomzuzu)", "Lebelo la ho matha (m ka motsotso)"], // check zu,st
+  "Sample approved by": ["Monster goedgekeur deur", "Isampula iphasiswe ngu", "Sampole e amohetsoe ke"], // check zu,st
+  "Set up by": ["Opgestel deur", "Kusethwe ngu", "E hlophisitsoe ke"], // check zu,st
+  "Start time": ["Begintyd", "Isikhathi sokuqala", "Nako ea ho qala"], // check zu,st
+  "Stretch": ["Rek", "Ukunweba", "Ho otlolla"], // check zu,st
+  "Twist": ["Draai", "Ukusonga", "Ho kobeha"], // check zu,st
+  "Weft gear A": ["Inslagrat A", "Igiya lokuluka A", "Gear ea weft A"], // check zu,st
+  "Weft gear B": ["Inslagrat B", "Igiya lokuluka B", "Gear ea weft B"], // check zu,st
+  "Yarn to issue": ["Garing om uit te gee", "Intambo yokukhipha", "Khoele e lokelang ho fanoa"], // check zu,st
 };
 
 /** t("Hello {}", "Sipho"): the phrase in the chosen language, with the {} filled. */

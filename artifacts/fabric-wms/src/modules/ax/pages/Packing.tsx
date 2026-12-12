@@ -74,9 +74,9 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
         {data?.lines.map((l) => {
           const late = l.due && saDayOf(l.due) < todaySA();
           return (
-            <li key={l.lineId}>
+            <li key={l.lineId} className="min-w-0">
               <button type="button" onClick={() => setSel(l)} className="min-h-[88px] w-full rounded-lg border-2 border-gray-200 bg-white p-3 text-left hover:border-primary focus:border-primary focus:outline-none">
-                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-base font-semibold">{l.customer}</div><div className="text-sm text-gray-600">{l.orderNo} &middot; {l.productCode}</div><div className="truncate text-sm text-gray-500">{l.productName}</div></div>
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-base font-semibold">{l.customer}</div><div className="break-words text-sm text-gray-600">{l.orderNo} &middot; {l.productCode}</div><div className="truncate text-sm text-gray-500">{l.productName}</div></div>
                   <div className="shrink-0 text-right"><div className="text-2xl font-bold text-primary">{fmtM(l.availableM)}</div><div className="text-xs text-gray-500">to pack</div></div></div>
                 <div className="mt-1 text-xs text-gray-500">Made {fmtM(l.madeM)}, packed {fmtM(l.packedM)} of {fmtM(l.orderedM)} ordered &middot; <span className={late ? "font-semibold text-red-700" : ""}>{l.due ? (late ? "Late: due " : "Due ") + dueDay(saDayOf(l.due)) : "No due date"}</span></div>
               </button>

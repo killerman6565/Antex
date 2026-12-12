@@ -24,7 +24,8 @@ export const todaySA = () => new Date().toLocaleDateString("en-CA", { timeZone: 
 
 // ---------------------------------------------------------------- risk colours (one meaning everywhere: green on track, amber at risk, red late, grey no date)
 export const RISK_COLOUR: Record<Risk, string> = STATUS_COLOUR as Record<Risk, string>;
-export const RISK_WORD: Record<Risk, string> = STATUS_WORD as Record<Risk, string>;
+// no_date also means "not planned yet" (no predicted finish), so "No due date" was wrong for an order that has a due date
+export const RISK_WORD: Record<Risk, string> = { ...(STATUS_WORD as Record<Risk, string>), no_date: "No plan yet" };
 export function RiskPill({ risk }: { risk: Risk }) {
   return <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium" style={{ borderColor: RISK_COLOUR[risk], color: RISK_COLOUR[risk] }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: RISK_COLOUR[risk] }} />{RISK_WORD[risk]}</span>;
 }

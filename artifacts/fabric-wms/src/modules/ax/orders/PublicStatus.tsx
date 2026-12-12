@@ -9,6 +9,9 @@ const d = (s: string | null) => (s ? new Date(s + "T12:00:00").toLocaleDateStrin
 
 export default function PublicStatus({ token }: { token: string }) {
   const [data, setData] = useState<{ customer: string; asAt: string; orders: Ord[] } | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { // the link is the key: keep it out of search engines and out of the Referer header
+    const tags = [["robots", "noindex, nofollow"], ["referrer", "no-referrer"]].map(([n, c]) => Object.assign(document.createElement("meta"), { name: n, content: c })); document.head.append(...tags); return () => tags.forEach((t) => t.remove());
+  }, []);
   useEffect(() => {
     fetch("/api/ax/public/status/" + encodeURIComponent(token)).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || "This link is not valid."); setData(j); }).catch((e) => setErr(e.message));
   }, [token]);

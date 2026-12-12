@@ -32,7 +32,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-3 sm:p-8" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={"w-full rounded-lg bg-white shadow-xl outline-none " + (wide ? "max-w-3xl" : "max-w-lg")}>
-        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3"><h2 className="text-base font-semibold">{title}</h2><button type="button" data-close onClick={onClose} className="rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100" aria-label="Close">Close</button></div>
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3"><h2 className="text-base font-semibold">{title}</h2><button type="button" data-close onClick={onClose} className="min-h-[44px] rounded px-3 py-1 text-sm text-gray-600 hover:bg-gray-100" aria-label="Close">Close</button></div>
         <div className="p-4">{children}</div>
       </div>
     </div>
@@ -50,7 +50,7 @@ export function TabBar({ tabs, active, onSelect, label }: { tabs: { key: string;
   return (
     <nav className="mb-4 flex flex-wrap gap-1 border-b border-gray-200" aria-label={label}>
       {tabs.map((t) => {
-        const on = t.key === active; const cls = "-mb-px rounded-t border border-b-0 px-3 py-1.5 text-sm font-medium " + (on ? "border-gray-200 bg-white text-primary" : "border-transparent text-gray-600 hover:bg-gray-100");
+        const on = t.key === active; const cls = "-mb-px inline-flex min-h-[44px] items-center rounded-t border border-b-0 px-3 py-1.5 text-sm font-medium " + (on ? "border-gray-200 bg-white text-primary" : "border-transparent text-gray-600 hover:bg-gray-100");
         return t.href ? <Link key={t.key} href={t.href} className={cls} aria-current={on ? "page" : undefined}>{t.label}</Link>
           : <button key={t.key} type="button" className={cls} aria-current={on ? "page" : undefined} onClick={() => onSelect?.(t.key)}>{t.label}</button>;
       })}

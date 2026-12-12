@@ -38,7 +38,7 @@ export function Finder({ open, onClose }: { open: boolean; onClose: () => void }
           ))}
           {all.length === 0 && !busy && <li className="px-4 py-4 text-sm text-gray-600">{q.trim().length < 2 ? "Type at least two letters." : "Nothing found."}</li>}
         </ul>
-        <div className="flex justify-between border-t border-gray-100 px-4 py-2 text-xs text-gray-600" role="status"><span>{busy ? "Searching..." : err || "Up and down to choose, Enter to open, Escape to close"}</span><button type="button" onClick={onClose} className="min-h-[32px] font-medium underline">Close</button></div>
+        <div className="flex justify-between border-t border-gray-100 px-4 py-2 text-xs text-gray-600" role="status"><span>{busy ? "Searching..." : err || "Up and down to choose, Enter to open, Escape to close"}</span><button type="button" onClick={onClose} className="min-h-[44px] px-2 font-medium underline">Close</button></div>
       </div>
     </div>
   );

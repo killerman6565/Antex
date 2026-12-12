@@ -20,7 +20,10 @@ const read = (): Item[] => { try { return JSON.parse(localStorage.getItem(STORE)
 const write = (l: Item[]) => { try { localStorage.setItem(STORE, JSON.stringify(l.slice(-500))); } catch { /* storage full or blocked: the entry cannot be kept */ } listeners.forEach((f) => f()); };
 const uuid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).replace(/[^A-Za-z0-9-]/g, "");
 export const pending = () => read().length;
-const isNetwork = (e: unknown) => (typeof navigator !== "undefined" && navigator.onLine === false) || e instanceof TypeError;
+// a request that hangs on a weak signal is cut after 20 s and kept in the queue (the Idempotency-Key makes a retry safe even if the server did get it)
+const SLOW_MS = 20_000;
+const slow = (): AbortSignal | undefined => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SLOW_MS) : undefined);
+const isNetwork = (e: unknown) => (typeof navigator !== "undefined" && navigator.onLine === false) || e instanceof TypeError || ["TimeoutError", "AbortError"].includes((e as { name?: string } | null)?.name || "");
 
 /** Same as axApi. A write on the list above that cannot reach the server is queued and answered with { queued: true } so the screen can carry on. */
 export async function tabletApi<T = any>(path: string, init?: RequestInit): Promise<T> {
@@ -30,7 +33,7 @@ export async function tabletApi<T = any>(path: string, init?: RequestInit): Prom
   const item: Item = { id, path, method, body, at: Date.now(), tries: 0 };
   // anything already waiting goes first, so the entries reach the server in the order they were made
   if (pending() > 0) { enqueue(item); void flush(); return { queued: true } as T; }
-  try { return await axApi<T>(path, { ...init, headers: { ...((init && init.headers) || {}), "Idempotency-Key": id } }); }
+  try { return await axApi<T>(path, { ...init, signal: slow(), headers: { ...((init && init.headers) || {}), "Idempotency-Key": id } }); }
   catch (e) { if (!isNetwork(e)) throw e; enqueue(item); return { queued: true } as T; }
 }
 function enqueue(i: Item) { write([...read(), i]); arm(); }
@@ -43,8 +46,8 @@ export async function flush(): Promise<void> {
     for (;;) {
       const list = read(), next = list[0]; if (!next) break;
       try {
-        const r = await fetch("/api/ax" + next.path, { method: next.method, headers: { "Content-Type": "application/json", "Idempotency-Key": next.id }, body: next.body });
-        if (r.status >= 500) { write(list.map((x, i) => (i === 0 ? { ...x, tries: x.tries + 1 } : x))); break; }
+        const r = await fetch("/api/ax" + next.path, { method: next.method, headers: { "Content-Type": "application/json", "Idempotency-Key": next.id }, body: next.body, signal: slow() });
+        if (r.status >= 500 || r.status === 408 || r.status === 429) { write(list.map((x, i) => (i === 0 ? { ...x, tries: x.tries + 1 } : x))); break; }
         // a 4xx means the server read it and said no (the machine was already stopped, say): it is not sent again, and the person is told
         if (r.status >= 400) { let m = "The server did not accept it."; try { m = (await r.json()).error || m; } catch { /* keep the default */ } refused = [...refused, { path: next.path, message: m }].slice(-5); }
         write(read().slice(1));

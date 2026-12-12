@@ -18,7 +18,7 @@ export function HelpButton({ className = "" }: { className?: string }) {
   const words = GLOSSARY.filter((g) => !find || (g.term + " " + g.meaning).toLowerCase().includes(find.toLowerCase()));
   return (
     <>
-      <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label="Help" aria-haspopup="dialog" className={"inline-flex min-h-[40px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 " + className}>
+      <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label="Help" aria-haspopup="dialog" className={"inline-flex min-h-[44px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 " + className}>
         <span aria-hidden className="font-semibold">?</span><span className="hidden sm:inline md:hidden xl:inline"> Help</span>
       </button>
       {open && (
@@ -30,7 +30,7 @@ export function HelpButton({ className = "" }: { className?: string }) {
             <p className="mt-3 text-xs text-gray-600">To find an order, product, machine or person, press Ctrl and K, or use the Find button at the top.</p>
             <h3 className="mt-5 text-sm font-semibold">Words used here</h3>
             <label className="sr-only" htmlFor="gloss-find">Search the word list</label>
-            <input id="gloss-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search words" className="mt-1 w-full rounded border border-gray-300 px-2 py-2 text-sm" />
+            <input id="gloss-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search words" className="mt-1 w-full rounded border border-gray-300 min-h-[44px] px-2 py-2 text-sm" />
             <dl className="mt-2 space-y-2 text-sm">{words.map((g) => <div key={g.term}><dt className="font-medium">{g.term}</dt><dd className="text-gray-700">{g.meaning}</dd></div>)}{words.length === 0 && <p className="text-gray-500">No word matches.</p>}</dl>
           </aside>
         </div>

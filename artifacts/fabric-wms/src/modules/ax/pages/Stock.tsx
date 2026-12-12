@@ -80,7 +80,7 @@ export default function Stock(_p: any) {
       </div>
 
       <div className="mb-2 inline-flex gap-1" role="group" aria-label="Summary by">
-        {(["customer", "product", "location"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"min-h-[40px] rounded-md border px-3 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white")}>By {v}</button>)}
+        {(["customer", "product", "location"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"min-h-[44px] rounded-md border px-3 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white")}>By {v}</button>)}
       </div>
       <div className="mb-5 max-h-80 overflow-auto">
         {view === "customer" ? (
@@ -109,9 +109,9 @@ export default function Stock(_p: any) {
           <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"]]} />
           <Sel id="st-dept" label="Department" value={dept} onChange={setDept} options={[["", "All"], ...(lookups?.departments || []).map((d) => [d.key, d.name] as [string, string])]} />
           <Sel id="st-loc" label="Location" value={loc} onChange={setLoc} options={[["", "All"], ...locations.map((l) => [l, l] as [string, string])]} />
-          <label className="flex min-h-[40px] items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
+          <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
           {customer || product ? <Btn kind="plain" onClick={() => { setCustomer(""); setProduct(""); }}>Clear {customer || product} &times;</Btn> : null}
-          <Btn kind="plain" className="ml-auto min-h-[40px]" onClick={csv} disabled={!rows.length}>Export to CSV</Btn>
+          <Btn kind="plain" className="ml-auto min-h-[44px]" onClick={csv} disabled={!rows.length}>Export to CSV</Btn>
         </div>
         <div className="mb-2 text-sm text-gray-600">{list.data ? `${fmtNum(shown.n)} items, ${fmtM(shown.m)}, ${fmtRand(shown.v)}` : "Loading..."}</div>
         <Table head={["Label", "Product", "Customer and order", "Metres", "Packed as", "Location", "Status", "Age", "Value"]} empty={list.data ? "Nothing matches. Clear a filter or change the search." : "Loading..."}>

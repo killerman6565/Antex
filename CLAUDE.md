@@ -36,3 +36,10 @@ It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, 
 ## Sign-in
 
 `DEMO_MODE=1` (default) is open: everyone is an administrator. Production: build the web with `VITE_DEMO_MODE=0` and run the API with `DEMO_MODE=0`, with Clerk keys set. Tablet operators sign in with a clock number and a 4-digit PIN (it attributes work to a person; it is not account security).
+
+## Where things are (round 2)
+
+- Product plan, Basic and Advanced by module: `docs/ANTEX_ROADMAP.md`. Behaviour and known limits: `docs/ANTEX_APP.md`. Deploy steps: `docs/GO_LIVE.md`. Research: `docs/research/`.
+- Mode switch: `modules/ax/mode.tsx` (`useMode`, `<Advanced otherwise=...>`).
+- Holds: `ax/holds.ts` (`assertNotHeld`). Add it wherever something is issued, started or dispatched.
+- Checks: `scripts/antex/check-*.mjs` against a running API (`AX_API=http://127.0.0.1:PORT`).

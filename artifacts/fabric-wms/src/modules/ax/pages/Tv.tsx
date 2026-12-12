@@ -52,7 +52,8 @@ export default function Tv({ dept }: { dept: string }) {
   // in the all-departments view idle machines are left off (a count is shown instead), so the screen shows what needs eyes; a single department shows every machine
   const idleHidden = !dept ? (data?.machines || []).filter((m) => m.state === "idle").length : 0;
   const machines = useMemo(() => [...(data?.machines || [])].filter((m) => dept || m.state !== "idle").sort((a, b) => (a.dept === b.dept ? 0 : a.dept < b.dept ? -1 : 1) || ORDER[a.colour] - ORDER[b.colour]), [data, dept]);
-  const cols = Math.max(1, Math.floor(size.w / TILE_MIN_W)); const rows = Math.max(1, Math.floor((size.h - 170 - (calls && calls.count ? 56 : 0)) / TILE_H));
+  // the grid has 16 px padding each side and 12 px gaps, so (w - 20) / 312 is the number of columns it really draws
+  const cols = Math.max(1, Math.floor((size.w - 20) / (TILE_MIN_W + 12))); const rows = Math.max(1, Math.floor((size.h - 170 - (calls && calls.count ? 56 : 0)) / TILE_H));
   // Pages: a department heading takes one full row of slots, so groups stay together without a half-empty gap.
   const pages = useMemo(() => {
     const out: TvMachine[][] = [[]]; let used = 0;
@@ -74,16 +75,16 @@ export default function Tv({ dept }: { dept: string }) {
 
   return (
     <div style={{ background: th.bg, color: th.text, height: "100vh", overflow: "hidden", display: "flex", flexDirection: "column", cursor: showUi ? "default" : "none" }}>
-      <header style={{ background: th.panel, borderBottom: "2px solid " + th.line }} className="flex flex-wrap items-center gap-x-8 gap-y-2 px-6 py-3">
-        <div><div style={{ color: th.sub }} className="text-sm">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
+      <header style={{ background: th.panel, borderBottom: "2px solid " + th.line }} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
+        <div><div style={{ color: th.sub }} className="text-lg">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
         <Kpi th={th} label="Metres today" value={k ? fmtM(k.metresToday) : "..."} />
         <Kpi th={th} label={"Uptime, target " + (k ? k.target : 85) + "%"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={k ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={k ? (meets ? "▲ " : "▼ ") : ""} />
         <Kpi th={th} label="Running" value={String(count((m) => m.state === "running"))} colour="#22c55e" />
         <Kpi th={th} label="Stopped" value={String(count((m) => m.state === "stopped"))} colour="#f59e0b" />
         <Kpi th={th} label="Down" value={String(count((m) => m.state === "down"))} colour="#ef4444" />
-        {!dept && <Kpi th={th} label="Idle (not shown)" value={String(idleHidden)} />}
+        {!dept && <Kpi th={th} label="Idle, hidden" value={String(idleHidden)} />}
         <div className="ml-auto text-right"><div className="text-5xl font-bold tabular-nums">{clock(new Date(now))}</div>
-          {stale && <div role="status" style={{ color: "#f59e0b" }} className="text-base font-semibold">▲ Last updated at {lastOk ? clock(lastOk) : "never"}</div>}</div>
+          {stale && <div role="status" style={{ color: "#f59e0b" }} className="text-xl font-semibold">▲ Last updated at {lastOk ? clock(lastOk) : "never"}</div>}</div>
       </header>
 
       {calls && calls.count > 0 && (
@@ -96,7 +97,7 @@ export default function Tv({ dept }: { dept: string }) {
       <div className="flex-1 overflow-hidden p-4">
         {!data && !err && <div style={{ color: th.sub }} className="p-10 text-center text-3xl">Loading machines...</div>}
         {!data && err && <div className="p-10 text-center text-3xl" style={{ color: "#f59e0b" }}>Cannot reach the system: {err}. Trying again.</div>}
-        {data && !machines.length && <div style={{ color: th.sub }} className="p-10 text-center text-3xl">No machines to show.</div>}
+        {data && !machines.length && <div style={{ color: th.sub }} className="p-10 text-center text-4xl">{idleHidden ? "Nothing is running. " + idleHidden + " machines are idle." : "No machines to show."}</div>}
         <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(" + TILE_MIN_W + "px, 1fr))" }}>
           {shown.map((m, i) => (
             <div key={m.code} style={{ display: "contents" }}>
@@ -122,7 +123,7 @@ export default function Tv({ dept }: { dept: string }) {
 
 type Th = { bg: string; panel: string; text: string; sub: string; line: string };
 function Kpi({ th, label, value, colour, icon }: { th: Th; label: string; value: string; colour?: string; icon?: string }) {
-  return <div><div style={{ color: th.sub }} className="text-sm">{label}</div><div style={{ color: colour || th.text }} className="text-4xl font-bold tabular-nums">{icon}{value}</div></div>;
+  return <div><div style={{ color: th.sub }} className="text-lg">{label}</div><div style={{ color: colour || th.text }} className="text-4xl font-bold tabular-nums">{icon}{value}</div></div>;
 }
 
 function Tile({ m, th, elapsedMs }: { m: TvMachine; th: Th; elapsedMs: number }) {
@@ -130,14 +131,14 @@ function Tile({ m, th, elapsedMs }: { m: TvMachine; th: Th; elapsedMs: number })
   return (
     <div style={{ background: th.panel, border: "2px solid " + c.bar, borderLeftWidth: 12, height: TILE_H - 12, overflow: "hidden" }} className="flex flex-col justify-between rounded-lg p-3">
       <div className="flex items-start justify-between gap-2">
-        <div className="text-xl font-bold leading-tight" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{m.name}</div>
-        <div style={{ background: c.bar, color: m.colour === "amber" ? "#111" : "#fff" }} className="whitespace-nowrap rounded px-2 py-1 text-lg font-bold">{c.icon} {word(m)}</div>
+        <div className="min-w-0 flex-1 text-xl font-bold leading-tight" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{m.name}</div>
+        <div style={{ background: c.bar, color: m.colour === "amber" ? "#111" : "#fff" }} className="shrink-0 whitespace-nowrap rounded px-2 py-1 text-xl font-bold">{c.icon} {word(m)}</div>
       </div>
-      {j ? <div className="min-w-0"><div className="truncate text-lg font-semibold">{j.productCode}</div><div style={{ color: th.sub }} className="truncate text-base">{j.customer} · {j.no}</div></div>
+      {j ? <div className="min-w-0"><div className="truncate text-lg font-semibold">{j.productCode}</div><div style={{ color: th.sub }} className="truncate text-lg">{j.customer} · {j.no}</div></div>
         : <div style={{ color: th.sub }} className="truncate text-lg">{nx ? "Next: " + nx.no + " " + nx.productCode : m.why}</div>}
       {m.stop ? <div style={{ color: "#f59e0b" }} className="truncate text-xl font-bold tabular-nums">{m.stop.reason} · {mmss(m.stop.minutes * 60000 + elapsedMs)}</div> : j ? (
         <div><div style={{ background: th.line }} className="h-4 overflow-hidden rounded"><div style={{ width: j.pct + "%", background: c.bar, height: "100%" }} /></div>
-          <div style={{ color: th.sub }} className="mt-1 text-base tabular-nums">{fmtM(j.producedM)} of {fmtM(j.metres)} · {j.pct}%</div></div>
+          <div style={{ color: th.sub }} className="mt-1 text-lg tabular-nums">{fmtM(j.producedM)} of {fmtM(j.metres)} · {j.pct}%</div></div>
       ) : <div style={{ height: 24 }} />}
     </div>
   );

@@ -56,7 +56,7 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
         {job.orderId ? <Link href={"/orders/" + job.orderId} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Open order</Link> : null}
         <Btn onClick={doPrint}>Print job card</Btn>
       </PageHead>
-      <div className={"grid gap-3 " + (mode === "advanced" ? "lg:grid-cols-[1fr_480px]" : "")}>
+      <div className={"grid gap-3 " + (mode === "advanced" ? "lg:grid-cols-[minmax(0,1fr)_480px]" : "")}>
         <div className="space-y-3">
           <Card title="Job">
             <div className="mb-2 flex flex-wrap items-center gap-2"><RiskPill risk={job.risk} /><span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{FRIENDLY[job.status] || job.status}</span>{job.kind === "prep" && <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Prep job: {job.prepType}</span>}<span className="text-xs text-gray-600">{f.line}</span></div>

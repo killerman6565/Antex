@@ -84,7 +84,7 @@ function JobCard({ job, next }: { job?: TileJob; next?: TileJob }) {
       <div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold leading-tight">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
       <div className="my-3 h-8 overflow-hidden rounded-lg bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div>
       <div className="grid grid-cols-3 gap-2 text-center"><Fig l={t("Target")} v={fmtM(job.metres)} /><Fig l={t("Made")} v={fmtM(job.producedM)} /><Fig l={t("Left")} v={fmtM(left)} /></div>
-      <div className="mt-2 flex justify-between text-xl"><span>{t("Due")}: <b>{fmtDay(job.due)}</b></span><span>{t("Heads")}: <b>{job.heads}</b></span></div>
+      <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xl"><span>{t("Due")}: <b>{fmtDay(job.due)}</b></span><span>{t("Heads")}: <b>{job.heads}</b></span></div>
     </Panel>
   );
 }
@@ -166,7 +166,7 @@ function SetupView({ setupJob, back }: VP) {
         <label className="text-xl font-semibold">{t("Sample weight (g)")}<input className={input} inputMode="decimal" value={sg} onChange={(e) => setSg(e.target.value)} /></label>
         <label className="text-xl font-semibold">{t("Sample length (m)")}<input className={input} inputMode="decimal" value={sm} onChange={(e) => setSm(e.target.value)} /></label></div></Panel>
       <Panel><div className="grid gap-3 sm:grid-cols-2">{!card && !err && <div className="text-xl">{t("Loading...")}</div>}
-        {fields.map((f) => <label key={f.key} className="text-xl font-semibold">{f.label}{f.unit ? " (" + f.unit + ")" : ""}<input className={input} inputMode={f.type === "number" ? "decimal" : "text"} value={vals[f.key] || ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} /></label>)}</div></Panel>
+        {fields.map((f) => <label key={f.key} className="text-xl font-semibold">{t(f.label)}{f.unit ? " (" + f.unit + ")" : ""}<input className={input} inputMode={f.type === "number" ? "decimal" : "text"} value={vals[f.key] || ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} /></label>)}</div></Panel>
       <div className="grid grid-cols-2 gap-3"><Big onClick={back}>{t("Back")}</Big><Big kind="primary" icon="✔" disabled={a.busy} onClick={save}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
     </div>
   );
@@ -247,7 +247,7 @@ function WasteView({ tile, job, lookups, done }: VP) {
   return (
     <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
       <div><Banner err={a.err} /><div className="mb-1 text-xl font-semibold">{t("Type of waste")}</div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{list.map((c) => <Big key={c} kind={cat === c ? "blue" : "plain"} onClick={() => setCat(c)} className="min-h-[72px]">{cat === c ? "✔ " : ""}{c}</Big>)}</div></div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{list.map((c) => <Big key={c} kind={cat === c ? "blue" : "plain"} onClick={() => setCat(c)} className="min-h-[72px]">{cat === c ? "✔ " : ""}{t(c)}</Big>)}</div></div>
       <div><NumShow value={v} unit="kg" /><NumPad value={v} onChange={setV} />
         <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !cat || !(Number(v) > 0)} onClick={() => a.run(async () => { await axApi("/floor/waste", send("POST", { operator: op.label, dept: tile.dept, machine: tile.code, jobId: job?.id, category: cat, kg: Number(v) })); done(); })}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
     </div>

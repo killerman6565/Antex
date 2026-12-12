@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, send, useLookups, usePoll, Stat, fmtM, fmtRand, fmtNum, fmtKg, fmtDateTime, todaySA, dueDay } from "../shared";
@@ -104,9 +104,10 @@ function Huddle() {
   const full = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void box.current?.requestFullscreen?.().catch(() => undefined); setBig((b) => !b); };
   const add = async () => { setBusy(true); setBad(""); try { await axApi("/shift/actions", send("POST", f)); setF({ text: "", owner: "", due: "" }); reload(); } catch (e: any) { setBad(e.message); } finally { setBusy(false); } };
   const done = async (id: number, undo: boolean) => { try { await axApi("/shift/actions/" + id + "/done", send("POST", { undo })); reload(); } catch (e: any) { setBad(e.message); } };
-  const sz = big ? "text-lg" : "text-sm";
+  useEffect(() => { const f = () => { if (!document.fullscreenElement) setBig(false); }; document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []); // Esc leaves full screen: the board follows
+  const sz = big ? "text-2xl" : "text-sm";
   return (
-    <div ref={box} className={"space-y-4 " + (big ? "bg-gray-50 p-4" : "")}>
+    <div ref={box} className={"space-y-4 " + (big ? "h-screen overflow-y-auto bg-gray-50 p-6 [&_td]:!text-2xl [&_th]:!text-xl [&_div.border-b]:!text-2xl" : "")}>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-600">Ten minutes: yesterday's numbers, today's plan, what is in the way. Refreshes every minute.</p><Btn kind="plain" onClick={full}>{big ? "Leave full screen" : "Full screen for the TV"}</Btn></div>
       {err && <Notice>{err}</Notice>}{bad && <Notice>{bad}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (

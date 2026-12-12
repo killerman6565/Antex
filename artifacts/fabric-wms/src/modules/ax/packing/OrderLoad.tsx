@@ -40,7 +40,7 @@ function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: ()
   useEffect(() => { setTicked(new Set()); }, [id]);
   const data = d.data;
   const chosen = useMemo(() => (data?.units || []).filter((u) => ticked.has(u.id)), [data, ticked]);
-  const perLine = useMemo(() => { const m = new Map<number, number>(); for (const u of chosen) if (u.kind === "unit" && u.lineId) m.set(u.lineId, (m.get(u.lineId) || 0) + u.metres); return m; }, [chosen]);
+  const perLine = useMemo(() => { const m = new Map<number, number>(); for (const u of chosen) { /* a box counts for the first line of its product (its pieces are not listed one by one) */ const id = u.lineId || (u.kind === "box" ? data?.lines.find((l) => l.productCode === u.productCode)?.lineId : undefined); if (id) m.set(id, (m.get(id) || 0) + u.metres); } return m; }, [chosen, data]);
   const toggle = (u: U) => { if (u.held) { setErr(u.label + " is on quality hold: " + u.held); return; } setErr(""); setTicked((s) => { const n = new Set(s); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n; }); };
   const doScan = () => {
     const code = scan.trim().toUpperCase(); setScan(""); if (!code || !data) return;

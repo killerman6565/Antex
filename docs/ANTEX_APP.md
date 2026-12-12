@@ -82,3 +82,30 @@ Anyone with a clock number can set their first PIN at the tablet; a supervisor c
 - No link to an accounting system. Delivery notes and stock values stay inside the app.
 - Finished stock value uses the price per metre on each product, so it shows only where Antex has supplied a price.
 - Reports use the data captured through the tablet: they are only as good as the habit of capturing there.
+
+## Round 2 (12 December 2026): what was added
+
+Basic and Advanced mode: a switch in the top bar. Basic is the shortest path from order to dispatch. Advanced shows the extra fields and pages listed in `docs/ANTEX_ROADMAP.md`.
+
+| Area | Added |
+| :--- | :--- |
+| Quality and traceability | Holds on lots, units, boxes and orders (a held item cannot be issued or dispatched), checks with limits on the tablet, non-conformance reports, customer complaints, inspection plans, trace in both directions (yarn lot to customer, and back) at `/trace` |
+| Machine care | Breakdown log, planned services with running hours, spares, repeat-fault insights, machine QR sheet (scan opens the machine on the tablet), calls for help with escalation, planned stops shown on the Gantt |
+| Tablet | Offline queue (saves are kept and sent again, safe to repeat), shared tablet with quick operator switch, four languages, set-up checks, stops, rejects, waste, calls |
+| Order to dispatch | Customer codes, delivery quote that nets finished stock, dispatch against an order with signature and a still-to-load list, step tracker with late mark, public status link for customers (no sign-in, can be revoked), stock count by scanning, on-time and in-full reporting |
+| Materials and money | Dye lot on yarn, incoming inspection, recipes (kg per 100 m) with CSV import, days of cover and reorder, purchase orders and supplier scorecard, stock take with approval, costing (yarn price, cost per metre, quote builder, job cost, margin), waste report, per-machine weekly reject cap on reports |
+| Shift and people | Shift report and morning huddle board (TV mode), skills matrix, attendance, roster, Ctrl K finder, help panels, grouped menu with a phone bottom bar |
+| Platform | Server backups (`AX_BACKUP_DIR`, nightly, keep 14, `scripts/antex/restore-backup.mjs`), audit read-back |
+
+### Known limits (read before go-live)
+
+- Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).
+- Zulu and Sesotho tablet wording is a draft, marked "check zu,st". Tablet dates stay in English.
+- Order text parser: one product per line, dates as `2026-12-30`, `30/12/2026` or `30 December 2026`. It does not read a mailbox.
+- The delivery quote on the order form is "if every machine is free". The planner gives the real finish.
+- Group tag on orders is stored only; the planner does not group by it yet.
+- Hold checks cover lots, units and orders. A held machine or job start is not blocked yet.
+- The skills check (`/hr/skills/check`) is not yet wired into the tablet or planner.
+- Estimates still to confirm with Antex: yarn recipes and prices, beam yield (20,000 m placeholder), waste target (3%), days of cover (21), inspection limits, loom head counts, tare weights.
+- Backups are files on the server disk. On a host with a temporary disk, copy them off the machine (the Friday browser backup does this).
+- Old garment code from the base system is still in the repository and mounted. It should be removed after the Antex pages are confirmed (see the audit in the session notes).

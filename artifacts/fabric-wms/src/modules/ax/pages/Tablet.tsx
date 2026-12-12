@@ -57,7 +57,7 @@ function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pick
     onIn({ clock: r.clock, name: r.name, label: r.label, lang: l });
   };
   const login = (p: string) => a.run(async () => {
-    try { finish(await axApi("/floor/login", send("POST", { clock, pin: p }))); } catch (e: any) { setPin(""); setMsg(e && e.message && e.message !== "Failed to fetch" ? apiMsg(e.message) : "No connection."); }
+    try { finish(await axApi("/floor/login", send("POST", { clock, pin: p }))); } catch (e: any) { setPin(""); setMsg(e && e.message && !/^(Failed to fetch|Load failed|NetworkError)/i.test(e.message) ? apiMsg(e.message) : t("No connection.")); }
   });
   const pinDone = (v: string) => {
     setPin(v); if (v.length < 4) return;
@@ -128,8 +128,8 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
 
   return (
     <div className="pb-24">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-2 border-gray-300 bg-white px-3 py-2">
-        <div className="min-w-0 truncate text-2xl font-bold">{t("Hello {}", op.name)}</div>
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b-2 border-gray-300 bg-white px-3 py-2">
+        <div className="min-w-0 flex-1 basis-40 break-words text-2xl font-bold">{t("Hello {}", op.name)}</div>
         <div className="flex gap-2"><CallButton machine={open || ""} /><Big icon="⇄" onClick={signOut} className="!min-h-[56px] !py-1 !text-lg">{t("Switch operator")}</Big></div>
       </div>
       <OfflineBanner />
@@ -140,7 +140,7 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
             <Big kind={all ? "blue" : "plain"} onClick={() => setAll(true)} className="!text-lg">{t("All machines")}</Big>
             <Big kind="primary" icon="＋" onClick={() => setAdding(true)} className="!text-lg">{t("Add a machine")}</Big>
           </div>
-          {!deptProp && lookups && <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Department"><Big kind={dept === "" ? "blue" : "plain"} onClick={() => pickDept("")} className="!min-h-[56px] !text-lg">{t("All departments")}</Big>{lookups.departments.map((d) => <Big key={d.key} kind={dept === d.key ? "blue" : "plain"} onClick={() => pickDept(d.key)} className="!min-h-[56px] !text-lg">{d.name}</Big>)}</div>}
+          {!deptProp && lookups && <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Department"><Big kind={dept === "" ? "blue" : "plain"} onClick={() => pickDept("")} className="!min-h-[56px] !text-lg">{t("All departments")}</Big>{lookups.departments.map((d) => <Big key={d.key} kind={dept === d.key ? "blue" : "plain"} onClick={() => pickDept(d.key)} className="!min-h-[56px] !text-lg">{t(d.name)}</Big>)}</div>}
           <Banner err={err} />
           {!tiles && !err && <div className="p-6 text-2xl">{t("Loading...")}</div>}
           {tiles && !shown.length && <div className="p-6 text-2xl text-gray-600">{t("No machines yet. Tap Add a machine.")}</div>}

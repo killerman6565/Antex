@@ -152,7 +152,7 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
   if (!data) return <div><BackLink /><p className="text-sm text-gray-500" role="status">Loading...</p></div>;
   const me = row.data?.rows.find((r) => r.code === code);
   const allow = Number(lookups?.settings.yarnAllowancePct ?? 5); const per = new Map(data.uses.map((u) => [u.code, u.kgPer100m]));
-  const open = [...(board.data?.jobs || []), ...(board.data?.queue || [])].filter((j) => !["done", "cancelled"].includes(j.status));
+  const open = [...(board.data?.jobs || []), ...(board.data?.queue || [])].filter((j) => j.kind !== "prep" && !["done", "cancelled"].includes(j.status));
   const needing = open.filter((j) => per.has(j.productCode)).map((j) => ({ ...j, kg: (per.get(j.productCode)! * Math.max(0, j.metres - (j.status === "running" || j.status === "stopped" ? j.producedM : 0)) / 100) * (1 + allow / 100) }));
   const mat = { code: data.code, name: data.name, supplier: data.supplier };
   const lotsOpen = data.lots.filter((l) => l.qty > 0 && l.status !== "quarantine" && !l.heldReason);

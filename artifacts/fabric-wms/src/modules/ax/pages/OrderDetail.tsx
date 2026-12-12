@@ -126,7 +126,7 @@ export default function OrderDetail({ id }: { id: string }) {
               {!l.cancelled && <span className="inline-flex items-center gap-1 text-xs"><span className="inline-block h-2 w-2 rounded-full" style={{ background: RISK_COLOUR[l.risk] }} />{l.risk === "late" ? "Late" : l.risk === "at_risk" ? "At risk" : l.risk === "no_date" ? "No date" : "On track"}</span>}
               {l.predictedEnd && !l.cancelled && <span className="text-xs text-gray-500">Predicted finish {fmtDateTime(l.predictedEnd)}</span>}
             </div>
-            <div className="grid gap-3 p-3 md:grid-cols-[16rem_1fr]">
+            <div className="grid gap-3 p-3 md:grid-cols-[16rem_minmax(0,1fr)]">
               <div className="space-y-1.5 text-sm">
                 {qtyEdit?.id === l.id ? (
                   <div><Field label={"Ordered (" + l.unit + ")"}><input type="number" min="0" step="any" className={inputCls} autoFocus value={qtyEdit.qty} onChange={(e) => setQtyEdit({ id: l.id, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void saveQty(); if (e.key === "Escape") setQtyEdit(null); }} /></Field>

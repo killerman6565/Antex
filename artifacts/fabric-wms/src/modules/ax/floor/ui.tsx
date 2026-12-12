@@ -37,7 +37,7 @@ export function Big({ kind = "plain", icon, className = "", style, children, ...
 /** Shown when a request fails. The entered values stay on screen. shortcut: no offline queue, the person must press again when the network is back. */
 export function Banner({ err, onClose }: { err: string; onClose?: () => void }) {
   const { t } = useTab(); if (!err) return null;
-  return <div role="alert" className="mb-3 flex items-start gap-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-lg text-red-900"><span aria-hidden className="text-3xl">⚠</span><div className="flex-1"><div className="font-bold">{t("Not saved, try again")}</div><div>{t(err)}</div><div className="text-base">{t("Your numbers are kept.")}</div></div>{onClose && <button type="button" onClick={onClose} aria-label="Close" className="min-h-[56px] min-w-[56px] text-3xl">✕</button>}</div>;
+  return <div role="alert" className="mb-3 flex items-start gap-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-lg text-red-900"><span aria-hidden className="text-3xl">⚠</span><div className="flex-1"><div className="font-bold">{t("Not saved, try again")}</div><div>{t(/^(Failed to fetch|Load failed|NetworkError)/i.test(err) ? "No connection." : err)}</div><div className="text-base">{t("Your numbers are kept.")}</div></div>{onClose && <button type="button" onClick={onClose} aria-label="Close" className="min-h-[56px] min-w-[56px] text-3xl">✕</button>}</div>;
 }
 
 /** One action at a time: disables buttons while saving and turns a failed request into a banner. */
@@ -45,7 +45,7 @@ export function useAct() {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const run = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     if (busy) return undefined; setBusy(true); setErr("");
-    try { return await fn(); } catch (e: any) { setErr(e && e.message ? (e.message === "Failed to fetch" ? "No connection." : e.message) : "No connection."); return undefined; } finally { setBusy(false); }
+    try { return await fn(); } catch (e: any) { setErr(e && e.message ? (/^(Failed to fetch|Load failed|NetworkError)/i.test(e.message) ? "No connection." : e.message) : "No connection."); return undefined; } finally { setBusy(false); }
   };
   return { busy, err, setErr, run };
 }

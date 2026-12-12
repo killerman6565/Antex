@@ -159,7 +159,9 @@ export async function parseOrderText(raw: string) {
     const po = (/\b(?:P\.?O\.?|purchase order|order no\.?|order number)\s*(?:(?:no\.?|number)\s*)?[#:]?\s*([A-Z0-9][A-Z0-9\/\-]{2,24})/i.exec(raw) || [])[1] || "";
     let due = "";
     const d1 = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(raw), d2 = /\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2})\b/.exec(raw);
+    const MON = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"], d3 = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(20\d{2})\b/i.exec(raw);
     if (d1) due = d1[0]; else if (d2) due = d2[3] + "-" + d2[2].padStart(2, "0") + "-" + d2[1].padStart(2, "0");
+    else if (d3) due = d3[3] + "-" + String(MON.indexOf(d3[2].toLowerCase()) + 1).padStart(2, "0") + "-" + d3[1].padStart(2, "0"); // shortcut: one product per line, dates as 2026-12-30, 30/12/2026 or 30 December 2026
     const customers = await query("SELECT name FROM ax_customers WHERE active");
     const lower = raw.toLowerCase();
     const cust = customers.filter((c: any) => c.name.length > 3 && lower.includes(c.name.toLowerCase())).sort((a: any, b: any) => b.name.length - a.name.length)[0];

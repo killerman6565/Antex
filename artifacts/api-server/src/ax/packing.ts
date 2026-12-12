@@ -61,7 +61,6 @@ router.post("/packing/units", pack, async (req, res) => {
     const gross = num(b.grossG); let metres = num(b.metres);
     if (!metres || metres <= 0) { if (gross && gpm) metres = Math.round(metresFromGross(gross, tare, gpm) * 10) / 10; }
     if (!metres || metres <= 0) throw bad("Enter the metres in each unit, or weigh it.");
-    if (!gpm || gpm <= 0) { if (gross) throw bad("This product has no weight per metre, so the scale cannot check it. Set a sample weight first."); }
     let check: any = null;
     if (gross && gpm) { check = weightCheck(gross, metres, gpm, tare, settingNum(st, "weightTolerancePct", 1.5)); if ((check.status === "low" || check.status === "high") && !bool(b.confirm)) throw Object.assign(new Error("The weight is " + (check.status === "low" ? "below" : "above") + " what " + metres + " m should weigh (" + check.lowG + " to " + check.highG + " g). Weigh again, or confirm to pack it as it is."), { status: 409, needsConfirm: true, check }); }
     const total = metres * copies;
@@ -215,14 +214,15 @@ router.get("/dispatch/order/:orderId", view, async (req, res) => {
     const lines = await query(`SELECT l.id AS "lineId", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status IN ('stock','allocated')),0)::float AS "readyM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS "dispatchedM",
-      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status <> 'void'),0)::float AS "packedM"
+      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status <> 'void'),0)::float AS "packedM",
+      coalesce((SELECT sum(j.produced_m) FROM ax_jobs j WHERE j.line_id = l.id AND j.kind = 'main' AND j.status <> 'cancelled'),0)::float AS "madeM"
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [o.id]);
     const units = await query("SELECT " + UNIT_COLS + " FROM ax_units WHERE order_id = $1 AND status IN ('stock','allocated') AND parent_id IS NULL ORDER BY id", [o.id]);
     const kids = await query("SELECT id, parent_id FROM ax_units WHERE order_id = $1 AND parent_id IS NOT NULL AND status IN ('stock','allocated')", [o.id]);
     const held = await heldAmong("unit", [...units.map((u: any) => u.id), ...kids.map((k: any) => k.id)]);
     const heldOrder = await activeHold("order", o.id);
     res.json({ order: o, orderHold: heldOrder ? heldOrder.reason : null,
-      lines: lines.map((l: any) => ({ ...l, stillToLoadM: r1(l.readyM), stillToMakeM: r1(Math.max(0, l.orderedM - l.packedM)), shortM: r1(Math.max(0, l.orderedM - l.dispatchedM)) })),
+      lines: lines.map((l: any) => ({ ...l, stillToLoadM: r1(l.readyM), stillToMakeM: r1(Math.max(0, l.orderedM - Math.max(l.madeM, l.packedM))), shortM: r1(Math.max(0, l.orderedM - l.dispatchedM)) })),
       units: units.map((u: any) => ({ ...u, held: held.get(u.id) || kids.filter((k: any) => k.parent_id === u.id).map((k: any) => held.get(k.id)).find(Boolean) || null })) });
   } catch (e) { fail(res, e); }
 });

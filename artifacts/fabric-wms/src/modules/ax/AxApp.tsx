@@ -60,12 +60,12 @@ function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:p-2">Skip to the page</a>
       <header className="sticky top-0 z-30 border-b border-gray-200 bg-white print:hidden">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-          <Link href="/" className="mr-1 flex items-baseline gap-2 whitespace-nowrap" aria-label={BRAND_NAME + " home"}><span className="text-xl font-bold tracking-tight text-primary">{BRAND_NAME}</span><span className="hidden text-xs text-gray-500 xl:inline">Production</span></Link>
+          <Link href="/" className="mr-1 flex min-h-[44px] items-center gap-2 whitespace-nowrap" aria-label={BRAND_NAME + " home"}><span className="text-xl font-bold tracking-tight text-primary">{BRAND_NAME}</span><span className="hidden text-xs text-gray-500 xl:inline">Production</span></Link>
           <TopNav isAdmin={isAdmin} badges={badges} />
           <span className="flex-1 md:hidden" />
           <Slot C={ScanBox} className="hidden md:block" />
           <Slot C={CallsBell} />
-          <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100"><span aria-hidden>&#128269;</span><span className="hidden sm:inline md:hidden xl:inline">Find</span><kbd className="ml-1 hidden rounded border border-gray-300 px-1 text-xs text-gray-600 xl:inline">Ctrl K</kbd></button>
+          <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100"><span aria-hidden>&#128269;</span><span className="hidden sm:inline md:hidden xl:inline">Find</span><kbd className="ml-1 hidden rounded border border-gray-300 px-1 text-xs text-gray-600 xl:inline">Ctrl K</kbd></button>
           <HelpButton />
           <span className="hidden md:inline"><ModeToggle /></span>
         </div>

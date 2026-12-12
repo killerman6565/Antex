@@ -43,7 +43,7 @@ export function TopNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<s
     else if (e.key === "Escape") { e.preventDefault(); setOpen(""); tops().find((x) => x.dataset.top === g.key)?.focus(); }
     else if (e.key === "Home") { e.preventDefault(); it[0]?.focus(); } else if (e.key === "End") { e.preventDefault(); it[it.length - 1]?.focus(); }
   };
-  const base = "inline-flex min-h-[40px] items-center rounded-md px-2.5 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
+  const base = "inline-flex min-h-[44px] items-center rounded-md px-2.5 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
   return (
     <nav ref={root} aria-label="Main" className="hidden min-w-0 flex-1 flex-wrap items-center gap-0.5 md:flex">
       {groups.map((g) => {
@@ -57,7 +57,7 @@ export function TopNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<s
             {open === g.key && (
               <div role="menu" data-menu={g.key} aria-label={g.label} className="absolute left-0 top-full z-40 mt-1 min-w-[12rem] rounded-md border border-gray-200 bg-white py-1 shadow-lg">
                 {g.items.map((i) => <Link key={i.to} href={i.to} role="menuitem" onKeyDown={(e) => onItemKey(e, g)} aria-current={i.match.test(loc) ? "page" : undefined}
-                  className={"flex min-h-[40px] items-center justify-between px-3 text-sm hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " + (i.match.test(loc) ? "font-semibold text-primary" : "text-gray-800")}>{i.label}<Badge n={badges[i.to]} what={WHAT[i.to] || "waiting"} /></Link>)}
+                  className={"flex min-h-[44px] items-center justify-between px-3 text-sm hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " + (i.match.test(loc) ? "font-semibold text-primary" : "text-gray-800")}>{i.label}<Badge n={badges[i.to]} what={WHAT[i.to] || "waiting"} /></Link>)}
               </div>
             )}
           </div>

@@ -33,7 +33,7 @@ export default function CallsBell() {
   return (
     <div className="relative print:hidden" ref={box}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="true" aria-label={"Calls for help: " + n + " open" + (red ? ", " + red + " overdue" : "")}
-        className={"relative inline-flex min-h-[36px] items-center gap-1 rounded-md border px-2.5 py-1.5 text-sm font-medium " + (red ? "border-red-600 bg-red-600 text-white" : n ? "border-amber-500 bg-amber-100 text-amber-900" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100")}>
+        className={"relative inline-flex min-h-[44px] items-center gap-1 rounded-md border px-2.5 py-1.5 text-sm font-medium " + (red ? "border-red-600 bg-red-600 text-white" : n ? "border-amber-500 bg-amber-100 text-amber-900" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100")}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
         <span>Calls</span>{n > 0 && <span className="rounded-full bg-white/90 px-1.5 text-xs font-bold text-gray-900">{n}</span>}
       </button>

@@ -96,14 +96,14 @@ export default function Home() {
       <PageHead title="Today" sub={new Date().toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "long", day: "numeric", month: "long" })}><AsAtStamp at={data.at} onRefresh={reload} /></PageHead>
       <Notice>{err || data.err}</Notice>
       <div className="mb-5 flex flex-wrap gap-2" aria-label="Quick links">
-        {[["/orders/new", "New order"], ["/planning", "Plan"], ["/packing", "Packing"], ["/tablet", "Tablet"], ["/tv", "Floor screen"]].map(([h, l], i) => <Link key={h} href={h} className={"rounded-md px-4 py-2 text-sm font-medium " + (i === 0 ? "bg-primary text-white hover:opacity-90" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50")}>{l}</Link>)}
+        {[["/orders/new", "New order"], ["/planning", "Plan"], ["/packing", "Packing"], ["/tablet", "Tablet"], ["/tv", "Floor screen"]].map(([h, l], i) => <Link key={h} href={h} className={"inline-flex min-h-[44px] items-center rounded-md px-4 py-2 text-sm font-medium " + (i === 0 ? "bg-primary text-white hover:opacity-90" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50")}>{l}</Link>)}
       </div>
 
       <section aria-label="Needs attention" className="mb-5">
         <h2 className="mb-2 text-sm font-semibold text-gray-700">Needs attention</h2>
         {items.length === 0 ? <p className="rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">Nothing needs attention right now: no late orders, no long stops, no material shortages.</p> : (
           <ul className="divide-y divide-gray-100 rounded border border-gray-200 bg-white">
-            {items.map((i) => <li key={i.key} className="flex flex-wrap items-center gap-3 p-2.5 text-sm"><span className="inline-flex w-24 shrink-0 items-center gap-1.5 text-xs font-medium" style={{ color: i.colour }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: i.colour }} />{i.word}</span><span className="min-w-0 flex-1">{i.text}</span><Link href={i.href} className="shrink-0 text-primary underline">{i.fix}</Link></li>)}
+            {items.map((i) => <li key={i.key} className="flex flex-wrap items-center gap-3 p-2.5 text-sm"><span className="inline-flex w-24 shrink-0 items-center gap-1.5 text-xs font-medium" style={{ color: i.colour }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: i.colour }} />{i.word}</span><span className="min-w-0 flex-1">{i.text}</span><Link href={i.href} className="inline-flex min-h-[44px] shrink-0 items-center text-primary underline">{i.fix}</Link></li>)}
           </ul>
         )}
       </section>

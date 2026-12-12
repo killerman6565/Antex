@@ -76,7 +76,7 @@ const CSS = ".lbl{font-family:Arial,sans-serif;color:#000;overflow:hidden;box-si
   ".bq{display:flex;align-items:flex-end;gap:2mm}.bw{flex:1;min-width:0}.qr{flex:none;display:block}" +
   ".w{height:46mm}.w .lg{font-size:9pt}.w .dt{font-size:6.5pt}.w .pn{font-size:9.5pt;max-height:8mm;overflow:hidden}.w .pc{font-size:7pt}.w .cu{font-size:8pt}.w .bx{font-size:8.5pt}.w .m{font-size:16pt}.w .wt,.w .ct,.w .mi{font-size:6.5pt}.w .bc{height:7mm}.w .no{font-size:7pt}.w .qr{width:15mm;height:15mm}" +
   ".t{height:144mm}.t .lg{font-size:16pt}.t .dt{font-size:11pt}.t .pn{font-size:18pt}.t .pc{font-size:11pt}.t .cu{font-size:13pt}.t .bx{font-size:20pt}.t .m{font-size:46pt}.t .wt,.t .ct,.t .mi{font-size:12pt}.t .bc{height:24mm}.t .no{font-size:14pt}.t .qr{width:34mm;height:34mm}" +
-  ".s{height:23mm}.s .pn{font-size:6pt}.s .m{font-size:11pt}.s .bc{height:9mm}.s .no{font-size:6pt}" +
+  ".s{height:23mm}.s .pn{font-size:6pt}.s .m{font-size:11pt}.s .bc{height:9mm}.s .no{font-size:6pt}.s .qr{width:13mm;height:13mm}.s .wt{font-size:5.5pt}.s .bq{align-items:center}" +
   ".note{font:12px Arial;background:#fff3cd;border:1px solid #c9a100;padding:6px;margin-bottom:6px;page-break-after:avoid}@media print{.note{display:none}}";
 
 /** The page css and html of a set of labels, as printed. Exported so the print layout can be checked in a frame without a printer. */
@@ -91,35 +91,55 @@ export function labelDocument(units: LabelUnit[], size: LabelSize, opts: { sheet
 // ---------------------------------------------------------------- Zebra ZD230 (ZPL II, 203 dpi = 8 dots a millimetre)
 const z = (s: unknown, max = 60) => String(s ?? "").replace(/[\^~\\]/g, " ").replace(/[\r\n]+/g, " ").slice(0, max); // ^ and ~ are ZPL commands
 const DOTS = 8;
-/** One label as ZPL: product, customer and order, metres, weights, barcode, QR, wordmark, date, packer and machine (a box: box x of y and what is inside). */
+/** QR size in dots: version 1 to 10 at error level M (the same level the printed label uses) from the number of bytes, times the printer magnification. */
+const qrDots = (text: string, mag: number) => { const cap = [0, 14, 26, 42, 62, 84, 106, 122, 152, 180, 213]; let v = 1; while (v < 10 && cap[v] < new TextEncoder().encode(text).length) v++; return (17 + 4 * v) * mag; };
+/** Code 128 width in dots, worst case (subset B, a symbol is 11 modules, start, check and stop included). */
+const bcDots = (text: string, mod: number) => (11 * (text.length + 2) + 13) * mod;
+/** One text field in a flow: it reserves lines x height and moves the cursor down, so fields cannot overlap, and ^FB cuts what does not fit instead of running past the edge. */
+function flow(W: number) {
+  let y = 0;
+  return {
+    at: (n: number) => { y = n; }, get y() { return y; },
+    text: (x: number, h: number, lines: number, text: string, w: number, align = "L", gap = 4) => { const f = `^FO${x},${y}^A0N,${h},${h}^FB${Math.max(40, Math.min(w, W - x))},${lines},0,${align}^FD${z(text, 200)}^FS`; y += h * lines + gap; return f; },
+  };
+}
+/** One label as ZPL: product, customer and order, metres, weights, barcode, QR, wordmark, date, packer and machine (a box: box x of y and what is inside).
+ *  Fields are laid out top down with a fixed number of lines each (^FB cuts a long name), the barcode, its number and the QR are anchored to the bottom, and
+ *  the box contents take only the room that is left between the two. */
 export function labelToZpl(u: LabelUnit, size: LabelSize = "100x50"): string {
   const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS;
   const head = `^XA^CI28^PW${W}^LL${H}^LH0,0^MD10`;
-  const bc = (x: number, y: number, h: number, mod = 2) => `^BY${mod},3,${h}^FO${x},${y}^BCN,${h},N,N,N^FD${z(u.label, 30)}^FS`;
-  if (size === "50x25") return `${head}\n^FO10,8^A0N,26,26^FB${W - 20},1,0,L^FD${z(u.productCode, 24)}^FS\n^FO10,38^A0N,40,40^FD${u.boxNo ? "Box " + u.boxNo + "/" + (u.boxOf || u.boxNo) + " " : ""}${num(u.metres)} m^FS\n${bc(10, 90, 60, 1)}\n^FO10,160^A0N,24,24^FD${z(u.label, 30)}^FS\n^XZ`;
-  const t = size === "100x150"; const k = t ? 2 : 1; const kids = u.children || [];
-  const wt = [u.grossG !== null ? "Gross " + weightText(u.grossG) : "", u.tareG ? "Tare " + weightText(u.tareG) : "", u.netG !== null ? "Net " + weightText(u.netG) : "", u.kind !== "box" && u.pieceWeightGpm ? "Piece " + gpmText(u.pieceWeightGpm) : ""].filter(Boolean).join("   ");
-  const cust = u.customerCode ? "  (" + u.customerCode + ")" : "";
+  const bar = (mod: number, x: number, y: number, h: number) => `^BY${mod},3,${h}^FO${x},${y}^BCN,${h},N,N,N^FD${z(u.label, 30)}^FS`;
   const box = u.kind === "box";
+  const boxTxt = u.boxNo ? "Box " + u.boxNo + "/" + (u.boxOf || u.boxNo) + " " : "";
+  if (size === "50x25") { // barcode module 2 dots (0.25 mm): one dot is too fine for most scanners
+    const f = flow(W); f.at(8);
+    return [head, f.text(10, 26, 1, u.productCode, W - 20, "L", 4), f.text(10, 40, 1, (box ? boxTxt : "") + num(u.metres) + " m", W - 20, "L", 8), bar(2, 10, 96, 56), `^FO10,160^A0N,24,24^FB${W - 20},1,0,L^FD${z(u.label, 30)}^FS`, "^XZ"].join("\n");
+  }
+  const t = size === "100x150"; const k = t ? 2 : 1; const m = 20; const fw = W - 2 * m; const kids = u.children || [];
+  const qrMag = t ? 8 : 4; const qd = qrDots(u.label, qrMag); const qx = W - m - qd, qy = H - m - qd; const qw = qx - m - 12; // text that reaches the QR's rows stops left of it
+  const numY = H - m - 24 * k - (t ? 10 : 0), bh = t ? 160 : 52, barY = numY - 6 - bh;
+  const wt = [u.grossG !== null ? "Gross " + weightText(u.grossG) : "", u.tareG ? "Tare " + weightText(u.tareG) : "", u.netG !== null ? "Net " + weightText(u.netG) : "", !box && u.pieceWeightGpm ? "Piece " + gpmText(u.pieceWeightGpm) : ""].filter(Boolean).join("   ");
+  const cust = u.customerCode ? "  (" + u.customerCode + ")" : "";
   const contents = box ? boxContents(kids).map((c) => c.code + ": " + c.pieces + " pc, " + num(c.metres) + " m").join("   ") : "";
-  const y = (n: number) => n * k;
+  const f = flow(W); f.at(10 * k);
   const parts = [
     head,
-    `^FO20,${y(10)}^A0N,${y(34)},${y(34)}^FD${COMPANY}^FS`,
-    `^FO${W - 350},${y(14)}^A0N,${y(22)},${y(22)}^FB330,1,0,R^FD${z(dmy(u.packedAt) + (u.packer ? " " + u.packer : "") + (u.machine ? " " + u.machine : ""), 40)}^FS`,
-    `^FO20,${y(52)}^A0N,${y(30)},${y(30)}^FB${W - 40},2,0,L^FD${z(u.productName, 80)}^FS`,
-    `^FO20,${y(116)}^A0N,${y(24)},${y(24)}^FD${z(u.productCode + cust, 60)}^FS`,
-    `^FO20,${y(144)}^A0N,${y(26)},${y(26)}^FD${z(u.customer + "  " + u.orderNo, 60)}^FS`,
-    box ? `^FO20,${y(174)}^A0N,${y(28)},${y(28)}^FDBox ${u.boxNo || "?"} of ${u.boxOf || u.boxNo || "?"}^FS` : "",
-    `^FO20,${y(box ? 204 : 182)}^A0N,${y(60)},${y(60)}^FD${num(u.metres)} m^FS`,
-    `^FO20,${y(box ? 270 : 250)}^A0N,${y(22)},${y(22)}^FD${z(wt, 90)}^FS`,
-    contents ? `^FO20,${y(296)}^A0N,${y(20)},${y(20)}^FB${W - 40},3,0,L^FD${z(contents, 160)}^FS` : "",
-    bc(20, H - (t ? 300 : 100), t ? 160 : 60, t ? 3 : 2),
-    `^FO20,${H - (t ? 130 : 36)}^A0N,${y(24)},${y(24)}^FD${z(u.label, 30)}^FS`,
-    `^FO${W - (t ? 270 : 150)},${H - (t ? 300 : 120)}^BQN,2,${t ? 8 : 4}^FDQA,${z(u.label, 30)}^FS`,
-    "^XZ",
+    f.text(m, 34 * k, 1, COMPANY, t ? 220 : 330, "L", 0),
   ];
-  return parts.filter(Boolean).join("\n");
+  // the date, packer and machine sit on the wordmark's row, right-aligned
+  parts.push(`^FO${t ? 240 : W - 350},${14 * k}^A0N,${22 * k},${22 * k}^FB${t ? W - 260 : 330},${t ? 2 : 1},0,R^FD${z(dmy(u.packedAt) + (u.packer ? " " + u.packer : "") + (u.machine ? " " + u.machine : ""), 40)}^FS`);
+  f.at(t ? 122 : 52);
+  const fits = (h: number, lines: number) => f.y + h * lines > qy - 4 ? qw : fw; // a field whose rows reach the QR is narrowed
+  parts.push(f.text(m, 30 * k, box && !t ? 1 : 2, u.productName, fits(30 * k, box && !t ? 1 : 2)));
+  parts.push(f.text(m, 24 * k, 1, u.productCode + cust, fw));
+  parts.push(f.text(m, 26 * k, t ? 2 : 1, u.orderNo + "  " + u.customer, fw));
+  if (box) parts.push(f.text(m, 28 * k, 1, "Box " + (u.boxNo || "?") + " of " + (u.boxOf || u.boxNo || "?"), fw));
+  parts.push(f.text(m, 60 * k, 1, num(u.metres) + " m", fw, "L", 6));
+  parts.push(f.text(m, 22 * k, t ? 2 : 1, wt, fits(22 * k, t ? 2 : 1)));
+  if (contents) { const room = Math.floor((barY - 4 - f.y) / (20 * k)); if (room > 0) parts.push(f.text(m, 20 * k, Math.min(room, t ? 5 : 2), contents, qy < f.y + 20 * k ? qw : fw)); }
+  parts.push(bar(t ? 3 : 2, m, barY, bh), `^FO${m},${numY}^A0N,${24 * k},${24 * k}^FB${bcDots(u.label, t ? 3 : 2)},1,0,L^FD${z(u.label, 30)}^FS`, `^FO${qx},${qy}^BQN,2,${qrMag}^FDMA,${z(u.label, 30)}^FS`, "^XZ");
+  return parts.join("\n");
 }
 export const labelsToZpl = (units: LabelUnit[], size: LabelSize) => units.map((u) => labelToZpl(u, size)).join("\n");
 
@@ -133,14 +153,24 @@ export function parseRunLabel(text: string): { lineId: number; productCode: stri
 }
 function runLabelHtml(r: RunLabel, size: LabelSize): string {
   const code = qr(runLabelPayload(r));
+  // 50 x 25 mm: no room for the long form, so the order and code, the weight, the tolerance line and a QR of 13 mm
+  if (size === "50x25") return `<div class="lbl s"><div class="pn">RUN ${esc(r.orderNo)} ${esc(r.productCode)}</div><div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="bq"><div class="bw"><div class="wt">Tare ${num(r.tareG)} g &middot; +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m</div></div>${code}</div></div>`;
   return `<div class="lbl ${size === "100x150" ? "t" : size === "50x25" ? "s" : "w"}"><div class="hd"><span class="lg">RUN LABEL</span><span class="dt">${esc(r.orderNo)}</span></div>
 <div class="pn">${esc(r.productCode)} ${esc(r.productName)}</div><div class="cu">${esc(r.customer)}</div>
 <div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="wt">Tare ${num(r.tareG)} g &middot; tolerance +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m a piece</div>
 <div class="bq"><div class="bw"><div class="no">Scan at packing to fill in the weight check</div></div>${code}</div></div>`;
 }
 export function runLabelToZpl(r: RunLabel, size: LabelSize = "100x50"): string {
-  const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS; const m = Math.round(H * 0.34);
-  return `^XA^CI28^PW${W}^LL${H}^LH0,0\n^FO20,10^A0N,30,30^FDRUN LABEL  ${z(r.orderNo, 20)}^FS\n^FO20,50^A0N,28,28^FB${W - 40},2,0,L^FD${z(r.productCode + " " + r.productName, 70)}^FS\n^FO20,${m}^A0N,56,56^FD${num(r.pieceWeightGpm, 2)} g/m^FS\n^FO20,${m + 66}^A0N,24,24^FDTare ${num(r.tareG)} g   Tol +/-${num(r.tolerancePct, 1)}%   ${num(r.metresPerPiece)} m a piece^FS\n^FO${W - 170},${H - 170}^BQN,2,5^FDQA,${z(runLabelPayload(r), 120)}^FS\n^XZ`;
+  const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS; const k = size === "100x150" ? 2 : 1; const small = size === "50x25"; const m = small ? 10 : 20;
+  const payload = z(runLabelPayload(r), 160); const mag = small ? 3 : size === "100x150" ? 8 : 5; const qd = qrDots(payload, mag); const qx = W - m - qd, qy = small ? 8 : H - m - qd; const tw = qx - m - 10; // the text stops left of the QR
+  const f = flow(W); f.at(small ? 8 : 10 * k);
+  const parts = [`^XA^CI28^PW${W}^LL${H}^LH0,0`];
+  parts.push(f.text(m, (small ? 22 : 30) * k, 1, "RUN LABEL  " + r.orderNo, tw));
+  parts.push(f.text(m, (small ? 22 : 28) * k, small ? 2 : 2, small ? r.productCode : r.productCode + " " + r.productName, tw));
+  parts.push(f.text(m, (small ? 40 : 56) * k, 1, num(r.pieceWeightGpm, 2) + " g/m", tw, "L", 6));
+  parts.push(f.text(m, (small ? 20 : 24) * k, small ? 3 : 2, "Tare " + num(r.tareG) + " g   Tol +/-" + num(r.tolerancePct, 1) + "%   " + num(r.metresPerPiece) + " m a piece", tw));
+  parts.push(`^FO${qx},${qy}^BQN,2,${mag}^FDMA,${payload}^FS`, "^XZ");
+  return parts.join("\n");
 }
 
 // ---------------------------------------------------------------- printing

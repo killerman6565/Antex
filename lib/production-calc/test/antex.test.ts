@@ -60,3 +60,33 @@ test("figures", () => {
   assert.deepEqual(splitMetres(1000, 3), [333, 333, 334]);
   assert.equal(lineSuffix(2, 1), "2-1");
 });
+
+import { placeAroundBlocks, runningHours, serviceState } from "../src/antex";
+test("planned stops move work, running hours count once", () => {
+  // Monday 2026-12-14 07:00 SA = 05:00 UTC. A 2 h service from 08:00 to 10:00 SA pushes a 3 h job (1 h before, 2 h after) to end at 12:00 SA.
+  const mon = new Date("2026-12-14T05:00:00Z"), block = { from: new Date("2026-12-14T06:00:00Z"), to: new Date("2026-12-14T08:00:00Z") };
+  const p = placeAroundBlocks(mon, 180, cal, [block]);
+  assert.equal(p.start.toISOString(), mon.toISOString());
+  assert.equal(p.end.toISOString(), "2026-12-14T10:00:00.000Z");
+  // a block that covers the start moves the start
+  assert.equal(placeAroundBlocks(mon, 60, cal, [{ from: new Date("2026-12-14T04:00:00Z"), to: block.to }]).start.toISOString(), "2026-12-14T08:00:00.000Z");
+  // no blocks: same as plain working minutes
+  assert.equal(placeAroundBlocks(mon, 60, cal, []).end.toISOString(), addWorkingMinutes(mon, 60, cal).toISOString());
+  const h = (s: string) => new Date("2026-12-14T" + s + ":00Z");
+  // two heads overlapping 05:00-07:00 and 06:00-08:00 count 3 h, a 1 h stop inside takes it to 2 h
+  assert.equal(runningHours([{ from: h("05:00"), to: h("07:00") }, { from: h("06:00"), to: h("08:00") }], [], h("00:00"), h("23:00")), 3);
+  assert.equal(runningHours([{ from: h("05:00"), to: h("07:00") }, { from: h("06:00"), to: h("08:00") }], [{ from: h("06:00"), to: h("07:00") }], h("00:00"), h("23:00")), 2);
+  assert.equal(serviceState(95, 100), "soon"); assert.equal(serviceState(100, 100), "overdue"); assert.equal(serviceState(10, 100), "ok");
+});
+
+import { daysOfCover, metreCost, marginPct, deliveryScore } from "../src/antex";
+test("materials and costing", () => {
+  assert.equal(daysOfCover(100, 25), 4); assert.equal(daysOfCover(-5, 10), 0); assert.equal(daysOfCover(100, 0), null);
+  // 2 kg per 100 m at R80 a kg with a 5% allowance is R1.68 a metre; a metre takes 0.25 minutes at R3.342
+  const c = metreCost([{ kgPer100m: 2, pricePerKg: 80 }, { kgPer100m: 1, pricePerKg: null }], 5, 0.25, 3.342);
+  assert.equal(c.yarn, 1.68); assert.equal(c.machine, 0.8355); assert.equal(c.total, 2.5155); assert.equal(c.missing, 1);
+  assert.equal(marginPct(10, 7.5), 25); assert.equal(marginPct(0, 5), null);
+  assert.deepEqual(deliveryScore("2026-12-10", "2026-12-12", 100, 99), { daysLate: 2, onTime: false, inFull: true });
+  assert.deepEqual(deliveryScore("2026-12-10", "2026-12-09", 100, 90), { daysLate: 0, onTime: true, inFull: false });
+  assert.deepEqual(deliveryScore(null, "2026-12-09", 100, 100), { daysLate: 0, onTime: true, inFull: true });
+});

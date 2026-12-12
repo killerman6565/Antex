@@ -5,7 +5,7 @@ import type { TFn, TLang } from "./tabletText";
 export type Operator = { clock: string; name: string; label: string; lang: TLang };
 export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
 export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
-export type Tile = { code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
+export type Tile = { code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
 
 export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang }>(null as any);
 export const useTab = () => useContext(Ctx);
@@ -21,8 +21,8 @@ export function tileTone(t: Tile, now: number): { tone: Tone; word: string } {
   if (ms) return now - new Date(ms.startedAt).getTime() >= 30 * 60000 ? { tone: "red", word: "Stopped" } : { tone: "amber", word: "Stopped" };
   if (t.stops.length) return { tone: "amber", word: "Stopped" };
   const j = t.running.find((x) => x.status === "running");
-  // shortcut: late = planned end after the end of the due day (the board also allows a buffer), use /tv risk if this needs to match exactly
-  if (j) return j.due && j.plannedEnd && new Date(j.plannedEnd).getTime() > new Date(j.due).getTime() + 24 * 3600e3 ? { tone: "red", word: "Late" } : { tone: "green", word: "Running" };
+  // the same server risk the TV uses, so a tile is the same colour on the tablet and on the floor screen
+  if (j) return t.risk === "late" ? { tone: "red", word: "Late" } : t.risk === "at_risk" ? { tone: "amber", word: "At risk" } : { tone: "green", word: "Running" };
   if (t.running.length) return { tone: "amber", word: "Paused" };
   return t.next.length ? { tone: "amber", word: "Waiting" } : { tone: "grey", word: "Idle" };
 }

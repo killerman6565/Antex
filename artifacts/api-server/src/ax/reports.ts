@@ -81,13 +81,14 @@ router.get("/rejects", view, async (req, res) => {
       query("SELECT r.machine, sum(kg)::float AS kg, count(*)::int AS n " + base + " AND r.machine <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 15", p),
       query("SELECT r.stage, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1", p),
       query("SELECT p.dept, sum(coalesce(u.net_g, u.metres * coalesce(u.piece_weight_gpm, 0)))::float / 1000 AS kg FROM ax_units u JOIN ax_products p ON p.code = u.product_code WHERE u.kind = 'unit' AND u.status <> 'void' AND u.packed_at >= to_timestamp($1/1000.0) AND u.packed_at <= to_timestamp($2/1000.0) GROUP BY 1", [w.lo, w.hi]),
-      query("SELECT r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at > now() - interval '7 days' GROUP BY 1"),
+      query("SELECT r.machine, r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at > now() - interval '7 days' AND r.machine <> '' GROUP BY 1, 2 ORDER BY 3 DESC"),
     ]);
     const goodBy = new Map(good.map((g: any) => [g.dept, Number(g.kg)]));
     const cap = settingNum(st, "rejectCapKgWeek", 10), knit = settingNum(st, "knitRejectTargetPct", 0.5);
     res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage,
       byDept: byDept.map((d: any) => ({ ...d, kg: r2(d.kg), goodKg: r1(goodBy.get(d.dept) || 0), pct: rejectPct(d.kg, goodBy.get(d.dept) || 0), target: d.dept === "knitting" ? knit : null })),
-      weekly: { capKg: cap, byDept: week.map((x: any) => ({ dept: x.dept, kg: r2(x.kg), over: x.kg > cap })) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + d.kg, 0)) });
+      // the weekly cap (setting rejectCapKgWeek) is checked for each machine; a department is over when any of its machines is
+      weekly: { capKg: cap, basis: "machine", byMachine: week.map((x: any) => ({ machine: x.machine, dept: x.dept, kg: r2(x.kg), over: x.kg > cap })), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > cap).length, over: ms.some((x: any) => x.kg > cap) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + d.kg, 0)) });
   } catch (e) { fail(res, e); }
 });
 
@@ -95,12 +96,12 @@ router.get("/rejects", view, async (req, res) => {
 router.get("/overproduction", view, async (req, res) => {
   try {
     const w = span(req.query); const st = await settings(); const warn = settingNum(st, "overrunWarnPct", 25);
-    const rows = await query(`SELECT o.no AS "orderNo", o.customer, l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty::float AS ordered,
+    const rows = await query(`SELECT o.no AS "orderNo", o.customer, l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty::float AS ordered, (SELECT p.price_per_m::float FROM ax_products p WHERE p.code = l.product_code) AS "pricePerM",
       coalesce((SELECT sum(produced_m) FROM ax_jobs j WHERE j.line_id = l.id AND j.kind = 'main' AND j.status <> 'cancelled'),0)::float AS made,
       coalesce((SELECT sum(metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status <> 'void'),0)::float AS packed
       FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE NOT l.cancelled AND o.status <> 'cancelled' AND o.created_at >= to_timestamp($1/1000.0) - interval '60 days' AND l.qty > 0`, [w.lo]);
-    const out = rows.map((r: any) => { const m = Math.max(r.made, r.packed); return { ...r, overM: r1(Math.max(0, m - r.ordered)), overPct: r1((Math.max(0, m - r.ordered) / r.ordered) * 100), flag: m - r.ordered > r.ordered * warn / 100 }; }).filter((r: any) => r.overM > 0.5).sort((a: any, b: any) => b.overPct - a.overPct);
-    res.json({ lines: out.slice(0, 200), totalOverM: r1(out.reduce((s: number, r: any) => s + r.overM, 0)), lines_over: out.length, warnPct: warn });
+    const out = rows.map((r: any) => { const m = Math.max(r.made, r.packed); return { ...r, overM: r1(Math.max(0, m - r.ordered)), overPct: r1((Math.max(0, m - r.ordered) / r.ordered) * 100), cost: r.pricePerM ? Math.round(Math.max(0, m - r.ordered) * r.pricePerM) : null, flag: m - r.ordered > r.ordered * warn / 100 }; }).filter((r: any) => r.overM > 0.5).sort((a: any, b: any) => b.overPct - a.overPct);
+    res.json({ lines: out.slice(0, 200), totalOverM: r1(out.reduce((s: number, r: any) => s + r.overM, 0)), totalCost: Math.round(out.reduce((s: number, r: any) => s + (r.cost || 0), 0)), unpriced: out.filter((r: any) => r.cost === null).length, lines_over: out.length, warnPct: warn });
   } catch (e) { fail(res, e); }
 });
 
@@ -113,6 +114,30 @@ router.get("/output", view, async (req, res) => {
       query("SELECT to_char(o.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, m.dept, sum(o.metres)::float AS metres FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) GROUP BY 1, 2 ORDER BY 1, 2", [w.lo, w.hi]),
     ]);
     res.json({ from: w.from, to: w.to, packers, depts });
+  } catch (e) { fail(res, e); }
+});
+
+// Yarn waste: kg of waste written off (the waste ledger) by department, category and week, against the kg of yarn issued, and the target (setting yarnWasteTargetPct).
+// Weeks start on Monday. Yarn issued to a job counts for the job's department, else the machine's.
+router.get("/waste", view, async (req, res) => {
+  try {
+    const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30); const target = settingNum(st, "yarnWasteTargetPct", 3);
+    const [rows, issued] = await Promise.all([
+      query("SELECT dept, category, to_char(date_trunc('week', at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3) GROUP BY 1, 2, 3", [w.lo, w.hi, dept]),
+      query("SELECT coalesce(nullif(j.dept, ''), m.dept, '') AS dept, to_char(date_trunc('week', t.at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, -sum(t.qty)::float AS kg FROM ax_mat_txns t LEFT JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_machines m ON m.code = t.machine WHERE t.kind IN ('issue','return') AND t.at >= to_timestamp($1/1000.0) AND t.at <= to_timestamp($2/1000.0) GROUP BY 1, 2", [w.lo, w.hi]),
+    ]);
+    const iss = issued.filter((x: any) => !dept || x.dept === dept); const sum = (a: any[]) => a.reduce((s, x) => s + x.kg, 0);
+    const pct = (k: number, i: number) => (i > 0 ? r1((k / i) * 100) : null);
+    const group = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of rows) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
+    const issBy = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of iss) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
+    const dKg = group((x) => x.dept), dIss = issBy((x) => x.dept), wKg = group((x) => x.week), wIss = issBy((x) => x.week);
+    const depts = [...new Set([...dKg.keys(), ...dIss.keys()])].filter(Boolean).map((d) => ({ dept: d, kg: r2(dKg.get(d) || 0), issuedKg: r1(dIss.get(d) || 0), pct: pct(dKg.get(d) || 0, dIss.get(d) || 0), over: (dIss.get(d) || 0) > 0 && ((dKg.get(d) || 0) / (dIss.get(d) || 1)) * 100 > target })).sort((a, b) => b.kg - a.kg);
+    const cat = group((x) => x.category || "No category");
+    res.json({ from: w.from, to: w.to, targetPct: target, targetEst: !!(st.yarnWasteTargetPct && st.yarnWasteTargetPct.est), totalKg: r2(sum(rows)), issuedKg: r1(sum(iss)), pct: pct(sum(rows), sum(iss)),
+      byDept: depts, byCategory: [...cat.entries()].map(([category, kg]) => ({ category, kg: r2(kg) })).sort((a, b) => b.kg - a.kg),
+      byWeek: [...new Set([...wKg.keys(), ...wIss.keys()])].sort().map((k) => ({ week: k, kg: r2(wKg.get(k) || 0), issuedKg: r1(wIss.get(k) || 0), pct: pct(wKg.get(k) || 0, wIss.get(k) || 0) })),
+      matrix: rows.map((x: any) => ({ dept: x.dept, category: x.category || "No category", week: x.week, kg: r2(x.kg) })),
+      note: "Waste is what the floor wrote off on the tablet. Percent of yarn issued is waste over the kg issued to jobs in the same period; the target is a starting figure to confirm with Antex." });
   } catch (e) { fail(res, e); }
 });
 

@@ -4,20 +4,21 @@ import { PageHead } from "@/components/erp";
 import { DeptButtons, useLookups } from "../shared";
 import { RangePicker, TabBar, rangeFor, type Range } from "../reports/kit";
 import { REPORTS } from "../reports/views";
+import { useMode } from "../mode";
 
 // Reports: one tab for each, each tab a link (/reports/<tab>) so a report can be sent to someone. Range and department are kept when moving between tabs.
 export default function Reports({ tab }: { tab?: string }) {
-  const { lookups, deptName } = useLookups();
+  const { lookups, deptName } = useLookups(); const { mode } = useMode(); const shown = REPORTS.filter((r) => !r.advanced || mode === "advanced");
   const [range, setRange] = useState<Range>(() => rangeFor("7d"));
   const [dept, setDept] = useState("");
   const [view, setView] = useState<"chart" | "table">("chart");
-  const rep = REPORTS.find((r) => r.key === tab);
+  const rep = shown.find((r) => r.key === tab);
   if (!rep) return <Redirect to="/reports/uptime" />;
   const machineDept = (code: string) => lookups?.machines.find((m) => m.code === code)?.dept || "";
   return (
     <div>
       <PageHead title="Reports" sub={rep.help} />
-      <TabBar label="Reports" active={rep.key} tabs={REPORTS.map((r) => ({ key: r.key, label: r.label, href: "/reports/" + r.key }))} />
+      <TabBar label="Reports" active={rep.key} tabs={shown.map((r) => ({ key: r.key, label: r.label, href: "/reports/" + r.key }))} />
       {!(rep.noRange && rep.noDept && rep.noView) && <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3 rounded border border-gray-200 bg-white p-3">
         {!rep.noRange && <RangePicker range={range} onChange={setRange} />}
         {!rep.noDept && lookups && <DeptButtons value={dept} onChange={setDept} departments={lookups.departments} />}

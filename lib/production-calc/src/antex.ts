@@ -164,3 +164,56 @@ export function splitMetres(metres: number, parts: number): number[] {
   out[n - 1] += Math.round(metres - base * n);
   return out;
 }
+
+// ---------------------------------------------------------------- care: planned stops on the machine calendar and running hours
+
+export type Span = { from: Date; to: Date };
+/** Places `minutes` of work on a machine from `from`, skipping planned stops (service, shutdown): the work stops at a block and carries on after it. */
+export function placeAroundBlocks(from: Date, minutes: number, c: Cal, blocks: Span[]): { start: Date; end: Date } {
+  const bs = [...blocks].sort((a, b) => a.from.getTime() - b.from.getTime());
+  let t = workStart(from, c);
+  for (const b of bs) if (b.from <= t && t < b.to) t = workStart(b.to, c);
+  const start = t; let left = Math.max(0, minutes);
+  for (const b of bs) {
+    if (b.to <= t) continue;
+    if (b.from <= t) { t = workStart(b.to, c); continue; }
+    const avail = workingMinutesBetween(t, b.from, c);
+    if (avail >= left) break;
+    left -= avail; t = workStart(b.to, c);
+  }
+  return { start, end: addWorkingMinutes(t, left, c) };
+}
+
+/** Hours a machine ran: the union of its run spans (two heads running at once count once), minus the time it was stopped, between `from` and `to`. */
+export function runningHours(runs: Span[], stops: Span[], from: Date, to: Date): number {
+  const clip = (s: Span[]) => s.map((x) => [Math.max(x.from.getTime(), from.getTime()), Math.min(x.to.getTime(), to.getTime())] as [number, number]).filter((x) => x[1] > x[0]).sort((a, b) => a[0] - b[0]);
+  const merge = (s: [number, number][]) => { const out: [number, number][] = []; for (const x of s) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([x[0], x[1]]); } return out; };
+  const r = merge(clip(runs)), st = merge(clip(stops)); let ms = 0;
+  for (const a of r) { let len = a[1] - a[0]; for (const b of st) len -= Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0])); ms += len; }
+  return Math.round((ms / 3600000) * 100) / 100;
+}
+
+/** Service state: how much of the interval is used. due = at or past the interval, soon = within 10%. */
+export function serviceState(used: number, every: number): "ok" | "soon" | "overdue" { return every > 0 && used >= every ? "overdue" : every > 0 && used >= every * 0.9 ? "soon" : "ok"; }
+
+// ---------------------------------------------------------------- materials, purchasing and costing (WP4)
+/** Days the stock will last at the recent daily use. null when nothing has been used lately (no figure is better than a made-up one). */
+export const daysOfCover = (availableKg: number, kgPerDay: number): number | null => (kgPerDay > 0 ? r1(Math.max(0, availableKg) / kgPerDay) : null);
+
+export type CostLine = { kgPer100m: number; pricePerKg: number | null };
+/** What one metre costs: the yarn in its recipe (with the waste allowance) at today's prices, plus machine time at the minute rate. `missing` counts recipe lines with no price yet, so the total is only part of the truth. */
+export function metreCost(lines: CostLine[], allowancePct: number, minutesPerMetre: number, rate: number): { yarn: number; machine: number; total: number; missing: number } {
+  let yarn = 0, missing = 0;
+  for (const l of lines) { if (l.pricePerKg === null || l.pricePerKg === undefined) { missing++; continue; } yarn += (l.kgPer100m / 100) * (1 + allowancePct / 100) * l.pricePerKg; }
+  const machine = minutesPerMetre > 0 ? minutesPerMetre * rate : 0;
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
+  return { yarn: r4(yarn), machine: r4(machine), total: r4(yarn + machine), missing };
+}
+/** Margin as a percentage of what was charged. null when nothing was charged. */
+export const marginPct = (revenue: number, cost: number): number | null => (revenue > 0 ? r1(((revenue - cost) / revenue) * 100) : null);
+
+/** One delivery against a purchase order: late by how many days (never negative), and whether it was in full (98% or more of what was ordered). */
+export function deliveryScore(expected: string | null | undefined, receivedDay: string, orderedKg: number, receivedKg: number): { daysLate: number; onTime: boolean; inFull: boolean } {
+  const daysLate = expected ? Math.max(0, daysBetween(expected, receivedDay)) : 0;
+  return { daysLate, onTime: daysLate === 0, inFull: orderedKg > 0 && receivedKg >= orderedKg * 0.98 };
+}

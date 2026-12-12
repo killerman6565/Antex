@@ -7,18 +7,22 @@ import Products from "../masters/products";
 import { Departments, Machines, Packaging, Reasons, Routes } from "../masters/tables";
 import { Checklists, Customers, People } from "../masters/people";
 import { Admin, Settings } from "../masters/settings";
+import { useMode } from "../mode";
 
 // Masters (administrators): the lists everything else is built on. One tab each, as links (/masters/<tab>).
 const TABS = [["products", "Products"], ["machines", "Machines"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["settings", "Settings"], ["admin", "Admin"]] as const;
 
+// Basic mode keeps the tabs used every week; the rest (departments, routes, packaging, reasons, checklists, admin) show in advanced mode.
+const RARE = ["departments", "routes", "packaging", "reasons", "checklists", "admin"];
 export default function Masters({ tab }: { tab?: string }) {
-  const { lookups, err, reload } = useLookups();
-  if (!TABS.some((t) => t[0] === tab)) return <Redirect to="/masters/products" />;
+  const { lookups, err, reload } = useLookups(); const { mode } = useMode();
+  const tabs = TABS.filter(([k]) => mode === "advanced" || !RARE.includes(k));
+  if (!tabs.some((t) => t[0] === tab)) return <Redirect to="/masters/products" />;
   const lk = lookups;
   return (
     <AdminOnly>
       <PageHead title="Masters" sub="The lists and numbers the whole system works from." />
-      <TabBar label="Masters" active={tab!} tabs={TABS.map(([k, l]) => ({ key: k, label: l, href: "/masters/" + k }))} />
+      <TabBar label="Masters" active={tab!} tabs={tabs.map(([k, l]) => ({ key: k, label: l, href: "/masters/" + k }))} />
       <Notice>{err}</Notice>
       {tab === "admin" ? <Admin /> : !lk ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <>

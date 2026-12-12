@@ -36,7 +36,9 @@ router.get("/board", view, async (req, res) => {
     const rows = await query(JOB_SQL + " WHERE ($1::text = '' OR j.dept = $1) AND j.status IN ('draft','planned','ready','running','stopped','queued') ORDER BY j.machine, j.seq", [dept]);
     const recentDone = await query(JOB_SQL + " WHERE ($1::text = '' OR j.dept = $1) AND j.status = 'done' AND j.actual_end > now() - interval '3 days' ORDER BY j.actual_end DESC LIMIT 100", [dept]);
     const jobs = [...rows, ...recentDone].map((r: any) => jobOut(r, pack, buf));
-    res.json({
+    // planned stops (services, shutdowns) the board draws as their own tile; the planner already works around them (engine.ts)
+    const blocks = await query("SELECT id, machine, starts_at AS \"startsAt\", ends_at AS \"endsAt\", kind, note, service_id AS \"serviceId\" FROM ax_blocks WHERE ends_at > now() - interval '2 days' AND machine = ANY($1::text[]) ORDER BY starts_at", [mach.map((m: any) => m.code)]);
+    res.json({ blocks,
       now: new Date().toISOString(), dept, scope: await scopeOf(req),
       calendar: Object.fromEntries([...ctx.depts.values()].map((d: any) => [d.key, { minutesPerDay: Number(d.minutes_per_day), workDays: Number(d.work_days), dayStart: d.day_start, name: d.name, colour: d.colour, lanes: !!d.lanes }])),
       machines: mach.map((m: any) => ({ code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, downReason: m.status === "down" ? String(m.notes || "") : "" })),

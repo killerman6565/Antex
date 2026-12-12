@@ -11,7 +11,7 @@ globalThis.require = createRequire(import.meta.url);
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
 
 async function buildAll() {
-  const distDir = path.resolve(artifactDir, "dist");
+  const distDir = path.resolve(artifactDir, process.env.DIST_DIR || "dist"); // DIST_DIR lets several builds run side by side
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({

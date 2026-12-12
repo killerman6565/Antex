@@ -7,7 +7,7 @@ export const DAY = 86400000, SA = 2 * 3600000;
 export type CalEntry = Cal & { name: string; colour: string; lanes: boolean };
 export type BMachine = { code: string; name: string; dept: string; grp: string; kind: "production" | "prep" | "packing"; heads: number; status: "ok" | "down" };
 export type PJob = Job & { dueIso: string | null };
-export type Board = { now: string; dept: string; scope: string[]; calendar: Record<string, CalEntry>; machines: BMachine[]; jobs: Job[]; queue: Job[]; counts: { draft: number; late: number; atRisk: number; queued: number } };
+export type Board = { now: string; dept: string; scope: string[]; calendar: Record<string, CalEntry>; machines: BMachine[]; blocks?: { id: number; machine: string; startsAt: string; endsAt: string; kind: string; note: string; serviceId: number | null }[]; jobs: Job[]; queue: Job[]; counts: { draft: number; late: number; atRisk: number; queued: number } };
 export type Axis = { startSA: number; days: number; dayW: number; startDow: number };
 
 export const MOVABLE = ["queued", "draft", "planned", "ready"];

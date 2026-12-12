@@ -6,10 +6,13 @@ import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago 
 import { ProductBox, type Product } from "../orders/ProductBox";
 import type { Risk } from "../types";
 import { isoDue, daysFromToday } from "../orders/dates";
+import { StepTracker, type Step } from "../orders/StepTracker";
+import { FilesCard, StatusLinkCard } from "../orders/OrderExtras";
+import { Advanced } from "../mode";
 
-type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number };
+type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string };
 type JobV = { id: number; no: string; kind: "main" | "prep"; prepType: string; lineId: number | null; dept: string; machine: string; status: string; metres: number; producedM: number; plannedStart: string | null; plannedEnd: string | null };
-type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null };
+type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null; steps?: Step[] };
 
 const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Dispatched", cancelled: "Cancelled" };
 const JOB_WORD: Record<string, string> = { draft: "Draft plan", queued: "Waiting for a machine", planned: "Planned", ready: "Ready", running: "Running", stopped: "Stopped", done: "Done", cancelled: "Cancelled" };
@@ -80,6 +83,7 @@ export default function OrderDetail({ id }: { id: string }) {
       <PageHead title={"Order " + o.no} sub={(o.stockOrder ? "Stock order" : o.customer) + (o.po ? ", PO " + o.po : "") + ". Entered " + fmtDateTime(o.createdAt) + (o.createdBy ? " by " + o.createdBy : "") + "."}>
         <Btn kind="plain" onClick={() => go("/orders")}>All orders</Btn>
         <Btn kind="plain" onClick={print}>Print summary</Btn>
+        {!cancelled && o.stage !== "dispatched" && !o.stockOrder ? <Btn kind="plain" onClick={() => go("/dispatch?order=" + o.id)}>Dispatch this order</Btn> : null}
         {!cancelled && <Btn kind="danger" disabled={busy} onClick={cancelOrder}>Cancel order</Btn>}
       </PageHead>
       <Notice>{err}</Notice><Notice kind="ok">{ok}</Notice>
@@ -107,6 +111,8 @@ export default function OrderDetail({ id }: { id: string }) {
         )}
       </Card>
 
+      {o.steps && !cancelled ? <Card title="Where it is" className="mb-3"><StepTracker steps={o.steps} /></Card> : null}
+
       <h2 className="mb-2 text-base font-semibold">Lines and jobs</h2>
       <div className="space-y-3">
         {o.lines.map((l) => (
@@ -114,6 +120,7 @@ export default function OrderDetail({ id }: { id: string }) {
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-gray-100 p-3 text-sm">
               <span className="font-semibold">Line {l.lineNo}</span>
               <span>{l.productCode} <span className="text-gray-500">{l.productName}</span></span>
+              <Advanced>{l.customerCode ? <span className="text-xs text-blue-800">their code {l.customerCode}</span> : null}{l.groupTag ? <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">group {l.groupTag}</span> : null}</Advanced>
               <span className="text-gray-500">{deptName(l.dept)}</span>
               <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{l.cancelled ? "Cancelled" : STAGE_WORD[l.stage] || l.stage}</span>
               {!l.cancelled && <span className="inline-flex items-center gap-1 text-xs"><span className="inline-block h-2 w-2 rounded-full" style={{ background: RISK_COLOUR[l.risk] }} />{l.risk === "late" ? "Late" : l.risk === "at_risk" ? "At risk" : l.risk === "no_date" ? "No date" : "On track"}</span>}
@@ -161,6 +168,8 @@ export default function OrderDetail({ id }: { id: string }) {
           </div>
         </Card>
       ) : <Btn kind="plain" className="mt-3" onClick={() => setAdding({ code: "", product: null, qty: "", note: "" })}>Add a line</Btn>)}
+
+      <Advanced><FilesCard orderId={o.id} />{!o.stockOrder ? <StatusLinkCard customer={o.customer} /> : null}</Advanced>
 
       {o.rejects.length > 0 && (
         <Card title="Rejects" className="mt-3">

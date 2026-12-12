@@ -146,6 +146,28 @@ const T: Record<string, [string, string, string]> = {
   "Power cut": ["Kragonderbreking", "Ugesi uphelile", "Motlakase o tlositsoe"], // check zu,st
   "Management stop": ["Bestuurstop", "Ukumiswa yimenenja", "Ho emisoa ke batsamaisi"], // check zu,st
   "Other": ["Ander", "Okunye", "Tse ding"],
+  // calls for help, breakdowns and the offline queue (first drafts, check zu,st like the rest)
+  "Call": ["Roep", "Biza", "Bitsa"], // check zu,st
+  "Call for help": ["Roep hulp", "Cela usizo", "Kopa thuso"], // check zu,st
+  "Who do you need?": ["Wie het jy nodig?", "Udinga bani?", "O hloka mang?"], // check zu,st
+  "Call sent: {}": ["Oproep gestuur: {}", "Ubizo luthunyelwe: {}", "Pitso e rometsoe: {}"], // check zu,st
+  "Saved on this tablet. It will be sent when there is signal.": ["Op hierdie tablet gestoor. Dit word gestuur as daar sein is.", "Kugcinwe kule thebhulethi. Kuzothunyelwa uma kunophawu.", "E bolokiloe ho tablet ena. E tla romelloa ha ho na le letšoao."], // check zu,st
+  "Supervisor": ["Toesighouer", "Umphathi", "Motsamaisi"], // check zu,st
+  "Maintenance": ["Onderhoud", "Ukulungisa", "Tokiso"], // check zu,st
+  "Stores": ["Store", "Isitolo", "Stoa"],
+  "Quality": ["Gehalte", "Ikhwalithi", "Boleng"], // check zu,st
+  "Yarn out": ["Garing op", "Intambo iphelile", "Khoele e fedile"], // check zu,st
+  "Breakdown": ["Onklaar", "Umshini ephukile", "Mochini o senyehile"], // check zu,st
+  "What failed?": ["Wat het gefaal?", "Yini ephukile?", "Ke eng e senyehileng?"], // check zu,st
+  "Machine is down": ["Masjien is onklaar", "Umshini ephukile", "Mochini o senyehile"], // check zu,st
+  "Repaired, machine is working": ["Herstel, masjien werk", "Ilungisiwe, umshini uyasebenza", "E lokisitswe, mochini oa sebetsa"], // check zu,st
+  "No signal": ["Geen sein", "Akukho phawu", "Ha ho letšoao"], // check zu,st
+  "{} saves are waiting to be sent": ["{} stoor wag om gestuur te word", "{} okugciniwe kuyalindela ukuthunyelwa", "{} tse bolokiloeng li emetse ho romelloa"], // check zu,st
+  "1 save is waiting to be sent": ["1 stoor wag om gestuur te word", "1 okugciniwe kuyalindela ukuthunyelwa", "1 e bolokiloeng e emetse ho romelloa"], // check zu,st
+  "Try again now": ["Probeer nou weer", "Zama futhi manje", "Leka hape hona joale"], // check zu,st
+  "Sending...": ["Stuur...", "Iyathunyelwa...", "E romeloa..."], // check zu,st
+  "You can keep working. Saves are kept on this tablet.": ["Jy kan aanhou werk. Alles word op hierdie tablet gestoor.", "Ungaqhubeka usebenza. Konke kugcinwa kule thebhulethi.", "O ka tsoela pele ho sebetsa. Tsohle li bolokiloe ho tablet ena."], // check zu,st
+  "Not accepted": ["Nie aanvaar nie", "Akwamukelwanga", "Ha e a amoheloa"], // check zu,st
 };
 
 /** t("Hello {}", "Sipho"): the phrase in the chosen language, with the {} filled. */

@@ -5,6 +5,7 @@ import { openAndPrint } from "@/lib/orderForms";
 import { axApi, useLookups, RiskPill, fmtM, fmtNum, fmtDateTime, dueDay, minutesText } from "../shared";
 import { normJob, finishVsDue } from "../planning/axis";
 import { RATE_SRC } from "../planning/Gantt";
+import { Advanced, useMode } from "../mode";
 import { SHEET_CSS, sheetBody, type CardData } from "../planning/sheet";
 
 const FRIENDLY: Record<string, string> = { running: "Running", stopped: "Stopped", planned: "Planned", draft: "Draft", queued: "Unplanned", ready: "Ready", done: "Done", cancelled: "Cancelled" };
@@ -27,7 +28,7 @@ function TabletPreview({ d }: { d: CardData }) {
 }
 
 export default function JobCard({ id, print }: { id: string; print?: boolean }) {
-  const { lookups } = useLookups();
+  const { lookups } = useLookups(); const { mode } = useMode();
   const { data, err } = useLoad<{ card: any; mats: CardData["materials"] }>(async () => {
     const [card, mats] = await Promise.all([axApi("/plan/jobs/" + id + "/card"), axApi("/materials/job/" + id).catch(() => null)]);
     return { card, mats };
@@ -55,7 +56,7 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
         {job.orderId ? <Link href={"/orders/" + job.orderId} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Open order</Link> : null}
         <Btn onClick={doPrint}>Print job card</Btn>
       </PageHead>
-      <div className="grid gap-3 lg:grid-cols-[1fr_480px]">
+      <div className={"grid gap-3 " + (mode === "advanced" ? "lg:grid-cols-[1fr_480px]" : "")}>
         <div className="space-y-3">
           <Card title="Job">
             <div className="mb-2 flex flex-wrap items-center gap-2"><RiskPill risk={job.risk} /><span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{FRIENDLY[job.status] || job.status}</span>{job.kind === "prep" && <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Prep job: {job.prepType}</span>}<span className="text-xs text-gray-600">{f.line}</span></div>
@@ -73,24 +74,24 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
                 {m.lines.map((l) => <tr key={l.code} className="border-t border-gray-100"><td className="py-1">{l.name}<span className="block text-xs text-gray-500">{l.code}</span></td><td className="text-right">{fmtNum(l.needKg, 1)} kg</td><td className="text-right">{fmtNum(l.issuedKg, 1)} kg</td><td className="text-right font-medium">{fmtNum(l.toIssueKg, 1)} kg</td><td className="text-right">{fmtNum(l.onHand, 1)} kg</td><td>{l.short ? <span className="rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800">Short</span> : <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-green-800">Enough</span>}</td></tr>)}
               </tbody></table></div>)}
           </Card>
-          <Card title="Prep jobs feeding this job">
+          <Advanced><Card title="Prep jobs feeding this job">
             {card.prep.length === 0 ? <p className="text-sm text-gray-600">No warping or winding jobs feed this one.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-gray-500"><th scope="col">Job</th><th scope="col">Step</th><th scope="col">Machine</th><th scope="col">Starts</th><th scope="col">Finishes</th><th scope="col">Beams (est.)</th><th scope="col">Status</th></tr></thead><tbody>
               {card.prep.map((x: any) => <tr key={x.id} className="border-t border-gray-100"><td className="py-1"><Link href={"/planning/job/" + x.id} className="font-medium text-primary hover:underline">{x.no}</Link></td><td>{x.prepType}</td><td>{x.machine}</td><td>{fmtDateTime(x.plannedStart)}</td><td>{fmtDateTime(x.plannedEnd)}</td><td>{x.beams ? x.beams.beams + " (" + minutesText(x.beams.minutes) + ")" : ""}</td><td className="capitalize">{x.status}</td></tr>)}
             </tbody></table></div>}
-          </Card>
+          </Card></Advanced>
           <Card title="Checklist">
             {card.checklists.length === 0 ? <p className="text-sm text-gray-600">No checklist for this department.</p> : (["setup", "end"] as const).map((t) => { const l = card.checklists.filter((c: any) => c.trigger === t); return l.length ? <div key={t} className="mb-2"><div className="text-xs font-semibold text-gray-500">{t === "setup" ? "At set-up" : "At the end of the job"}</div><ul className="mt-1 space-y-1 text-sm">{l.map((c: any) => <li key={c.code} className="flex gap-2"><span className="mt-0.5 inline-block h-4 w-4 shrink-0 rounded border-2 border-gray-700" aria-hidden="true" />{c.text}{c.times?.length ? <span className="text-xs text-gray-500"> ({c.times.join(", ")})</span> : null}</li>)}</ul></div> : null; })}
           </Card>
-          <Card title="Progress and notes">
+          <Advanced><Card title="Progress and notes">
             <p className="mb-2 text-sm text-gray-700">{card.runs.length} {card.runs.length === 1 ? "run" : "runs"}, {card.stops.length} {card.stops.length === 1 ? "stop" : "stops"}, {fmtM(card.output.reduce((s: number, o: any) => s + Number(o.metres || 0), 0))} packed, {fmtNum(card.rejects.reduce((s: number, r: any) => s + Number(r.kg || 0), 0), 1)} kg rejected.</p>
             {card.events.length === 0 ? <p className="text-sm text-gray-500">Nothing has happened on this job yet.</p> : <ul className="max-h-60 space-y-1 overflow-auto text-xs">{card.events.map((e: any, i: number) => <li key={i}><span className="text-gray-500">{fmtDateTime(e.at)} · {e.who}:</span> {e.text}</li>)}</ul>}
-          </Card>
+          </Card></Advanced>
         </div>
-        <div>
+        <Advanced><div>
           <h2 className="mb-2 text-sm font-semibold">Set-up sheet as it appears on the tablet</h2>
           <TabletPreview d={d} />
           <p className="mt-2 text-xs text-gray-500">{card.setup.by ? "Last set up by " + card.setup.by + (card.setup.at ? " on " + fmtDateTime(card.setup.at) : "") + ". " : ""}Settings come from the product and what the setter recorded on this job. Values are entered on the tablet at the machine.</p>
-        </div>
+        </div></Advanced>
       </div>
     </div>
   );

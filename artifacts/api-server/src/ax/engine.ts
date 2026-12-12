@@ -1,6 +1,6 @@
 import { query, withTx } from "../lib/pg";
 import { nextDocNo } from "../lib/docNumbers";
-import { durationMin, addWorkingMinutes, workStart, chooseRate, planStatus, saDay, splitMetres, type Cal } from "@workspace/production-calc/antex";
+import { durationMin, addWorkingMinutes, workStart, placeAroundBlocks, chooseRate, planStatus, saDay, splitMetres, type Cal } from "@workspace/production-calc/antex";
 import { settings, settingNum, event, type Q } from "./util";
 
 // The planning engine. Machine time, not people time: a job takes metres / (run rate x heads) planned minutes on its machine, laid out on the department's calendar.
@@ -13,25 +13,29 @@ export type Ctx = {
   st: Record<string, any>; planEff: number;
   rates: Map<string, { rate: number; runs: number }>;
   cal: (dept: string) => Cal;
+  blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
 };
 
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
-  const [depts, machines, routes, st, rateRows] = await Promise.all([
+  const [depts, machines, routes, st, rateRows, blockRows] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
     // Measured speed per product: metres over run minutes (stops taken out) times heads. Only finished runs that made metres count.
     query(`SELECT j.product_code AS code, count(*)::int AS runs, sum(r.metres)::float AS metres,
       sum(greatest(0, extract(epoch FROM (r.ended_at - r.started_at)) / 60 - coalesce((SELECT sum(extract(epoch FROM (least(coalesce(s.ended_at, r.ended_at), r.ended_at) - greatest(s.started_at, r.started_at))) / 60) FROM ax_stops s WHERE s.machine = r.machine AND s.started_at < r.ended_at AND coalesce(s.ended_at, r.ended_at) > r.started_at), 0)) * r.heads)::float AS headmin
       FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' GROUP BY j.product_code`),
+    query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
   ]);
+  const blocks = new Map<string, { from: Date; to: Date }[]>();
+  for (const b of blockRows) { const l = blocks.get(b.machine) || []; l.push({ from: new Date(b.starts_at), to: new Date(b.ends_at) }); blocks.set(b.machine, l); }
   const rates = new Map<string, { rate: number; runs: number }>();
   // shortcut: under 30 head-minutes a run is too short to trust (a test run once gave 1.9 million m/min); raise or make it a setting if short products need it
   for (const r of rateRows) if (r.headmin >= 30) rates.set(r.code, { rate: r.metres / r.headmin, runs: r.runs });
   const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
   return {
     now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
-    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates,
+    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, blocks,
     cal: (dept) => { const d = dm.get(dept); return { minutesPerDay: d ? Number(d.minutes_per_day) : 552, workDays: d ? Number(d.work_days) : 5, dayStart: d ? d.day_start : "07:00" }; },
   };
 }
@@ -64,6 +68,8 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
   const order = [...jobs].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "prep" ? -1 : 1) || a.machine.localeCompare(b.machine) || a.seq - b.seq);
   const key = (m: string, l: number) => m + "|" + l;
   const start0 = workStart(ctx.now, cal);
+  // where `mins` of work starting at `from` lands on this machine: round any planned stop
+  const place = (machine: string, from: Date, mins: number) => { const b = ctx.blocks && ctx.blocks.get(machine); if (b && b.length) return placeAroundBlocks(from, mins, cal, b); const s = workStart(from, cal); return { start: s, end: addWorkingMinutes(s, mins, cal) }; };
   for (const j of order) {
     if (!j.machine) continue;
     const lanes: number[] = []; for (let i = 0; i < Math.max(1, j.heads); i++) lanes.push(j.lane + i);
@@ -71,12 +77,11 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
     for (const l of lanes) { const s = state.get(key(j.machine, l)); if (s) { if (s.free > free) free = s.free; last = s.last; } }
     const mins = jobMinutes(ctx, j);
     let start = free;
-    if (j.status === "running" || j.status === "stopped") { start = j.actualStart || free; const end = addWorkingMinutes(free > ctx.now ? free : start0, mins, cal); out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end); for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product }); continue; }
+    if (j.status === "running" || j.status === "stopped") { start = j.actualStart || free; const end = place(j.machine, free > ctx.now ? free : start0, mins).end; out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end); for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product }); continue; }
     // a main job waits for its prep jobs
     if (j.kind === "main") for (const [id, e] of endOf) { const p = jobs.find((x) => x.id === id); if (p && p.feeds === j.id && e > start) start = e; }
     if (last && last !== j.product && j.kind === "main") start = addWorkingMinutes(start, co, cal);
-    start = workStart(start, cal);
-    const end = addWorkingMinutes(start, mins, cal);
+    const placed = place(j.machine, start, mins); start = placed.start; const end = placed.end;
     out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end);
     for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product });
   }

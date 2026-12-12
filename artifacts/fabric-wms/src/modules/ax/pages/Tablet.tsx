@@ -3,6 +3,8 @@ import { axApi, send, fmtM, usePoll, useLookups } from "../shared";
 import { TLANGS, makeT, toTLang, type TLang } from "../floor/tabletText";
 import { Banner, Big, Ctx, NumPad, TONE, mmss, tileTone, useAct, useTab, type Operator, type Tile } from "../floor/ui";
 import MachineScreen from "../floor/Machine";
+import OfflineBanner from "../floor/OfflineBanner";
+import CallButton from "../care/CallButton";
 
 // The operator's tablet: full screen, no shell. Sign in with a clock number and PIN, see your machines, tap one to work on it.
 // The tablet keeps its own small memory (last three operators, each person's machines, the language) in this browser only.
@@ -99,12 +101,15 @@ function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pick
 function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => void }) {
   const { t, op } = useTab(); const { lookups } = useLookups();
   const [dept, setDept] = useState(() => deptProp || store.get("ax.tablet.dept", ""));
-  const [open, setOpen] = useState<string | null>(null); const [all, setAll] = useState(false); const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(window.location.search).get("machine")); // a machine QR label opens its screen
+  const [assigned, setAssigned] = useState<string[]>([]); const [all, setAll] = useState(false); const [adding, setAdding] = useState(false);
   const [mineSaved, setMineSaved] = useState<string[]>(() => store.get("ax.tablet.mine." + op.clock, []));
   const [now, setNow] = useState(Date.now());
   const { data: tiles, err, reload } = usePoll<Tile[]>(() => axApi("/floor/machines" + (dept ? "?dept=" + encodeURIComponent(dept) : "")), 10_000, [dept]);
   useEffect(() => { const i = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(i); }, []);
   useEffect(() => { if (deptProp) setDept(deptProp); }, [deptProp]);
+  // the machines the supervisor gave this person for today (Planning, Advanced): shown as "my machines" without anyone adding them
+  useEffect(() => { axApi<{ assigned?: string[] }>("/floor/operator/" + encodeURIComponent(op.clock)).then((r) => setAssigned(r.assigned || [])).catch(() => undefined); }, [op.clock]);
 
   // inactivity: any touch, key or click restarts the clock
   const idle = useRef<number | undefined>(undefined);
@@ -115,7 +120,7 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
   }, [signOut]);
 
   const startedByMe = (tiles || []).filter((x) => x.running.some((j) => (j.operator || "").startsWith(op.clock + " "))).map((x) => x.code);
-  const mineCodes = [...new Set([...mineSaved, ...startedByMe])];
+  const mineCodes = [...new Set([...assigned, ...mineSaved, ...startedByMe])];
   const mine = (tiles || []).filter((x) => mineCodes.includes(x.code));
   const setMine = (codes: string[]) => { setMineSaved(codes); store.set("ax.tablet.mine." + op.clock, codes); };
   const pickDept = (d: string) => { setDept(d); store.set("ax.tablet.dept", d); };
@@ -125,8 +130,9 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
     <div className="pb-24">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-2 border-gray-300 bg-white px-3 py-2">
         <div className="min-w-0 truncate text-2xl font-bold">{t("Hello {}", op.name)}</div>
-        <Big icon="⇄" onClick={signOut} className="!min-h-[56px] !py-1 !text-lg">{t("Switch operator")}</Big>
+        <div className="flex gap-2"><CallButton machine={open || ""} /><Big icon="⇄" onClick={signOut} className="!min-h-[56px] !py-1 !text-lg">{t("Switch operator")}</Big></div>
       </div>
+      <OfflineBanner />
       {open ? <MachineScreen code={open} lookups={lookups || null} onHome={() => setOpen(null)} /> : (
         <div className="p-3">
           <div className="mb-3 flex flex-wrap gap-2">

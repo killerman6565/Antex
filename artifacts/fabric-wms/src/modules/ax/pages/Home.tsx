@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "wouter";
-import { Card, Notice, PageHead } from "@/components/erp";
+import { useState } from "react";
+import { Card, Notice, PageHead, Table, useLoad } from "@/components/erp";
 import { RISK_COLOUR, Stat, axApi, fmtHM, fmtKg, fmtM, fmtNum, fmtRand, minutesText, saDayOf, todaySA, usePoll } from "../shared";
-import { AsAtStamp } from "../reports/kit";
+import { AsAtStamp, Columns } from "../reports/kit";
+import { Advanced, useMode } from "../mode";
 
 // Today: the numbers the MD and back office look at first, and a short list of what needs attention, each item linking to the page that fixes it.
 const get = <T,>(path: string) => axApi<T>(path).then((v) => ({ v, e: "" })).catch((e: any) => ({ v: null as T | null, e: String(e.message || e) }));
@@ -23,7 +25,55 @@ function Tile({ href, label, value, sub, tone }: { href: string; label: string; 
 const dash = "-";
 type Item = { key: string; colour: string; word: string; text: string; href: string; fix: string };
 
+// ---------------------------------------------------------------- advanced: trends and a view for each role
+const ROLES = [["management", "Management"], ["planner", "Planner"], ["stores", "Stores"]] as const;
+function Trends() {
+  const t = todaySA(); const from = new Date(new Date(t + "T12:00:00Z").getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  const { data } = useLoad<any>(() => axApi("/reports/output?from=" + from + "&to=" + t), []);
+  const days = new Map<string, number>(); (data?.depts || []).forEach((x: any) => days.set(x.day, (days.get(x.day) || 0) + x.metres));
+  const rows = [...days.entries()].sort().map(([d, v]) => ({ label: d.slice(5), value: Math.round(v), text: fmtNum(v, 0) }));
+  return <Card title="Output, last 7 days (metres)" className="mb-5">{rows.length ? <Columns rows={rows} /> : <p className="text-sm text-gray-500">{data ? "No output recorded in the last 7 days." : "Loading..."}</p>}</Card>;
+}
+function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; orders: any[]; home: any; shortages: any; lost: any; rej: any }) {
+  const [role, setRole] = useState<string>(() => localStorage.getItem("ax.homeRole") || "management"); const pick = (r: string) => { localStorage.setItem("ax.homeRole", r); setRole(r); };
+  const t = todaySA(); const week = "from=" + new Date(new Date(t + "T12:00:00Z").getTime() - 6 * 86400000).toISOString().slice(0, 10) + "&to=" + t;
+  const waste = useLoad<any>(() => (role === "management" ? axApi("/reports/waste?" + week) : Promise.resolve(null)), [role]);
+  const over = useLoad<any>(() => (role === "management" ? axApi("/reports/overproduction?from=" + t + "&to=" + t) : Promise.resolve(null)), [role]);
+  const cover = useLoad<any>(() => (role === "stores" ? axApi("/materials/cover") : Promise.resolve(null)), [role]);
+  const overMachines = rej ? rej.weekly.byMachine.filter((x: any) => x.over) : [];
+  const lowCover = (cover.data?.rows || []).filter((r: any) => ["out", "order_now", "soon"].includes(r.state)).slice(0, 8);
+  return (
+    <section aria-label="View for a role" className="mb-5">
+      <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold text-gray-700">View for</h2>
+        <div className="inline-flex gap-1" role="group" aria-label="Role">{ROLES.map(([k, l]) => <button key={k} type="button" aria-pressed={role === k} onClick={() => pick(k)} className={"rounded-md border px-3 py-1 text-sm font-medium " + (role === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</button>)}</div></div>
+      {role === "management" && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Tile href="/reports/lost-time" label="Lost time today" value={lost ? fmtRand(lost.totalCost) : dash} sub="Money lost to stops" tone={lost && lost.totalCost ? "warn" : undefined} />
+          <Tile href="/reports/waste" label="Yarn waste, 7 days" value={waste.data ? (waste.data.pct === null ? dash : waste.data.pct + "%") : dash} sub={waste.data ? "Target " + waste.data.targetPct + "% of yarn issued" : undefined} tone={waste.data && waste.data.pct !== null && waste.data.pct > waste.data.targetPct ? "bad" : undefined} />
+          <Tile href="/reports/overproduction" label="Overproduction cost" value={over.data ? fmtRand(over.data.totalCost) : dash} sub="Metres over at selling price" tone={over.data && over.data.totalCost ? "warn" : undefined} />
+          <Tile href="/reports/rejects" label="Machines over reject cap" value={overMachines.length} sub={overMachines.length ? overMachines.map((x: any) => x.machine).join(", ") : "Last 7 days"} tone={overMachines.length ? "bad" : "good"} />
+          <Tile href="/orders?late=1" label="Late orders" value={late.length} sub="Risk to the customer" tone={late.length ? "bad" : "good"} />
+          <Tile href="/materials?tab=shortages" label="Material shortages" value={shortages ? shortages.shortages.length : dash} sub="Jobs that could stop" tone={shortages && shortages.shortages.length ? "bad" : undefined} />
+        </div>
+      )}
+      {role === "planner" && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Late orders</h3><Table head={["Order", "Customer", "Due"]} empty="No late orders.">{late.slice(0, 10).map((o: any) => <tr key={o.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/orders/" + o.id} className="text-primary underline">{o.no}</Link></td><td className="p-2">{o.customer}</td><td className="p-2">{o.due || ""}</td></tr>)}</Table></div>
+          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Unplanned</h3><p className="rounded border border-gray-200 bg-white p-3 text-sm">{home ? home.orders.unplanned : dash} job{home && home.orders.unplanned === 1 ? "" : "s"} not on a machine yet. <Link href="/planning" className="text-primary underline">Open the plan</Link>. {(home?.drafts || []).map((d: any) => <span key={d.dept} className="block">{d.n} draft in {d.dept} waiting to be approved.</span>)}</p></div>
+        </div>
+      )}
+      {role === "stores" && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Shortages for the plan</h3><Table head={["Material", "Missing"]} empty="Nothing is short.">{(shortages?.shortages || []).slice(0, 8).map((x: any) => <tr key={x.code} className="border-t border-gray-100"><td className="p-2">{x.name}</td><td className="p-2 text-right tabular-nums text-red-700">{fmtKg(x.short, 0)}</td></tr>)}</Table></div>
+          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Lowest days of cover</h3><Table head={["Material", "Days", "Order"]} empty={cover.data ? "Nothing needs ordering." : "Loading..."}>{lowCover.map((r: any) => <tr key={r.code} className="border-t border-gray-100"><td className="p-2">{r.name}</td><td className="p-2 text-right tabular-nums">{r.coverDays === null ? "" : fmtNum(r.coverDays, 0)}</td><td className="p-2 text-right tabular-nums">{r.suggestKg ? fmtKg(r.suggestKg, 0) : ""}</td></tr>)}</Table><p className="mt-1 text-xs"><Link href="/materials?tab=cover" className="text-primary underline">Cover and reorder</Link></p></div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Home() {
+  const { mode } = useMode();
   const { data, err, reload } = usePoll(load, 30000);
   if (!data) return <div><PageHead title="Today" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
   const { home, up, lost, rej, out, shortages, disp, fin, orders } = data; const t = todaySA();
@@ -58,6 +108,8 @@ export default function Home() {
         )}
       </section>
 
+      <Advanced><RoleView late={late} orders={orders || []} home={home} shortages={shortages} lost={lost} rej={rej} /><Trends /></Advanced>
+
       <h2 className="mb-2 text-sm font-semibold text-gray-700">Orders</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile href="/orders" label="Open orders" value={orders ? orders.length : dash} />
@@ -74,7 +126,7 @@ export default function Home() {
         <Tile href="/reports/uptime" label="Uptime today" value={upPct === null || noTime ? dash : upPct + "%"} sub={noTime ? "No working time yet today. Target 85%" : "Target 85%"} tone={upPct === null || noTime ? undefined : upPct >= 85 ? "good" : upPct >= 75 ? "warn" : "bad"} />
         <Tile href="/reports/output" label="Output today" value={outM === null ? dash : fmtM(Math.round(outM))} sub="Metres recorded on the tablets" />
         <Tile href="/reports/lost-time" label="Lost time today" value={lost ? minutesText(lost.totalMin) : dash} sub={lost ? fmtRand(lost.totalCost) + " at R " + lost.minuteRate + " a minute" : undefined} tone={lost && lost.totalMin ? "warn" : undefined} />
-        <Tile href="/reports/rejects" label="Rejects today" value={rej ? fmtNum(rej.totalKg, 1) + " kg" : dash} sub={"Weekly cap " + (rej ? rej.weekly.capKg : 10) + " kg a department"} />
+        <Tile href="/reports/rejects" label="Rejects today" value={rej ? fmtNum(rej.totalKg, 1) + " kg" : dash} sub={"Weekly cap " + (rej ? rej.weekly.capKg : 10) + " kg a machine"} />
         <Tile href="/packing" label="Packed today" value={home ? fmtM(Math.round(home.packedToday.metres)) : dash} sub={home ? home.packedToday.units + " units" : undefined} />
       </div>
 
@@ -86,7 +138,7 @@ export default function Home() {
         <Tile href="/stock" label="Slow-moving finished stock" value={fin ? fin.totals.slow : dash} sub={fin ? "Products not moved for " + fin.slowDays + " days" : undefined} tone={fin && fin.totals.slow ? "warn" : undefined} />
       </div>
 
-      {home && home.uptime.depts.length > 0 && (
+      {mode === "advanced" && home && home.uptime.depts.length > 0 && (
         <Card title="This week by department"><p className="mb-2 text-xs text-gray-500">Uptime over the last 7 days against the 85% target.</p>
           <ul className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">{home.uptime.depts.map((d: any) => <li key={d.dept} className="flex justify-between border-b border-gray-100 py-1"><span>{d.name}</span><span className="tabular-nums">{d.pct}%</span></li>)}</ul>
         </Card>

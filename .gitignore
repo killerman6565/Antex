@@ -69,3 +69,6 @@ data/backups/
 /production-oee.patch
 /production-system-src.tar.gz
 /undefined/
+
+dist-*
+backups/

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { axApi, fmtM, fmtNum, useLookups } from "../shared";
+import { useOpenCalls } from "../care/CallsBell";
 
 // Factory-floor screen: read from across a room, no shell. Polls /tv every 20 s; pages rotate every 15 s when the machines do not fit.
 const POLL_MS = 20_000, PAGE_MS = 15_000, TILE_MIN_W = 300, TILE_H = 200, HIDE_MS = 4000;
@@ -47,8 +48,11 @@ export default function Tv({ dept }: { dept: string }) {
     wake(); window.addEventListener("mousemove", wake); window.addEventListener("touchstart", wake); return () => { window.removeEventListener("mousemove", wake); window.removeEventListener("touchstart", wake); window.clearTimeout(hideT.current); };
   }, []);
 
-  const machines = useMemo(() => [...(data?.machines || [])].sort((a, b) => (a.dept === b.dept ? 0 : a.dept < b.dept ? -1 : 1) || ORDER[a.colour] - ORDER[b.colour]), [data]);
-  const cols = Math.max(1, Math.floor(size.w / TILE_MIN_W)); const rows = Math.max(1, Math.floor((size.h - 170) / TILE_H));
+  const calls = useOpenCalls().data;
+  // in the all-departments view idle machines are left off (a count is shown instead), so the screen shows what needs eyes; a single department shows every machine
+  const idleHidden = !dept ? (data?.machines || []).filter((m) => m.state === "idle").length : 0;
+  const machines = useMemo(() => [...(data?.machines || [])].filter((m) => dept || m.state !== "idle").sort((a, b) => (a.dept === b.dept ? 0 : a.dept < b.dept ? -1 : 1) || ORDER[a.colour] - ORDER[b.colour]), [data, dept]);
+  const cols = Math.max(1, Math.floor(size.w / TILE_MIN_W)); const rows = Math.max(1, Math.floor((size.h - 170 - (calls && calls.count ? 56 : 0)) / TILE_H));
   // Pages: a department heading takes one full row of slots, so groups stay together without a half-empty gap.
   const pages = useMemo(() => {
     const out: TvMachine[][] = [[]]; let used = 0;
@@ -77,10 +81,18 @@ export default function Tv({ dept }: { dept: string }) {
         <Kpi th={th} label="Running" value={String(count((m) => m.state === "running"))} colour="#22c55e" />
         <Kpi th={th} label="Stopped" value={String(count((m) => m.state === "stopped"))} colour="#f59e0b" />
         <Kpi th={th} label="Down" value={String(count((m) => m.state === "down"))} colour="#ef4444" />
+        {!dept && <Kpi th={th} label="Idle (not shown)" value={String(idleHidden)} />}
         <div className="ml-auto text-right"><div className="text-5xl font-bold tabular-nums">{clock(new Date(now))}</div>
           {stale && <div role="status" style={{ color: "#f59e0b" }} className="text-base font-semibold">▲ Last updated at {lastOk ? clock(lastOk) : "never"}</div>}</div>
       </header>
 
+      {calls && calls.count > 0 && (
+        <div role="alert" aria-live="polite" className="flex flex-wrap items-center gap-3 px-6 py-2" style={{ background: calls.red ? "#7f1d1d" : "#78350f", color: "#fff" }}>
+          <span className="text-2xl font-bold">☎ {calls.count === 1 ? "1 call for help" : calls.count + " calls for help"}</span>
+          {calls.calls.slice(0, 4).map((c) => <span key={c.id} className="rounded px-3 py-1 text-xl font-bold" style={{ background: c.state === "answered" ? "#166534" : c.level > 1 ? "#dc2626" : "#f59e0b", color: c.state === "waiting" && c.level === 1 ? "#111" : "#fff" }}>{c.state === "answered" ? "✔" : c.level > 1 ? "■" : "▲"} {c.label}{c.machine ? " · " + c.machine : ""} · {Math.round(c.waitingMin)} min{c.state === "waiting" && c.level > 1 ? " · now " + c.with : ""}</span>)}
+          {calls.count > 4 && <span className="text-xl">and {calls.count - 4} more</span>}
+        </div>
+      )}
       <div className="flex-1 overflow-hidden p-4">
         {!data && !err && <div style={{ color: th.sub }} className="p-10 text-center text-3xl">Loading machines...</div>}
         {!data && err && <div className="p-10 text-center text-3xl" style={{ color: "#f59e0b" }}>Cannot reach the system: {err}. Trying again.</div>}

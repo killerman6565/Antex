@@ -16,16 +16,16 @@ router.get("/lookups", view, async (req, res) => {
   try {
     const [departments, machines, routes, packaging, reasons, st, scope] = await Promise.all([
       query("SELECT * FROM ax_departments ORDER BY sort"),
-      query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes FROM ax_machines WHERE active ORDER BY sort, code"),
+      query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines WHERE active ORDER BY sort, code"),
       query("SELECT * FROM ax_routes ORDER BY key"),
       query("SELECT * FROM ax_packaging ORDER BY sort"),
-      query("SELECT id, kind, dept, name, off_standard AS \"offStandard\" FROM ax_reasons WHERE active ORDER BY kind, sort, name"),
+      query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons WHERE active ORDER BY kind, sort, name"),
       settings(), scopeOf(req),
     ]);
     res.json({
       departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour })),
       machines, routes, reasons, settings: st, scope,
-      packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold })),
+      packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold, est: p.est })),
       setupFields: SETUP_FIELDS, setupResultFields: SETUP_RESULT_FIELDS,
     });
   } catch (e) { fail(res, e); }
@@ -59,7 +59,7 @@ router.get("/products/:code", view, async (req, res) => {
     if (!r) throw missing("Product");
     const bom = await query("SELECT b.material_code AS code, m.name, b.kg_per_100m AS \"kgPer100m\" FROM ax_bom b LEFT JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $1 ORDER BY 1", [req.params.code]);
     const meas = (await query("SELECT count(*)::int AS runs, coalesce(sum(r.metres),0) AS m, coalesce(sum(extract(epoch FROM (r.ended_at - r.started_at))/60 * r.heads),0) AS headmin FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE j.product_code = $1 AND r.ended_at IS NOT NULL AND r.metres > 0", [req.params.code]))[0];
-    res.json({ ...productOut(r), bom, measured: { runs: meas.runs, metres: Number(meas.m), ratePerHead: meas.headmin > 0 ? Math.round((Number(meas.m) / Number(meas.headmin)) * 100) / 100 : null } });
+    res.json({ ...productOut(r), bom, measured: { runs: meas.runs, metres: Number(meas.m), ratePerHead: meas.headmin >= 30 ? Math.round((Number(meas.m) / Number(meas.headmin)) * 100) / 100 : null } });
   } catch (e) { fail(res, e); }
 });
 
@@ -130,7 +130,7 @@ router.post("/products/bulk", edit, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- machines, departments, routes, packaging
-router.get("/machines", view, async (_req, res) => { try { res.json(await query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes FROM ax_machines ORDER BY sort, code")); } catch (e) { fail(res, e); } });
+router.get("/machines", view, async (_req, res) => { try { res.json(await query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines ORDER BY sort, code")); } catch (e) { fail(res, e); } });
 router.post("/machines", admin, async (req, res) => {
   try {
     const b = req.body || {}; const code = text(b.code, 40); if (!code || !text(b.dept)) throw bad("A code and a department are required.");
@@ -144,6 +144,7 @@ router.put("/machines/:code", admin, async (req, res) => {
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
     if ("name" in b) put("name", text(b.name, 120)); if ("dept" in b) put("dept", text(b.dept, 30)); if ("grp" in b) put("grp", text(b.grp, 30)); if ("kind" in b) put("kind", text(b.kind, 20)); if ("make" in b) put("make", text(b.make, 80));
     if ("heads" in b) put("heads", Math.max(1, int(b.heads, 1))); if ("active" in b) put("active", bool(b.active)); if ("status" in b) put("status", text(b.status, 10) === "down" ? "down" : "ok"); if ("notes" in b) put("notes", text(b.notes, 300));
+    if ("sort" in b) put("sort", int(b.sort, 0)); if ("est" in b) put("est", bool(b.est)); // est: false once someone has confirmed the head count on site
     if (!sets.length) throw bad("Nothing to change.");
     const r = await query("UPDATE ax_machines SET " + sets.join(", ") + " WHERE code = $1 RETURNING code", v);
     if (!r.length) throw missing("Machine");
@@ -182,14 +183,14 @@ router.post("/packaging", admin, async (req, res) => {
 router.put("/packaging/:key", admin, async (req, res) => {
   try {
     const b = req.body || {};
-    const r = await query("UPDATE ax_packaging SET name = coalesce(nullif($2,''), name), tare_g = coalesce($3, tare_g), default_m = coalesce($4, default_m), can_hold = coalesce($5, can_hold) WHERE key = $1 RETURNING key", [req.params.key, text(b.name, 60), num(b.tareG), num(b.defaultM), "canHold" in b ? bool(b.canHold) : null]);
+    const r = await query("UPDATE ax_packaging SET name = coalesce(nullif($2,''), name), tare_g = coalesce($3, tare_g), default_m = coalesce($4, default_m), can_hold = coalesce($5, can_hold), est = coalesce($6, est) WHERE key = $1 RETURNING key", [req.params.key, text(b.name, 60), num(b.tareG), num(b.defaultM), "canHold" in b ? bool(b.canHold) : null, "est" in b ? bool(b.est) : null]);
     if (!r.length) throw missing("Packaging type");
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- reasons
-router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", active, sort FROM ax_reasons ORDER BY kind, sort, name")); } catch (e) { fail(res, e); } });
+router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", active, sort, (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons ORDER BY kind, sort, name")); } catch (e) { fail(res, e); } });
 router.post("/reasons", admin, async (req, res) => {
   try {
     const b = req.body || {}; const kind = text(b.kind, 10); if (!["stop", "reject", "waste"].includes(kind) || !text(b.name)) throw bad("A kind (stop, reject or waste) and a name are required.");
@@ -202,6 +203,10 @@ router.put("/reasons/:id", admin, async (req, res) => {
     const b = req.body || {};
     const r = await query("UPDATE ax_reasons SET name = coalesce(nullif($2,''), name), dept = coalesce($3, dept), off_standard = coalesce($4, off_standard), active = coalesce($5, active) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 80), "dept" in b ? text(b.dept, 30) : null, "offStandard" in b ? bool(b.offStandard) : null, "active" in b ? bool(b.active) : null]);
     if (!r.length) throw missing("Reason");
+    if (Array.isArray(b.depts)) { // department tags for a reject reason: which departments see it on the tablet
+      const name = (await query("SELECT name, kind FROM ax_reasons WHERE id = $1", [int(req.params.id)]))[0];
+      if (name && name.kind === "reject") { await query("DELETE FROM ax_reason_tags WHERE name = $1", [name.name]); for (const d of [...new Set(b.depts.map((x: unknown) => text(x, 30)).filter(Boolean))]) await query("INSERT INTO ax_reason_tags (name, dept) VALUES ($1,$2) ON CONFLICT DO NOTHING", [name.name, d]); }
+    }
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

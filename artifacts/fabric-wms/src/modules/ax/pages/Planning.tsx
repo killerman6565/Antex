@@ -8,6 +8,9 @@ import JobPanel from "../planning/JobPanel";
 import Queue from "../planning/Queue";
 import Draft, { type DraftResult } from "../planning/Draft";
 import ListView from "../planning/ListView";
+import Stops from "../planning/Stops";
+import Assign from "../planning/Assign";
+import { Advanced } from "../mode";
 
 const seg = "rounded-md border px-3 py-1.5 text-sm font-medium ";
 const on = "border-primary bg-primary text-white", off = "border-gray-300 bg-white text-gray-700 hover:bg-gray-50";
@@ -22,6 +25,7 @@ function Legend() {
       {chip({ border: "2px solid #2f875c", background: "linear-gradient(90deg,#2f875c66 40%,#2f875c1f 40%)" }, "Running: filled to metres made")}
       <span className="inline-flex items-center gap-1.5"><span className="rounded bg-red-600 px-1 text-[9px] font-bold text-white">■ Stop</span>Stopped</span>
       {chip({ background: "repeating-linear-gradient(45deg,rgba(220,38,38,.25) 0 4px,rgba(220,38,38,.06) 4px 8px)" }, "Machine down")}
+      {chip({ background: "repeating-linear-gradient(135deg,#cbd5e1 0 6px,#94a3b8 6px 12px)", border: "2px solid #334155" }, "Planned stop (service, shutdown)")}
       {chip({ background: "rgba(15,23,42,.1)" }, "Not working time")}
     </div>
   );
@@ -89,6 +93,10 @@ export default function Planning() {
         </div></div>
         {dept && <div className="mb-3"><Draft dept={dept} deptName={deptName(dept)} drafts={drafts} result={draftRes} onDone={(m) => { setDraftRes(null); done(m); }} onOpen={select} /></div>}
         {showQueue && <div className="mb-3"><Queue ref={queueRef} queue={queue} all={jobs} now={board.now} canEdit={dept ? canIn(dept) : scope.length === 0} onDone={done} onOpen={select} /></div>}
+        <Advanced><div className="mb-3 space-y-2">
+          <details className="rounded border border-gray-200 bg-white"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
+          <details className="rounded border border-gray-200 bg-white"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
+        </div></Advanced>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <div className="inline-flex gap-1" role="group" aria-label="View"><button type="button" aria-pressed={view !== "list"} className={seg + (view !== "list" ? on : off)} onClick={() => setView("gantt")}>Gantt</button><button type="button" aria-pressed={view === "list"} className={seg + (view === "list" ? on : off)} onClick={() => setView("list")}>Department view (list)</button></div>
           {view !== "list" && <div className="inline-flex gap-1" role="group" aria-label="Zoom"><button type="button" aria-pressed={zoom !== "week"} className={seg + (zoom !== "week" ? on : off)} onClick={() => setZoom("day")}>Day</button><button type="button" aria-pressed={zoom === "week"} className={seg + (zoom === "week" ? on : off)} onClick={() => setZoom("week")}>Week</button></div>}

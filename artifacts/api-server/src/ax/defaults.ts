@@ -160,4 +160,8 @@ export const SETTINGS: Record<string, unknown> = {
   weeksPerYear: 48,
   machinesCounted: 47,
   minPerMachineWeek: 2490,
+  coverWindowDays: 28,                          // days of yarn use that days of cover looks back over
+  yarnWasteTargetPct: { value: 3, est: true },   // yarn waste as a percent of yarn issued: a starting target, Antex to confirm
+  callEscalateMin1: 5,                          // an unanswered call for help turns red and goes to the next person after this many minutes
+  callEscalateMin2: 15,                         // and to the one above after this many
 };

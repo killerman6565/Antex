@@ -3,6 +3,8 @@ import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/er
 import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
 import { Dialog } from "../packing/ui";
+import { Advanced } from "../mode";
+import Count from "../packing/Count";
 import type { Unit } from "../types";
 
 type CustRow = { customer: string; boxes: number; loose: number; units: number; metres: number | null; value: number | null; unpricedM: number | null; oldest: string | null };
@@ -24,6 +26,8 @@ export default function Stock(_p: any) {
   const [scan, setScan] = useState(""); const [scanMsg, setScanMsg] = useState("");
   const [open, setOpen] = useState<Unit | null>(null);
   useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
+  // /stock?find=AX-000123 (from the scan box) opens that unit
+  useEffect(() => { const f = new URLSearchParams(window.location.search).get("find"); if (!f) return; axApi<{ type: string; unit?: Unit }>("/units/scan/" + encodeURIComponent(f)).then((r) => { if (r.unit) setOpen(r.unit); }).catch((e) => setScanMsg(e.message)); }, []);
 
   const sum = useLoad<Summary>(() => axApi("/finished/summary"), []);
   // shortcut: the list holds the newest 500 boxes and loose pieces; the tiles above come from the whole stock
@@ -127,6 +131,7 @@ export default function Stock(_p: any) {
           })}
         </Table>
       </div>
+      <Advanced><Count /></Advanced>
       {open ? <UnitDialog unit={open} locations={locations} size={size} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); reloadAll(); }} /> : null}
     </div>
   );

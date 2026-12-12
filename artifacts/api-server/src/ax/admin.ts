@@ -1,7 +1,10 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { fail, bad, text } from "./util";
+import { promises as fsp } from "node:fs";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
+import { fail, bad, text, int, actor, event, missing } from "./util";
 
 // Admin: the data belongs to Antex, so every table can be downloaded as a CSV file at any time. Mounted at /api/ax/admin.
 const router: IRouter = Router();
@@ -31,6 +34,72 @@ router.get("/export/:table.csv", admin, async (req, res) => {
 // All of it in one JSON file, for a weekly copy kept on Antex's own computer.
 router.get("/export-all.json", admin, async (_req, res) => {
   try { const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + new Date().toISOString().slice(0, 10) + ".json"); res.json(out); } catch (e) { fail(res, e); }
+});
+
+// ---------------------------------------------------------------- server backups
+// Every ax_ table as one JSON file, gzipped, in AX_BACKUP_DIR (default ./backups). One a night after 02:00 South African time and one on demand; the newest 14 of each kind are kept.
+// On Replit the disk may not survive a republish: keep a second copy somewhere else (the Friday browser download, or copy the folder out). scripts/antex/restore-backup.mjs loads a file into an empty database.
+const KEEP = 14;
+const backupDir = () => path.resolve(process.env.AX_BACKUP_DIR || "./backups");
+const FILE = /^antex-backup-\d{4}-\d{2}-\d{2}-\d{4}-(nightly|manual)\.json\.gz$/;
+export async function runBackup(kind: "nightly" | "manual") {
+  const dir = backupDir(); await fsp.mkdir(dir, { recursive: true });
+  const names = (await query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'ax\\_%' ORDER BY 1")).map((r: any) => r.tablename as string);
+  const tables: Record<string, unknown[]> = {}; let rows = 0;
+  for (const t of names) { tables[t] = await query('SELECT * FROM "' + t + '"'); rows += tables[t].length; }
+  const sa = new Date(Date.now() + 2 * 3600e3).toISOString(); // South African clock
+  const name = "antex-backup-" + sa.slice(0, 10) + "-" + sa.slice(11, 13) + sa.slice(14, 16) + "-" + kind + ".json.gz";
+  const buf = gzipSync(JSON.stringify({ app: "antex", version: 1, exportedAt: new Date().toISOString(), tables }));
+  await fsp.writeFile(path.join(dir, name + ".tmp"), buf); await fsp.rename(path.join(dir, name + ".tmp"), path.join(dir, name));
+  const old = (await fsp.readdir(dir)).filter((f) => FILE.test(f) && f.endsWith("-" + kind + ".json.gz")).sort().reverse().slice(KEEP);
+  for (const f of old) await fsp.unlink(path.join(dir, f)).catch(() => undefined);
+  return { name, bytes: buf.length, tables: names.length, rows };
+}
+async function listBackups() {
+  const dir = backupDir(); let files: string[] = []; try { files = (await fsp.readdir(dir)).filter((f) => FILE.test(f)); } catch { /* none yet */ }
+  const out = []; for (const f of files.sort().reverse()) { const st = await fsp.stat(path.join(dir, f)); out.push({ name: f, bytes: st.size, at: st.mtime.toISOString(), kind: f.includes("-nightly") ? "nightly" : "manual" }); }
+  return out;
+}
+router.get("/backups", admin, async (_req, res) => {
+  try { res.json({ dir: backupDir(), keep: KEEP, rows: await listBackups(), note: "Copies are kept on this server's disk. On Replit the disk may not survive a republish, so also keep a copy somewhere else." }); } catch (e) { fail(res, e); }
+});
+router.post("/backups/run", admin, async (req, res) => {
+  try { const r = await runBackup("manual"); await event("backup", actor(req), "Backup made: " + r.name); res.status(201).json(r); } catch (e) { fail(res, e); }
+});
+router.get("/backups/:name", admin, async (req, res) => {
+  try {
+    const n = String(req.params.name); if (!FILE.test(n)) throw bad("That is not a backup file name.");
+    const f = path.join(backupDir(), n); try { await fsp.access(f); } catch { throw missing("Backup file"); }
+    res.download(f, n);
+  } catch (e) { fail(res, e); }
+});
+let nightlyTimer: NodeJS.Timeout | null = null;
+export function startAxBackupSchedule() {
+  if (nightlyTimer || !process.env.DATABASE_URL || process.env.AX_BACKUP_OFF === "1") return;
+  const tick = async () => {
+    try {
+      const sa = new Date(Date.now() + 2 * 3600e3); if (sa.getUTCHours() < 2) return;
+      const today = "antex-backup-" + sa.toISOString().slice(0, 10);
+      if ((await listBackups()).some((b) => b.kind === "nightly" && b.name.startsWith(today))) return;
+      await runBackup("nightly");
+    } catch (e) { console.error("[ax backup] nightly backup failed:", (e as Error).message); }
+  };
+  nightlyTimer = setInterval(tick, 15 * 60e3); nightlyTimer.unref(); setTimeout(tick, 60e3).unref();
+}
+startAxBackupSchedule();
+
+// ---------------------------------------------------------------- audit read-back: the history lines, filtered, 50 to a page
+router.get("/audit", admin, async (req, res) => {
+  try {
+    const q = req.query; const page = Math.max(0, int(q.page)); const w: string[] = []; const p: unknown[] = [];
+    const add = (sql: string, v: unknown) => { p.push(v); w.push(sql.replaceAll("?", "$" + p.length)); };
+    if (text(q.order, 40)) add("(o.no ILIKE ? OR o.po ILIKE ?)", "%" + text(q.order, 40).replace(/[\\%_]/g, "") + "%");
+    if (text(q.job, 40)) add("j.no ILIKE ?", "%" + text(q.job, 40).replace(/[\\%_]/g, "") + "%");
+    if (text(q.person, 60)) add("e.who ILIKE ?", "%" + text(q.person, 60).replace(/[\\%_]/g, "") + "%");
+    if (text(q.kind, 40)) add("e.kind = ?", text(q.kind, 40));
+    const rows = await query("SELECT e.id, e.at, e.kind, e.who, e.text, o.no AS \"orderNo\", j.no AS \"jobNo\" FROM ax_events e LEFT JOIN ax_orders o ON o.id = e.order_id LEFT JOIN ax_jobs j ON j.id = e.job_id" + (w.length ? " WHERE " + w.join(" AND ") : "") + " ORDER BY e.id DESC LIMIT 51 OFFSET " + page * 50, p);
+    res.json({ rows: rows.slice(0, 50), more: rows.length > 50, page, kinds: (await query("SELECT DISTINCT kind FROM ax_events ORDER BY 1")).map((r: any) => r.kind) });
+  } catch (e) { fail(res, e); }
 });
 
 export default router;

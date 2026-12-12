@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { rateFromStopwatch } from "@workspace/production-calc/antex";
-import { axApi, send, fmtDay, fmtM, usePoll } from "../shared";
+import { send, fmtDay, fmtM, usePoll } from "../shared";
+import { tabletApi as axApi } from "./offline"; // writes wait in the offline queue when there is no signal
+import BreakdownView, { BreakdownPanel } from "../care/BreakdownView";
 import type { Lookups } from "../types";
+import { Advanced } from "../mode";
+import { TabletChecks } from "../quality/TabletChecks";
 import { Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
 
 // One machine: the job card on the left, one big button for each thing the operator does. Each action is a screen of its own so there is one task at a time.
-type View = "main" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed";
+type View = "main" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed" | "breakdown";
 const WASTE_FALLBACK = ["Beam row", "Weft", "Warping", "Bobbins", "Spandex tail", "Yarn ends"];
 const input = "min-h-[60px] w-full rounded-xl border-2 border-gray-400 px-3 text-2xl";
 
@@ -31,6 +35,7 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
   if (view === "reject") return <Wrap><ViewHead title={t("Reject or rework")} onBack={props.back} /><RejectView {...props} /></Wrap>;
   if (view === "waste") return <Wrap><ViewHead title={t("Waste")} onBack={props.back} /><WasteView {...props} /></Wrap>;
   if (view === "checks") return <Wrap><ViewHead title={t("Checks")} onBack={props.back} /><ChecksView {...props} /></Wrap>;
+  if (view === "breakdown") return <Wrap><ViewHead title={t("Breakdown")} onBack={props.back} /><BreakdownView tile={tile} done={back} /></Wrap>;
   if (view === "finish") return <Wrap><ViewHead title={t("Finish the job")} onBack={props.back} /><FinishView {...props} done={() => { setView("packed"); reload(); }} /></Wrap>;
   if (view === "packed") return (
     <Wrap><div className="mx-auto mt-10 max-w-xl rounded-3xl border-4 border-green-700 bg-green-50 p-8 text-center">
@@ -47,7 +52,8 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <div className="space-y-3">
           <JobCard job={job} next={tile.next[0]} />
-          {machineStop && <StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} />}
+          {tile.breakdown && <BreakdownPanel tile={tile} now={now} done={reload} />}
+          {machineStop && !tile.breakdown && <StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} />}
           {tile.stops.filter((s) => s.scope === "head").map((s) => <StopClock key={s.id} stop={s} now={now} label={t("Head {} running again", s.lane ?? 1)} reload={reload} />)}
         </div>
         <div className="grid grid-cols-2 gap-3 self-start">
@@ -59,6 +65,7 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
           <Big icon="⌫" onClick={() => setView("waste")}>{t("Waste")}</Big>
           <Big icon="☑" onClick={() => setView("checks")}>{t("Checks")}</Big>
           <Big kind="blue" icon="⚑" onClick={() => setView("finish")} disabled={!job}>{t("Finish")}</Big>
+          {!tile.breakdown && <Big kind="danger" icon="⚠" className="col-span-2" onClick={() => setView("breakdown")}>{t("Breakdown")}</Big>}
         </div>
       </div>
     </Wrap>
@@ -179,7 +186,7 @@ function OutputView({ job, done }: VP) {
       </div>
       <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
         <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !v} onClick={() => a.run(async () => {
-          const r = await axApi<{ producedM: number; warn: string }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, [total ? "total" : "metres"]: Number(v) })); setRes(r); setV(""); done_(r);
+          const r0 = await axApi<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, [total ? "total" : "metres"]: Number(v) })); const r = r0.queued ? { producedM: total ? Number(v) : job.producedM + Number(v), warn: "" } : r0; setRes(r); setV(""); done_(r);
         })}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
     </div>
   );
@@ -259,6 +266,7 @@ function ChecksView({ tile, job }: VP) {
   });
   return (
     <div className="space-y-3">
+      <Advanced><TabletChecks machine={tile.code} /></Advanced>
       <Banner err={a.err || loadErr} />
       {!due && !loadErr && <div className="text-xl">{t("Loading...")}</div>}
       {due && !due.length && <Panel><div className="text-3xl font-bold">✔ {t("Nothing is due now")}</div></Panel>}

@@ -62,7 +62,7 @@ export function DeptButtons({ value, onChange, allLabel = "All departments", dep
 }
 
 /** A small number tile for the top of a page. */
-export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: "good" | "warn" | "bad" }) {
+export function Stat({ label, value, sub, tone }: { label: ReactNode; value: ReactNode; sub?: ReactNode; tone?: "good" | "warn" | "bad" }) {
   const c = tone === "bad" ? "text-red-700" : tone === "warn" ? "text-amber-700" : tone === "good" ? "text-green-700" : "text-gray-900";
   return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="text-xs text-gray-500">{label}</div><div className={"text-2xl font-semibold " + c}>{value}</div>{sub ? <div className="text-xs text-gray-500">{sub}</div> : null}</div>;
 }

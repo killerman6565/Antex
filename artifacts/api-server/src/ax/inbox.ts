@@ -12,6 +12,16 @@ const router: IRouter = Router();
 const view = requirePerm("ax.view");
 const edit = requirePerm("ax.edit");
 
+// Duplicate check: another request, or an order, with the same customer and PO number.
+async function withDuplicates(rows: any[]) {
+  for (const r of rows) {
+    const p = r.parsed; r.duplicates = [];
+    if (!p || !p.po || !p.customer) continue;
+    for (const o of await query("SELECT id, no FROM ax_orders WHERE customer = $1 AND lower(po) = lower($2) AND status <> 'cancelled' LIMIT 3", [p.customer, p.po])) r.duplicates.push({ kind: "order", id: o.id, no: o.no });
+    for (const i of await query("SELECT id FROM ax_inbox WHERE id <> $1 AND status <> 'dismissed' AND parsed->>'po' ILIKE $2 AND parsed->>'customer' = $3 LIMIT 3", [r.id, p.po, p.customer])) r.duplicates.push({ kind: "inbox", id: i.id, no: "request " + i.id });
+  }
+  return rows;
+}
 async function draftOf(raw: string) { try { return await parseOrderText(raw); } catch { return null; } }
 
 const OUT = "id, received_at AS \"receivedAt\", mailbox, from_addr AS \"from\", subject, source, status, order_id AS \"orderId\", order_no AS \"orderNo\", parsed, note, handled_by AS \"handledBy\", handled_at AS \"handledAt\"";
@@ -21,14 +31,14 @@ router.get("/", view, async (req, res) => {
     const st = text(req.query.status, 20) || "new"; const where = st === "all" ? "" : "WHERE status = $1";
     const rows = await query("SELECT " + OUT + " FROM ax_inbox " + where + " ORDER BY received_at DESC LIMIT 300", st === "all" ? [] : [st]);
     const c = (await query("SELECT count(*) FILTER (WHERE status = 'new')::int AS new, count(*) FILTER (WHERE status = 'new' AND received_at < now() - interval '1 day')::int AS old FROM ax_inbox"))[0];
-    res.json({ rows, counts: c });
+    res.json({ rows: await withDuplicates(rows), counts: c });
   } catch (e) { fail(res, e); }
 });
 
 router.get("/:id", view, async (req, res) => {
   try {
     const r = (await query("SELECT " + OUT + ", body FROM ax_inbox WHERE id = $1", [int(req.params.id)]))[0]; if (!r) throw missing("Inbox item");
-    res.json(r);
+    res.json((await withDuplicates([r]))[0]);
   } catch (e) { fail(res, e); }
 });
 

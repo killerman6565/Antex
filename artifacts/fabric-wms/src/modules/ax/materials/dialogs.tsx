@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { Btn, Field, Notice, inputCls } from "@/components/erp";
 import { axApi, fmtKg, fmtNum, send } from "../shared";
 import { Modal, useDebounced } from "../reports/kit";
+import { Advanced, useMode } from "../mode";
 import { printLotLabels } from "./label";
 
 // The five things the store does with raw material: receive (and print the label), issue, return, count.
-export type Lot = { id: number; label: string; lot: string; qty: number; qtyIn: number; location: string; supplier: string; po: string; status: string; receivedAt: string };
+export type Lot = { id: number; label: string; lot: string; qty: number; qtyIn: number; location: string; supplier: string; po: string; status: string; receivedAt: string; dyeLot?: string; pricePerKg?: number | null; deliveryNote?: string; heldReason?: string | null };
 export type Mat = { code: string; name: string; supplier?: string };
 const kgOk = (s: string) => { const n = Number(s.replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
 
@@ -18,7 +19,8 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
   const [mat, setMat] = useState<Mat | null>(preset || null); const [q, setQ] = useState(""); const dq = useDebounced(q);
   const [found, setFound] = useState<Mat[]>([]); const [supplier, setSupplier] = useState(preset?.supplier || ""); const [lot, setLot] = useState(""); const [kg, setKg] = useState("");
   const [loc, setLoc] = useState(locations[0] || "Raw store"); const [po, setPo] = useState(""); const [price, setPrice] = useState("");
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState<{ label: string; lot: string; qty: number; code: string; name: string } | null>(null);
+  const [dyeLot, setDyeLot] = useState(""); const [dn, setDn] = useState(""); const [inspect, setInspect] = useState(false); const [visual, setVisual] = useState("pass"); const [count, setCount] = useState("pass"); const [dnKg, setDnKg] = useState(""); const { mode } = useMode();
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState<{ label: string; lot: string; qty: number; code: string; name: string; status: string; problems: string[] } | null>(null);
   const [copies, setCopies] = useState("1"); const [printErr, setPrintErr] = useState("");
   useEffect(() => { if (mat || dq.trim().length < 2) { setFound([]); return; } let live = true; axApi<any>("/materials?show=all&limit=8&q=" + encodeURIComponent(dq.trim())).then((r) => { if (live) setFound(r.rows); }).catch(() => {}); return () => { live = false; }; }, [dq, mat]);
   const submit = async (e: React.FormEvent) => {
@@ -27,17 +29,19 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
     const p = price.trim() ? kgOk(price) : null; if (price.trim() && p === null) return setErr("The price must be a number, or leave it empty.");
     setBusy(true);
     try {
-      // shortcut: the price has no field on the lot yet, so it is written into the ledger note; upgrade when the server keeps a price on the lot.
-      const r = await axApi<any>("/materials/receive", send("POST", { code: mat.code, qty, lot: lot.trim(), location: loc, supplier: supplier.trim(), po: po.trim(), note: p !== null ? "Price R " + p + " per kg" : "" }));
-      setDone({ label: r.label, lot: r.lot, qty, code: mat.code, name: mat.name }); onDone();
+      const adv = mode === "advanced"; const dk = dnKg.trim() ? kgOk(dnKg) : null; if (adv && inspect && dnKg.trim() && dk === null) { setBusy(false); return setErr("The delivery note kg must be a number, or leave it empty."); }
+      const r = await axApi<any>("/materials/receive", send("POST", { code: mat.code, qty, lot: lot.trim(), location: loc, supplier: supplier.trim(), po: po.trim(), price: p ?? undefined,
+        ...(adv ? { dyeLot: dyeLot.trim(), deliveryNote: dn.trim(), inspection: inspect ? { visual, count, deliveryKg: dk ?? undefined } : undefined } : {}) }));
+      setDone({ label: r.label, lot: r.lot, qty, code: mat.code, name: mat.name, status: r.status, problems: r.problems || [] }); onDone();
     } catch (x: any) { setErr(x.message); }
     setBusy(false);
   };
   if (done) {
-    const print = () => { setPrintErr(""); const n = Math.max(1, Math.floor(Number(copies) || 1)); if (!printLotLabels({ label: done.label, code: done.code, name: done.name, lot: done.lot, kg: done.qty, supplier, location: loc, receivedAt: new Date().toISOString() }, n, labelSize)) setPrintErr("The print window was blocked. Allow pop-ups for this site and try again."); };
+    const print = () => { setPrintErr(""); const n = Math.max(1, Math.floor(Number(copies) || 1)); if (!printLotLabels({ label: done.label, code: done.code, name: done.name, lot: done.lot, dyeLot: dyeLot.trim(), kg: done.qty, supplier, location: loc, receivedAt: new Date().toISOString() }, n, labelSize)) setPrintErr("The print window was blocked. Allow pop-ups for this site and try again."); };
     return (
       <Modal title="Received" onClose={onClose}>
-        <p className="text-sm"><strong>{fmtKg(done.qty, 1)}</strong> of {done.name} is in stock as lot <strong>{done.lot}</strong> (label {done.label}).</p>
+        <p className="text-sm"><strong>{fmtKg(done.qty, 1)}</strong> of {done.name} is {done.status === "quarantine" ? "in quarantine" : "in stock"} as lot <strong>{done.lot}</strong> (label {done.label}).</p>
+        {done.status === "quarantine" && <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"><strong>Incoming inspection failed.</strong> It cannot be issued until a supervisor releases it or sends it back (Purchasing, Quarantine).{done.problems.map((x) => <div key={x}>{x}</div>)}</div>}
         <p className="mt-2 text-xs text-gray-500">Print a label for each pallet or carton and stick it on. Label size: {labelSize.replace("x", " x ")} mm.</p>
         <div className="mt-3 flex flex-wrap items-end gap-3"><Field label="Copies" className="w-24"><input className={inputCls} type="number" min={1} max={50} value={copies} onChange={(e) => setCopies(e.target.value)} /></Field><Btn type="button" onClick={print}>Print label</Btn></div>
         <Notice>{printErr}</Notice>
@@ -65,7 +69,24 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
           <Field label="Location"><select className={inputCls} value={loc} onChange={(e) => setLoc(e.target.value)}>{locations.map((l) => <option key={l}>{l}</option>)}</select></Field>
           <Field label="Purchase order (optional)"><input className={inputCls} value={po} onChange={(e) => setPo(e.target.value)} /></Field>
           <Field label="Price per kg in rand (optional)"><input className={inputCls} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Advanced>
+            <Field label="Dye lot (optional)"><input className={inputCls} value={dyeLot} onChange={(e) => setDyeLot(e.target.value)} /></Field>
+            <Field label="Delivery note number (optional)"><input className={inputCls} value={dn} onChange={(e) => setDn(e.target.value)} /></Field>
+          </Advanced>
         </div>
+        <Advanced>
+          <div className="rounded border border-gray-200 p-2">
+            <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={inspect} onChange={(e) => setInspect(e.target.checked)} /> Check this delivery now (incoming inspection)</label>
+            {inspect && (
+              <div className="mt-2 grid gap-3 sm:grid-cols-3">
+                <Field label="Looks right (visual)"><select className={inputCls} value={visual} onChange={(e) => setVisual(e.target.value)}><option value="pass">Pass</option><option value="fail">Fail</option></select></Field>
+                <Field label="Cartons counted"><select className={inputCls} value={count} onChange={(e) => setCount(e.target.value)}><option value="pass">Matches</option><option value="fail">Does not match</option></select></Field>
+                <Field label="Kg on the delivery note"><input className={inputCls} inputMode="decimal" value={dnKg} onChange={(e) => setDnKg(e.target.value)} /></Field>
+                <p className="text-xs text-gray-500 sm:col-span-3">A fail, or a weighed kg that is off the delivery note by more than the tolerance, puts the lot in quarantine until a supervisor decides.</p>
+              </div>
+            )}
+          </div>
+        </Advanced>
         <Actions busy={busy} label="Receive" onClose={onClose} />
       </form>
     </Modal>
@@ -74,21 +95,22 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
 
 // ---------------------------------------------------------------- issue (oldest lots first unless a lot is chosen)
 export function IssueDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; lots: Lot[]; jobs: { id: number; no: string; productCode: string; customer: string; metres: number }[]; onClose: () => void; onDone: () => void }) {
-  const [jobId, setJobId] = useState(""); const [machine, setMachine] = useState(""); const [kg, setKg] = useState(""); const [lotId, setLotId] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [used, setUsed] = useState<{ lot: string; kg: number }[] | null>(null);
-  const avail = lots.filter((l) => l.status === "in_stock" && l.qty > 0);
+  const [jobId, setJobId] = useState(""); const [machine, setMachine] = useState(""); const [kg, setKg] = useState(""); const [lotId, setLotId] = useState(""); const [dyeLot, setDyeLot] = useState(""); const [one, setOne] = useState(false); const { mode } = useMode(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [used, setUsed] = useState<{ lot: string; dyeLot?: string; kg: number }[] | null>(null);
+  const avail = lots.filter((l) => l.status === "in_stock" && l.qty > 0 && !l.heldReason);
+  const dyes = [...new Set(avail.map((l) => l.dyeLot || "").filter(Boolean))];
   const total = avail.reduce((s, l) => s + l.qty, 0);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(""); const qty = kgOk(kg);
     if (qty === null) return setErr("Enter the kg to issue."); if (qty > (lotId ? avail.find((l) => String(l.id) === lotId)?.qty || 0 : total) + 1e-9) return setErr("There is not that much on hand" + (lotId ? " in that lot." : ": " + fmtKg(total, 1) + "."));
     if (!jobId && !machine.trim()) return setErr("Choose the job, or write the machine it goes to.");
     setBusy(true);
-    try { const r = await axApi<any>("/materials/issue", send("POST", { code: mat.code, qty, jobId: jobId || undefined, machine: machine.trim(), lotId: lotId || undefined })); setUsed(r.lots); onDone(); } catch (x: any) { setErr(x.message); }
+    try { const r = await axApi<any>("/materials/issue", send("POST", { code: mat.code, qty, jobId: jobId || undefined, machine: machine.trim(), lotId: lotId || undefined, ...(mode === "advanced" ? { dyeLot: dyeLot || undefined, oneDyeLot: one || undefined } : {}) })); setUsed(r.lots); onDone(); } catch (x: any) { setErr(x.message); }
     setBusy(false);
   };
   if (used) return (
     <Modal title="Issued" onClose={onClose}>
-      <p className="text-sm">Taken from these lots, oldest first:</p>
-      <ul className="mt-2 space-y-1 text-sm">{used.map((u) => <li key={u.lot} className="flex justify-between rounded border border-gray-200 px-2 py-1"><span>{u.lot}</span><span className="tabular-nums">{fmtKg(u.kg, 2)}</span></li>)}</ul>
+      <p className="text-sm">Taken from these lots:</p>
+      <ul className="mt-2 space-y-1 text-sm">{used.map((u) => <li key={u.lot} className="flex justify-between rounded border border-gray-200 px-2 py-1"><span>{u.lot}{u.dyeLot ? " (dye lot " + u.dyeLot + ")" : ""}</span><span className="tabular-nums">{fmtKg(u.kg, 2)}</span></li>)}</ul>
       <div className="mt-4 flex justify-end"><Btn type="button" kind="plain" onClick={onClose}>Done</Btn></div>
     </Modal>
   );
@@ -101,8 +123,14 @@ export function IssueDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; lo
         {!jobId && <Field label="Machine"><input className={inputCls} value={machine} onChange={(e) => setMachine(e.target.value)} /></Field>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Kg to issue"><input className={inputCls} inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /></Field>
-          <Field label="Lot"><select className={inputCls} value={lotId} onChange={(e) => setLotId(e.target.value)}><option value="">Oldest first</option>{avail.map((l) => <option key={l.id} value={l.id}>{l.lot} ({fmtKg(l.qty, 1)})</option>)}</select></Field>
+          <Field label="Lot"><select className={inputCls} value={lotId} onChange={(e) => setLotId(e.target.value)}><option value="">Oldest first</option>{avail.map((l) => <option key={l.id} value={l.id}>{l.lot}{l.dyeLot ? " | dye lot " + l.dyeLot : ""} ({fmtKg(l.qty, 1)})</option>)}</select></Field>
         </div>
+        <Advanced>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Dye lot (optional)"><select className={inputCls} value={dyeLot} disabled={one} onChange={(e) => setDyeLot(e.target.value)}><option value="">Any dye lot</option>{dyes.map((d) => <option key={d}>{d}</option>)}</select></Field>
+            <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={one} onChange={(e) => { setOne(e.target.checked); if (e.target.checked) setDyeLot(""); }} /> Take it all from one dye lot (so the order does not mix shades)</label>
+          </div>
+        </Advanced>
         <Actions busy={busy} label="Issue" onClose={onClose} disabled={!avail.length} />
       </form>
     </Modal>
@@ -135,7 +163,7 @@ export function ReturnDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; l
 
 // ---------------------------------------------------------------- stock count: type what you counted for each lot, review the differences, then confirm
 export function CountDialog({ mat, lots, onClose, onDone }: { mat: Mat; lots: Lot[]; onClose: () => void; onDone: () => void }) {
-  const open = lots.filter((l) => l.status !== "quarantine");
+  const open = lots.filter((l) => l.status !== "quarantine" && !l.heldReason);
   const [vals, setVals] = useState<Record<number, string>>({}); const [review, setReview] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [saved, setSaved] = useState<number | null>(null);
   const counted = (l: Lot) => { const s = vals[l.id]; if (s === undefined || s.trim() === "") return null; const n = Number(s.replace(",", ".")); return Number.isFinite(n) && n >= 0 ? n : NaN; };
   const changes = open.map((l) => ({ l, c: counted(l) })).filter((x) => x.c !== null && !Number.isNaN(x.c) && Math.abs((x.c as number) - x.l.qty) >= 0.0005) as { l: Lot; c: number }[];

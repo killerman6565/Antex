@@ -2,35 +2,48 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, inputCls } from "@/components/erp";
 import { ProductBox, type Product } from "../orders/ProductBox";
-import { axApi, send, useLookups, fmtNum, minutesText, todaySA } from "../shared";
+import { axApi, send, useLookups, fmtNum, fmtM, minutesText, todaySA } from "../shared";
+import { Advanced, useMode } from "../mode";
 
-type Line = { key: number; code: string; product: Product | null; qty: string; note: string; hint?: string; candidates?: Product[] };
+type Line = { key: number; code: string; product: Product | null; qty: string; note: string; group: string; hint?: string; candidates?: Product[] };
+type Net = { freeM: number; fromStockM: number; toMakeM: number };
+type Alias = { id: number; alias: string; productCode: string; productName: string };
 type Quote = { ratePerHead: number; rateSource: string; machines: number; minutesOnOneHead: number };
 type Parsed = { customer: string; po: string; due: string; lines: { raw: string; productCode: string; qty: number | null; confidence: string; candidates: Product[] }[]; note: string };
 
 let nextKey = 1;
-const blank = (): Line => ({ key: nextKey++, code: "", product: null, qty: "", note: "" });
+const blank = (): Line => ({ key: nextKey++, code: "", product: null, qty: "", note: "", group: "" });
 
 function QuoteLine({ line }: { line: Line }) {
+  const { mode } = useMode();
   const { lookups, deptName } = useLookups();
-  const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState("");
+  const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState(""); const [net, setNet] = useState<Net | null>(null);
   const qty = Number(line.qty); const code = line.product?.code || "";
   useEffect(() => {
-    setQuote(null); setErr("");
+    setQuote(null); setErr(""); setNet(null);
     if (!code || !(qty > 0)) return;
     let live = true;
-    const t = setTimeout(() => axApi<Quote>("/plan/quote?product=" + encodeURIComponent(code) + "&metres=" + qty).then((q) => { if (live) setQuote(q); }).catch((e) => { if (live) setErr(e.message); }), 400);
+    // Advanced: take the finished stock off first, then ask the planner how long the rest takes
+    const t = setTimeout(async () => {
+      try {
+        const n = mode === "advanced" ? await axApi<Net>("/orders/stock-check?product=" + encodeURIComponent(code) + "&metres=" + qty) : null; if (live) setNet(n);
+        const make = n ? n.toMakeM : qty;
+        if (make > 0) { const q = await axApi<Quote>("/plan/quote?product=" + encodeURIComponent(code) + "&metres=" + make); if (live) setQuote(q); }
+      } catch (e: any) { if (live) setErr(e.message); }
+    }, 400);
     return () => { live = false; clearTimeout(t); };
-  }, [code, qty]);
+  }, [code, qty, mode]);
   const p = line.product; if (!p) return null;
   const ms = (lookups?.machines || []).filter((m) => m.dept === p.dept && m.kind === "production");
   const down = ms.filter((m) => m.status === "down").length;
   // shortcut: earliest finish = now + one-head time shared over the working machines, ignores queue already booked, use /plan for the real answer.
   const finish = quote && quote.machines > 0 ? new Date(Date.now() + (quote.minutesOnOneHead / quote.machines) * 60000) : null;
+  const when = (d: Date) => d.toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short" });
   return (
     <div className="mt-1 rounded bg-gray-50 px-2 py-1 text-xs text-gray-600">
+      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtM(net.fromStockM)} already in stock{net.toMakeM > 0 ? ", so only " + fmtM(net.toMakeM) + " to make" : ", so nothing needs making"}, earliest delivery {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.</div> : null}
       {deptName(p.dept)}, {ms.length} machine{ms.length === 1 ? "" : "s"}{down ? " (" + down + " down)" : ""}{p.packaging ? ", packed in " + p.packaging : ""}.
-      {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head{quote.machines > 1 ? ", about " + minutesText(quote.minutesOnOneHead / quote.machines) + " across " + quote.machines + " machines" : ""}.{finish ? " Earliest finish about " + finish.toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " (est.)." : ""}</span> : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
+      {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head{quote.machines > 1 ? ", about " + minutesText(quote.minutesOnOneHead / quote.machines) + " across " + quote.machines + " machines" : ""}.{finish ? " Earliest finish about " + finish.toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " (est.)." : ""}</span> : net && net.toMakeM === 0 ? null : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
     </div>
   );
 }
@@ -44,6 +57,9 @@ export default function OrderNew(_p: any) {
   const [pasteOpen, setPasteOpen] = useState(false); const [paste, setPaste] = useState(""); const [parsedNote, setParsedNote] = useState("");
   const [err, setErr] = useState(""); const [info, setInfo] = useState(""); const [busy, setBusy] = useState(false); const [bad, setBad] = useState<Set<number>>(new Set());
   const source = useRef<"back_office" | "pasted">("back_office");
+  const { mode } = useMode(); const adv = mode === "advanced";
+  const inboxId = useRef<number>(Number(new URLSearchParams(window.location.search).get("inbox")) || 0);
+  const [inboxNote, setInboxNote] = useState(""); const [files, setFiles] = useState<File[]>([]); const [aliases, setAliases] = useState<Alias[]>([]); const [newAlias, setNewAlias] = useState("");
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const focusLine = (key: number) => setTimeout(() => (document.querySelector('[data-line="' + key + '"][data-role="product"]') as HTMLElement | null)?.focus(), 30);
 
@@ -68,15 +84,38 @@ export default function OrderNew(_p: any) {
     } catch (e: any) { setErr(e.message); }
   };
 
+  const fillFrom = async (r: Parsed) => {
+    if (r.customer) { setCustomer(r.customer); setStock(false); }
+    if (r.po) setPo(r.po); if (r.due) setDue(r.due);
+    const ls: Line[] = await Promise.all(r.lines.map(async (l) => { const p = l.productCode ? await loadProduct(l.productCode) : null; return { ...blank(), code: l.productCode, product: p, qty: l.qty ? String(l.qty) : "", hint: l.confidence === "guess" ? "Guessed from: " + l.raw : l.confidence === "none" ? "Not sure: " + l.raw : "", candidates: p ? undefined : l.candidates }; }));
+    if (ls.length) setLines(ls); source.current = "pasted"; setParsedNote(r.note + (ls.length ? "" : " No products were recognised."));
+  };
+  // /orders/new?inbox=ID fills the form from that inbox request; saving marks it as made into an order
+  useEffect(() => {
+    const id = inboxId.current; if (!id) return;
+    axApi<{ subject: string; from: string; status: string; parsed: Parsed | null; duplicates?: { kind: string; no: string }[] }>("/inbox/" + id).then(async (i) => {
+      if (i.status !== "new") { setErr("That request was already handled."); inboxId.current = 0; return; }
+      setInboxNote("From the inbox: " + (i.subject || "(no subject)") + (i.from ? " (" + i.from + ")" : "") + "." + (i.duplicates && i.duplicates.length ? " Same customer and PO as " + i.duplicates.map((d) => d.no).join(", ") + ": check it is not a duplicate." : ""));
+      if (i.parsed) await fillFrom(i.parsed);
+    }).catch((e) => { setErr(e.message); inboxId.current = 0; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const loadAliases = () => { if (!customer.trim() || stock) { setAliases([]); return; } axApi<Alias[]>("/orders/aliases?customer=" + encodeURIComponent(customer.trim())).then(setAliases).catch(() => setAliases([])); };
+  useEffect(() => { if (!adv) return; const t = setTimeout(loadAliases, 400); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer, stock, adv]);
+  const addAlias = async (l: Line) => {
+    if (!l.product || !newAlias.trim()) { setErr("Pick the product on a line and type the customer's code."); return; }
+    try { await axApi("/orders/aliases", send("POST", { customer: customer.trim(), productCode: l.product.code, alias: newAlias.trim() })); setNewAlias(""); setInfo("Saved. Next time " + customer.trim() + " can use that code."); loadAliases(); } catch (e: any) { setErr(e.message); }
+  };
+  const groupSame = () => setLines((ls) => ls.map((l) => (l.product && ls.filter((x) => x.product?.code === l.product!.code).length > 1 ? { ...l, group: "G-" + l.product.code } : l)));
+  const pickFiles = (fl: FileList | null) => { const a = Array.from(fl || []); const big = a.find((f) => f.size > 1_500_000); if (big) { setErr(big.name + " is too big (1.5 MB at most)."); return; } setFiles((x) => [...x, ...a]); };
+  const b64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Could not read " + f.name)); r.readAsDataURL(f); });
+
   const parse = async () => {
     setErr(""); setInfo(""); setBusy(true);
     try {
       const r = await axApi<Parsed>("/orders/parse", send("POST", { text: paste }));
-      if (r.customer) { setCustomer(r.customer); setStock(false); }
-      if (r.po) setPo(r.po); if (r.due) setDue(r.due);
-      const ls: Line[] = await Promise.all(r.lines.map(async (l) => { const p = l.productCode ? await loadProduct(l.productCode) : null; return { ...blank(), code: l.productCode, product: p, qty: l.qty ? String(l.qty) : "", note: "", hint: l.confidence === "guess" ? "Guessed from: " + l.raw : l.confidence === "none" ? "Not sure: " + l.raw : "", candidates: p ? undefined : l.candidates }; }));
-      if (ls.length) setLines(ls); source.current = "pasted"; setParsedNote(r.note + (ls.length ? "" : " No products were recognised."));
-      setPasteOpen(false);
+      await fillFrom(r); setPasteOpen(false);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
@@ -90,8 +129,13 @@ export default function OrderNew(_p: any) {
     if (badKeys.size) { setErr("Every line needs a product from the list and metres above zero. Lines to fix are marked in red."); return; }
     if (due && due < todaySA() && !window.confirm("The due date is in the past. Save anyway?")) return;
     setBusy(true);
+    if (!stock && po.trim()) { try { const d = await axApi<{ no: string }[]>("/orders/duplicate?customer=" + encodeURIComponent(customer.trim()) + "&po=" + encodeURIComponent(po.trim())); if (d.length && !window.confirm("There is already an order with this customer and PO number (" + d.map((x) => x.no).join(", ") + "). Save another one anyway?")) { setBusy(false); return; } } catch { /* the check is a help, not a gate */ } }
     try {
-      const r = await axApi<{ id: number; no: string }>("/orders", send("POST", { customer: stock ? "" : customer.trim(), stockOrder: stock, po: po.trim(), due: due || null, notes: notes.trim(), source: source.current, lines: used.map((l) => ({ productCode: l.product!.code, qty: Number(l.qty), notes: l.note.trim() })) }));
+      const r = await axApi<{ id: number; no: string }>("/orders", send("POST", { customer: stock ? "" : customer.trim(), stockOrder: stock, po: po.trim(), due: due || null, notes: notes.trim(), source: source.current, lines: used.map((l) => ({ productCode: l.product!.code, qty: Number(l.qty), notes: l.note.trim(), groupTag: l.group.trim(), customerCode: l.product!.alias || "" })) }));
+      let left = "";
+      if (inboxId.current) { try { await axApi("/inbox/" + inboxId.current + "/converted", send("POST", { orderId: r.id })); } catch (e: any) { left += " The inbox request could not be marked as done: " + e.message; } }
+      for (const f of files) { try { await axApi("/orders/" + r.id + "/files", send("POST", { name: f.name, mime: f.type, data: await b64(f) })); } catch (e: any) { left += " " + f.name + " was not attached: " + e.message; } }
+      if (left) { setErr("Order " + r.no + " is saved." + left); setBusy(false); setTimeout(() => go("/orders/" + r.id), 2500); return; }
       go("/orders/" + r.id);
     } catch (e: any) { setErr(e.message); setBusy(false); }
   };
@@ -127,6 +171,7 @@ export default function OrderNew(_p: any) {
             <span className="ml-3 text-xs text-gray-500">Nothing is saved until you press Save order.</span>
           </div>
         )}
+        {inboxNote && <p className="mt-2 rounded bg-blue-50 p-2 text-sm text-blue-900">{inboxNote}</p>}
         {parsedNote && <p className="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900">{parsedNote}</p>}
       </Card>
 
@@ -136,7 +181,7 @@ export default function OrderNew(_p: any) {
             <div key={l.key} className={"rounded border p-2 " + (bad.has(l.key) ? "border-red-400 bg-red-50" : "border-gray-200")}>
               <div className="grid items-end gap-2 md:grid-cols-[1.5rem_1fr_9rem_12rem_auto]">
                 <div className="pb-2 text-sm text-gray-500">{n + 1}</div>
-                <Field label="Product"><ProductBox id={l.key} code={l.code} product={l.product} autoFocus={n === 0} onCode={(s) => set(l.key, { code: s, product: null })} onPick={(p) => { set(l.key, { product: p, code: p.code, candidates: undefined, hint: "" }); setTimeout(() => (document.querySelector('[data-line="' + l.key + '"][data-role="qty"]') as HTMLElement | null)?.focus(), 30); }} /></Field>
+                <Field label="Product"><ProductBox customer={adv && !stock ? customer.trim() : undefined} id={l.key} code={l.code} product={l.product} autoFocus={n === 0} onCode={(s) => set(l.key, { code: s, product: null })} onPick={(p) => { set(l.key, { product: p, code: p.code, candidates: undefined, hint: "" }); setTimeout(() => (document.querySelector('[data-line="' + l.key + '"][data-role="qty"]') as HTMLElement | null)?.focus(), 30); }} /></Field>
                 <Field label={"Quantity (" + (l.product?.unit || "m") + ")"}>
                   <input data-line={l.key} data-role="qty" type="number" min="0" step="any" inputMode="decimal" className={inputCls} value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} />
@@ -147,13 +192,26 @@ export default function OrderNew(_p: any) {
               {l.hint && <p className="mt-1 text-xs text-amber-800">{l.hint}</p>}
               {l.candidates && l.candidates.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs">Did you mean: {l.candidates.map((c) => <button key={c.code} type="button" className="rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50" onClick={() => set(l.key, { product: c, code: c.code, candidates: undefined, hint: "" })}>{c.code} {c.name}</button>)}</div>}
               <QuoteLine line={l} />
+              <Advanced><div className="mt-2 grid items-end gap-2 sm:grid-cols-[14rem_auto]"><Field label="Run together with other lines (group tag, optional)"><input className={inputCls} maxLength={30} value={l.group} placeholder="e.g. SETUP-A" onChange={(e) => set(l.key, { group: e.target.value })} /></Field>{customer.trim() && l.product ? <span className="mb-2 text-xs text-gray-500">Customer codes on file for {l.product.code}: {aliases.filter((a) => a.productCode === l.product!.code).map((a) => a.alias).join(", ") || "none"}</span> : null}</div></Advanced>
             </div>
           ))}
         </div>
-        <Btn kind="plain" className="mt-3" onClick={addLine}>Add a line</Btn>
+        <div className="mt-3 flex flex-wrap gap-2"><Btn kind="plain" onClick={addLine}>Add a line</Btn><Advanced><Btn kind="plain" onClick={groupSame}>Group lines of the same product</Btn></Advanced></div>
+        <Advanced><p className="mt-2 text-xs text-gray-500">A group tag is kept on the lines and on their jobs so the planner can run lines of the same product and set-up together. The planning board does not group by it yet.</p></Advanced>
         <p className="mt-2 text-xs text-gray-500">Heads cannot be set on an order line: the planner chooses machines and heads. Each line becomes one job in its department's queue.</p>
       </Card>
 
+      <Advanced>
+        {customer.trim() && !stock ? <Card title={"Customer's own product codes for " + customer.trim()} className="mt-3">
+          <p className="mb-2 text-xs text-gray-600">Their code is searched when you type in a product box, and is printed on labels and delivery notes. To add one: pick the product on a line, type their code, press Save code.</p>
+          <div className="flex flex-wrap items-end gap-2"><Field label="Their code"><input className={inputCls} value={newAlias} onChange={(e) => setNewAlias(e.target.value)} /></Field>{lines.filter((l) => l.product).slice(0, 1).map((l) => <Btn key={l.key} kind="plain" onClick={() => void addAlias(l)}>Save code for {l.product!.code}</Btn>)}</div>
+          {aliases.length ? <ul className="mt-2 text-sm">{aliases.map((a) => <li key={a.id} className="flex items-center gap-3"><b>{a.alias}</b> is {a.productCode} <span className="text-gray-500">{a.productName}</span><button type="button" className="text-xs text-red-700 underline" onClick={async () => { try { await axApi("/orders/aliases/" + a.id, send("DELETE")); loadAliases(); } catch (e: any) { setErr(e.message); } }}>Remove</button></li>)}</ul> : null}
+        </Card> : null}
+        <Card title="Customer PO and other files" className="mt-3">
+          <label className="text-sm">Attach the PO or any file (1.5 MB each at most)<input type="file" multiple className="mt-1 block text-sm" onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} /></label>
+          {files.length ? <ul className="mt-2 text-sm">{files.map((f, i) => <li key={i}>{f.name} <button type="button" className="text-xs text-red-700 underline" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button></li>)}</ul> : null}
+        </Card>
+      </Advanced>
       <Card className="mt-3"><Field label="Order note (optional)"><textarea className={inputCls + " h-16"} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} /></Field></Card>
 
       <div className="fixed inset-x-0 bottom-0 z-10 flex justify-end gap-2 border-t border-gray-200 bg-white p-3">

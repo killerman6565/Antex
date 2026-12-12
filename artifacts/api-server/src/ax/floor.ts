@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay } from "@workspace/production-calc/antex";
+import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, planStatus } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
 import { recalcDept, loadCtx } from "./engine";
 
@@ -47,7 +47,7 @@ router.post("/language", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- machine tiles
-const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\"";
+const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\"";
 
 /** One tile per machine: what it is doing now, what is stopped, what comes next. */
 export async function tiles(dept: string, machine = ""): Promise<any[]> {
@@ -55,17 +55,22 @@ export async function tiles(dept: string, machine = ""): Promise<any[]> {
   const mach = [...ctx.machines.values()].filter((m: any) => m.kind !== "packing" && (!dept || m.dept === dept) && (!machine || m.code === machine)).sort((a: any, b: any) => a.sort - b.sort);
   if (!mach.length) return [];
   const codes = mach.map((m: any) => m.code);
-  const [jobs, stops, runs] = await Promise.all([
+  const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
+  const [jobs, stops, runs, bds] = await Promise.all([
     query("SELECT " + JOBCOLS + " FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.machine = ANY($1::text[]) AND j.status IN ('planned','ready','running','stopped','draft') ORDER BY j.seq", [codes]),
     query("SELECT id, machine, scope, lane, reason, off_standard AS \"offStandard\", operator, started_at AS \"startedAt\", job_id AS \"jobId\" FROM ax_stops WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
     query("SELECT r.job_id AS \"jobId\", r.machine, r.operator, r.started_at AS \"startedAt\" FROM ax_runs r WHERE r.machine = ANY($1::text[]) AND r.ended_at IS NULL", [codes]),
+    query("SELECT id, machine, failure_mode AS \"failureMode\", started_at AS \"startedAt\" FROM ax_breakdowns WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
   ]);
   return mach.map((m: any) => {
     const mj = jobs.filter((j: any) => j.machine === m.code), ms = stops.filter((s: any) => s.machine === m.code), mr = runs.filter((r: any) => r.machine === m.code);
     const running = mj.filter((j: any) => j.status === "running" || j.status === "stopped").map((j: any) => ({ ...j, operator: (mr.find((r: any) => r.jobId === j.id) || {}).operator || "", since: (mr.find((r: any) => r.jobId === j.id) || {}).startedAt || null }));
     const machineStop = ms.find((s: any) => s.scope === "machine");
     const state = m.status === "down" ? "down" : machineStop ? "stopped" : running.some((j: any) => j.status === "running") ? "running" : running.length ? "paused" : "idle";
-    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
+    // the same risk word the TV uses (server side, from planned finish and due date), so the tablet colour and the TV agree
+    const cur = running.find((j: any) => j.status === "running") || running[0];
+    const risk = cur ? planStatus(cur.plannedEnd ? new Date(cur.plannedEnd) : null, cur.due ? String(cur.due).slice(0, 10) : cur.orderDue ? String(cur.orderDue).slice(0, 10) : null, pack, buf) : "no_date";
+    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
   });
 }
 router.get("/machines", view, async (req, res) => { try { res.json(await tiles(text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
@@ -285,7 +290,9 @@ router.get("/operator/:clock", view, async (req, res) => {
     const p = (await query("SELECT clock, name FROM ax_people WHERE clock = $1", [req.params.clock]))[0]; if (!p) throw missing("Person");
     const rows = await query("SELECT DISTINCT r.machine FROM ax_runs r WHERE r.ended_at IS NULL AND r.operator LIKE $1", [p.clock + " %"]);
     const today = await query("SELECT coalesce(sum(metres),0)::float AS m FROM ax_output WHERE operator LIKE $1 AND at > now() - interval '12 hours'", [p.clock + " %"]);
-    res.json({ clock: p.clock, name: p.name, machines: rows.map((r: any) => r.machine), metresToday: r1(today[0].m) });
+    // the machines the supervisor gave this person for today (see /care/assignments); the tablet shows these as "my machines" first
+    const asg = await query("SELECT machine, shift FROM ax_assignments WHERE day = $1 AND operator = $2 ORDER BY machine", [saDay(new Date()), p.clock]);
+    res.json({ clock: p.clock, name: p.name, machines: rows.map((r: any) => r.machine), assigned: asg.map((a: any) => a.machine), metresToday: r1(today[0].m) });
   } catch (e) { fail(res, e); }
 });
 

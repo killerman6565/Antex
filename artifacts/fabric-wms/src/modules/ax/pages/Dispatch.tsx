@@ -4,6 +4,9 @@ import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/er
 import { axApi, send, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
 import { Dialog } from "../packing/ui";
+import { Advanced } from "../mode";
+import OrderLoad from "../packing/OrderLoad";
+import Sign from "../packing/Sign";
 import type { Unit } from "../types";
 
 type Past = { id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number };
@@ -15,7 +18,7 @@ export default function Dispatch({ id }: { id?: string }) {
 
 // ---------------------------------------------------------------- one delivery note
 function OneNote({ id }: { id: string }) {
-  const { data, err } = useLoad<Doc>(() => axApi("/dispatch/" + encodeURIComponent(id)), [id]);
+  const { data, err, reload } = useLoad<Doc>(() => axApi("/dispatch/" + encodeURIComponent(id)), [id]);
   const [msg, setMsg] = useState("");
   const out = (ok: boolean) => setMsg(ok ? "" : "It did not print: a pop-up was blocked. Allow pop-ups for this site and try again.");
   return (
@@ -28,10 +31,13 @@ function OneNote({ id }: { id: string }) {
       {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
       {data ? (
         <>
+          <Advanced>{data.lines && data.lines.length ? <div className="mb-3"><h2 className="mb-1 font-semibold">Order {data.orderNo}: ordered, sent and still to come</h2><Table head={["Line", "Product", "Ordered", "Sent before", "On this note", "Short"]} empty="">{data.lines.map((l) => <tr key={l.lineNo} className="border-t border-gray-100"><td className="p-2">{l.lineNo}</td><td className="p-2">{l.productCode}{l.customerCode ? <span className="text-xs text-blue-800"> (their code {l.customerCode})</span> : null}</td><td className="p-2">{fmtM(l.orderedM)}</td><td className="p-2">{fmtM(l.earlierM)}</td><td className="p-2">{fmtM(l.loadedM)}</td><td className={"p-2 " + (l.shortM > 0 ? "font-medium text-amber-800" : "")}>{l.shortM > 0 ? fmtM(l.shortM) + " short" : l.overM > 0 ? fmtM(l.overM) + " over" : "complete"}</td></tr>)}</Table></div> : null}
+            <p className="mb-3 text-sm text-gray-600">{[data.mode === "collection" ? "Collection" : "Delivery", data.address && "To: " + data.address, data.vehicle && "Vehicle: " + data.vehicle, data.driver && "Driver: " + data.driver, data.signedBy && "Signed by " + data.signedBy].filter(Boolean).join(" · ")}{data.signedCopyName ? <> · <a className="text-primary underline" href={"/api/ax/dispatch/" + data.id + "/signed-copy"}>Signed copy: {data.signedCopyName}</a></> : null}</p></Advanced>
           <p className="mb-3 text-sm text-gray-600">{[data.courier && "Courier: " + data.courier, data.waybill && "Waybill: " + data.waybill, data.note && "Note: " + data.note, "Made by " + data.createdBy].filter(Boolean).join(" · ")}</p>
           <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
             {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
           </Table>
+          <Advanced><div className="mt-4"><Sign dispatchId={data.id} already={data.signedBy} onSaved={reload} /></div></Advanced>
         </>
       ) : null}
     </div>
@@ -87,6 +93,7 @@ function NewNote() {
   return (
     <div>
       <PageHead title="Dispatch" sub="Load boxes and pieces, make the delivery note, print it." />
+      <Advanced><OrderLoad onDone={() => { avail.reload(); past.reload(); sum.reload(); }} /></Advanced>
       <Notice>{err || avail.err || past.err}</Notice>
       {made ? (
         <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">

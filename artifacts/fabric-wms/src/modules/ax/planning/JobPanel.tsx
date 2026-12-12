@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { Btn, Field, Notice, inputCls } from "@/components/erp";
 import { axApi, send, fmtM, fmtDateTime, minutesText, RiskPill, dueDay } from "../shared";
+import { Advanced } from "../mode";
 import { MOVABLE, finishVsDue, type PJob } from "./axis";
 import { RATE_SRC } from "./Gantt";
 
@@ -87,14 +88,14 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
               <div className="flex gap-2"><Btn kind="plain" disabled={busy || !job.machine} onClick={() => run(p + "/move", "POST", { dir: "up" }, job.no + " moved earlier.")}>Earlier</Btn><Btn kind="plain" disabled={busy || !job.machine} onClick={() => run(p + "/move", "POST", { dir: "down" }, job.no + " moved later.")}>Later</Btn></div>
               <p className="mt-1 text-[11px] text-gray-500">The start time follows the order of the jobs, so a start time cannot be typed in. Move the job up or down instead.</p>
             </div>
-            {job.kind === "main" && <div>
+            {job.kind === "main" && <Advanced><div>
               <Field label="Heads to use"><input className={inputCls} type="number" min={1} max={chosen?.heads || caps?.find((c) => c.code === job.machine)?.heads || undefined} value={heads} onChange={(e) => setHeads(e.target.value)} /></Field>
               <Btn className="mt-1.5" kind="plain" disabled={busy || !heads || Number(heads) === job.heads || Number(heads) < 1} onClick={() => run(p, "PUT", { heads: Number(heads) }, "Heads changed to " + heads + ".")}>Change heads</Btn>
-            </div>}
-            {job.kind === "main" && <div>
+            </div></Advanced>}
+            {job.kind === "main" && <Advanced><div>
               <Field label="Split across machines: metres to keep on this job"><input className={inputCls} type="number" min={1} max={job.metres - 1} value={keep} onChange={(e) => setKeep(e.target.value)} placeholder={"less than " + job.metres} /></Field>
               <Btn className="mt-1.5" kind="plain" disabled={busy || !keep} onClick={() => run(p + "/split", "POST", { metres: Number(keep) }, "Split done: the rest is a new job in the queue. Put it on another machine.")}>Split</Btn>
-            </div>}
+            </div></Advanced>}
             <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
               {job.machine && job.kind === "main" && (ask === "unassign" ? <span className="flex items-center gap-2 text-xs">Take off {job.machine}?<Btn kind="danger" disabled={busy} onClick={() => run(p + "/unassign", "POST", {}, job.no + " is back in the queue.")}>Yes, unassign</Btn><Btn kind="plain" onClick={() => setAsk("")}>No</Btn></span> : <Btn kind="plain" disabled={busy} onClick={() => setAsk("unassign")}>Unassign</Btn>)}
               {ask === "cancel" ? <span className="flex items-center gap-2 text-xs">Cancel {job.no}? This cannot be undone.<Btn kind="danger" disabled={busy} onClick={() => run(p + "/cancel", "POST", {}, job.no + " cancelled.")}>Yes, cancel job</Btn><Btn kind="plain" onClick={() => setAsk("")}>No</Btn></span> : <Btn kind="danger" disabled={busy} onClick={() => setAsk("cancel")}>Cancel job</Btn>}

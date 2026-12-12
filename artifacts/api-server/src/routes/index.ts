@@ -49,6 +49,8 @@ router.use("/ai", async (req, res, next) => {
 });
 // Antex order inbox: a forwarding rule on the order mailboxes posts here with the key in AX_INBOX_KEY (checked in the handler; off when unset).
 router.post("/ax/inbox/ingest", async (req, res, next) => { try { (await import("../ax/inbox")).ingest(req, res); } catch (e) { next(e); } });
+// Antex customer status page: read only, one customer's open orders, behind a long random token the office makes and can revoke.
+router.get("/ax/public/status/:token", async (req, res, next) => { try { (await import("../ax/orders")).publicStatus(req, res); } catch (e) { next(e); } });
 router.use((req, res, next) => {
   if (
     req.path === "/storage/public-objects" ||

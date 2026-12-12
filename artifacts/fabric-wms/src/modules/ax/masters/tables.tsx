@@ -11,7 +11,8 @@ type Props = { lk: Lookups; reloadLk: () => void };
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", ".")));
 
 // ---------------------------------------------------------------- machines
-const headsEst = (m: Machine) => /est\./i.test(m.name) || /estimate/i.test(m.notes || "");
+// est comes from the server (the head count has not been confirmed); the older "est." in the name or note still counts.
+const headsEst = (m: Machine) => (m as Machine & { est?: boolean }).est === true || /est\./i.test(m.name) || /estimate/i.test(m.notes || "");
 export function Machines({ lk, reloadLk }: Props) {
   const { data, err, reload } = useLoad<Machine[]>(() => axApi("/machines"), []);
   const [q, setQ] = useState(""); const [dept, setDept] = useState(""); const [edit, setEdit] = useState<Machine | "new" | null>(null);
@@ -49,11 +50,11 @@ function EditMachine({ m, lk, groups, onClose, onSaved }: { m: Machine | null; l
   const save = () => s.run(async () => {
     body();
     if (!m) { if (!f.code.trim()) throw new Error("A code is required."); await axApi("/machines", send("POST", { code: f.code.trim(), name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, notes: f.notes.trim() })); }
-    else await axApi("/machines/" + encodeURIComponent(m.code), send("PUT", { name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, status: f.status, active: f.active, notes: f.notes.trim() }));
+    else await axApi("/machines/" + encodeURIComponent(m.code), send("PUT", { name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, status: f.status, active: f.active, notes: f.notes.trim(), ...(m && heads !== m.heads ? { est: false } : {}) }));
     onSaved(); onClose();
   });
   // Confirming heads drops the "est." from the name and the note, so the machine stops being marked as an estimate.
-  const confirm = () => s.run(async () => { body(); const clean = f.name.replace(/\s*\(\s*\d+\s*heads?,?\s*est\.?\s*\)/i, " (" + heads + " heads)").replace(/,?\s*est\.?/i, ""); await axApi("/machines/" + encodeURIComponent(m!.code), send("PUT", { name: clean, heads, notes: /estimate/i.test(f.notes) ? "" : f.notes })); onSaved(); onClose(); });
+  const confirm = () => s.run(async () => { body(); const clean = f.name.replace(/\s*\(\s*\d+\s*heads?,?\s*est\.?\s*\)/i, " (" + heads + " heads)").replace(/,?\s*est\.?/i, ""); await axApi("/machines/" + encodeURIComponent(m!.code), send("PUT", { name: clean, heads, est: false, notes: /estimate/i.test(f.notes) ? "" : f.notes })); onSaved(); onClose(); });
   return (
     <Modal title={m ? "Edit " + m.code : "Add a machine"} onClose={onClose}>
       <Notice>{s.err}</Notice>
@@ -161,7 +162,7 @@ export function Packaging({ lk, reloadLk }: Props) {
 }
 function PackRow({ p, onSaved }: { p: Lookups["packaging"][number]; onSaved: () => void }) {
   const [f, setF] = useState({ name: p.name, tareG: String(p.tareG), defaultM: String(p.defaultM), canHold: p.canHold }); const s = useSaver(); const [ok, setOk] = useState(false);
-  const est = PLACEHOLDER_TARE[p.key] === p.tareG;
+  const est = (p as { est?: boolean }).est !== false && PLACEHOLDER_TARE[p.key] === p.tareG;
   const save = () => s.run(async () => { const t = num(f.tareG), d = num(f.defaultM); if (!f.name.trim() || !(t >= 0) || !(d >= 0)) throw new Error("Check the name and the numbers."); await axApi("/packaging/" + p.key, send("PUT", { name: f.name.trim(), tareG: t, defaultM: d, canHold: f.canHold })); setOk(true); onSaved(); });
   return (
     <tr className="border-t border-gray-100 align-top">
@@ -169,7 +170,7 @@ function PackRow({ p, onSaved }: { p: Lookups["packaging"][number]; onSaved: () 
       <td className={td}><input aria-label={"Empty weight of " + p.name} className={inputCls + " !w-24"} inputMode="decimal" value={f.tareG} onChange={(e) => { setOk(false); setF({ ...f, tareG: e.target.value }); }} />{est && <Est title="A placeholder weight. Weigh an empty one and type the real figure." />}</td>
       <td className={td}><input aria-label={"Default metres of " + p.name} className={inputCls + " !w-24"} inputMode="decimal" value={f.defaultM} onChange={(e) => { setOk(false); setF({ ...f, defaultM: e.target.value }); }} /></td>
       <td className={td}><input type="checkbox" aria-label={p.name + " can hold other units"} checked={f.canHold} onChange={(e) => { setOk(false); setF({ ...f, canHold: e.target.checked }); }} /></td>
-      <td className={td}><Btn kind="plain" type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : ok ? "Saved" : "Save"}</Btn></td>
+      <td className={td}><Btn kind="plain" type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : ok ? "Saved" : "Save"}</Btn>{est && <Btn kind="plain" type="button" disabled={s.busy} onClick={() => s.run(async () => { await axApi("/packaging/" + p.key, send("PUT", { est: false })); onSaved(); })}>Weight is right: confirm</Btn>}</td>
     </tr>
   );
 }
@@ -204,7 +205,7 @@ export function Reasons({ lk, reloadLk }: Props) {
       </div>
       <Notice>{err || s.err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
-        <Table head={["Reason", "Department", kind === "stop" ? "Off standard" : "", "Active", ""]} empty="No reasons of this kind.">
+        <Table head={["Reason", "Department", kind === "stop" ? "Off standard" : "", ...(kind === "reject" ? ["Shown on the tablet in"] : []), "Active", ""]} empty="No reasons of this kind.">
           {(data || []).filter((r) => r.kind === kind).map((r) => <ReasonRow key={r.id + r.name + r.active + r.dept + r.offStandard} r={r} lk={lk} onSaved={done} />)}
         </Table>
       )}
@@ -212,13 +213,14 @@ export function Reasons({ lk, reloadLk }: Props) {
   );
 }
 function ReasonRow({ r, lk, onSaved }: { r: Reason; lk: Lookups; onSaved: () => void }) {
-  const [f, setF] = useState({ name: r.name, dept: r.dept, offStandard: r.offStandard, active: r.active }); const s = useSaver();
-  const save = () => s.run(async () => { if (!f.name.trim()) throw new Error("A reason needs a name."); await axApi("/reasons/" + r.id, send("PUT", { name: f.name.trim(), dept: f.dept, offStandard: f.offStandard, active: f.active })); onSaved(); });
+  const [f, setF] = useState({ name: r.name, dept: r.dept, offStandard: r.offStandard, active: r.active, depts: (r as Reason & { depts?: string[] }).depts || [] }); const s = useSaver();
+  const save = () => s.run(async () => { if (!f.name.trim()) throw new Error("A reason needs a name."); await axApi("/reasons/" + r.id, send("PUT", { name: f.name.trim(), dept: f.dept, offStandard: f.offStandard, active: f.active, ...(r.kind === "reject" ? { depts: f.depts } : {}) })); onSaved(); });
   return (
     <tr className={"border-t border-gray-100 " + (r.active ? "" : "text-gray-400")}>
       <td className={td}><input aria-label="Reason" className={inputCls + " !w-56"} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />{s.err && <div className="text-xs text-red-700" role="alert">{s.err}</div>}</td>
       <td className={td}><select aria-label={"Department for " + r.name} className={inputCls + " !w-40"} value={f.dept} onChange={(e) => setF({ ...f, dept: e.target.value })}><option value="">All departments</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></td>
       <td className={td}>{r.kind === "stop" && <input type="checkbox" aria-label={"Off standard: " + r.name} checked={f.offStandard} onChange={(e) => setF({ ...f, offStandard: e.target.checked })} />}</td>
+      {r.kind === "reject" && <td className={td}><div className="flex flex-wrap gap-2 text-xs">{lk.departments.map((d) => <label key={d.key} className="flex items-center gap-1"><input type="checkbox" aria-label={d.name + " uses " + r.name} checked={f.depts.includes(d.key)} onChange={(e) => setF({ ...f, depts: e.target.checked ? [...f.depts, d.key] : f.depts.filter((x) => x !== d.key) })} />{d.name}</label>)}</div></td>}
       <td className={td}><input type="checkbox" aria-label={"Active: " + r.name} checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /></td>
       <td className={td}><Btn kind="plain" type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : "Save"}</Btn></td>
     </tr>

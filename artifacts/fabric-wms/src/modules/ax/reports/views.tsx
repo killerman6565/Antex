@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
+import { Link } from "wouter";
 import { Card, Notice, Table } from "@/components/erp";
 import { Stat, axApi, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR } from "../shared";
 import { AsAtStamp, Columns, CsvButton, HBars, Pareto, useReport, type CsvSpec } from "./kit";
@@ -99,7 +100,7 @@ export function RejectsView(p: ViewProps) {
   const csv: CsvSpec | null = d ? { name: "antex-rejects", head: ["Section", "Name", "Kg", "Entries", "Reject rate %", "Target %"], rows: [
     ...d.byDept.map((x: any) => ["Department", p.deptName(x.dept), x.kg, x.n, x.pct, x.target ?? ""]), ...d.byReason.map((x: any) => ["Reason", x.reason, x.kg, x.n, "", ""]),
     ...d.byMachine.map((x: any) => ["Machine", x.machine, x.kg, x.n, "", ""]), ...d.daily.map((x: any) => ["Day", x.day, x.kg, x.n, "", ""])] } : null;
-  const over = d ? d.weekly.byDept.filter((x: any) => x.over) : [];
+  const over = d ? d.weekly.byMachine.filter((x: any) => x.over) : []; // the weekly cap is checked for each machine
   return (
     <Frame rep={rep} csv={csv}>
       {d && (
@@ -107,8 +108,8 @@ export function RejectsView(p: ViewProps) {
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Rejected" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
             <Stat label="Knitting reject rate" value={(d.byDept.find((x: any) => x.dept === "knitting")?.pct ?? 0) + "%"} sub={"Target " + (d.byDept.find((x: any) => x.target)?.target ?? 0.5) + "%"} tone={(d.byDept.find((x: any) => x.dept === "knitting")?.pct ?? 0) > 0.5 ? "bad" : "good"} />
-            <Stat label="Weekly cap per department" value={d.weekly.capKg + " kg"} sub="Last 7 days" />
-            <Stat label="Over the weekly cap" value={over.length ? over.map((x: any) => p.deptName(x.dept)).join(", ") : "None"} tone={over.length ? "bad" : "good"} />
+            <Stat label="Weekly cap per machine" value={d.weekly.capKg + " kg"} sub="Last 7 days" />
+            <Stat label="Machines over the weekly cap" value={over.length ? over.map((x: any) => x.machine).join(", ") : "None"} tone={over.length ? "bad" : "good"} />
           </div>
           {!d.byDept.length ? <p className="rounded border border-gray-200 bg-white p-3 text-sm text-gray-600">No rejects were recorded in this range.</p> : p.view === "chart" ? (
             <div className="grid gap-5 lg:grid-cols-2">
@@ -131,6 +132,7 @@ export function RejectsView(p: ViewProps) {
               <Table head={["Machine", "Kg", "Entries"]}>{d.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{x.n}</td></tr>)}</Table>
             </>
           )}
+          {d.weekly.byMachine.length > 0 && <><Sub>Last 7 days by machine, against the {d.weekly.capKg} kg weekly cap</Sub><Table head={["Machine", "Department", "Kg this week", "Against the cap"]}>{d.weekly.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={td}>{x.over ? <span className="font-medium" style={{ color: RISK_COLOUR.late }}>Over the cap</span> : "Within the cap"}</td></tr>)}</Table></>}
           <p className="mt-3 text-xs text-gray-500">Reject rate is rejected kg as a share of rejected plus good kg packed in the same range. Early in a run, or on a short range, the rate swings widely.</p>
         </>
       )}
@@ -142,15 +144,7 @@ export function RejectsView(p: ViewProps) {
 export function OverView(p: ViewProps) {
   const rep = useReport<any>("/reports/overproduction?" + qs(p, false)); const d = rep.data;
   const lines: any[] = useMemo(() => (d ? d.lines.filter((l: any) => !p.dept || l.dept === p.dept) : []), [d, p.dept]);
-  const [price, setPrice] = useState<Record<string, number | null>>({});
-  // shortcut: one request per product (at most 40), because the report does not carry prices; upgrade when the report returns a cost.
-  useEffect(() => {
-    const codes = [...new Set(lines.map((l) => l.productCode as string))].filter((c) => !(c in price)).slice(0, 40); if (!codes.length) return;
-    let live = true;
-    Promise.all(codes.map((c) => axApi<any>("/products/" + encodeURIComponent(c)).then((x) => [c, x.pricePerM ?? null] as const).catch(() => [c, null] as const))).then((r) => { if (live) setPrice((o) => ({ ...o, ...Object.fromEntries(r) })); });
-    return () => { live = false; };
-  }, [lines]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cost = (l: any) => (price[l.productCode] != null ? l.overM * (price[l.productCode] as number) : null);
+  const cost = (l: any): number | null => (l.cost === undefined ? null : l.cost); // the report carries the cost (metres over times the product's price per metre)
   const total = lines.reduce((s, l) => s + (cost(l) || 0), 0);
   const csv: CsvSpec | null = d ? { name: "antex-overproduction", head: ["Order", "Customer", "Product", "Department", "Ordered m", "Made m", "Packed m", "Over m", "Over %", "Cost at selling price (R)"], rows: lines.map((l) => [l.orderNo, l.customer, l.productCode, p.deptName(l.dept), l.ordered, l.made, l.packed, l.overM, l.overPct, cost(l) === null ? "" : Math.round(cost(l) as number)]) } : null;
   return (
@@ -170,7 +164,7 @@ export function OverView(p: ViewProps) {
                 <td className={td}>{l.orderNo}<span className="text-gray-500"> line {l.lineNo}</span></td><td className={td}>{l.customer}</td><td className={td} title={l.productName}>{l.productCode}</td>
                 <td className={tdn}>{fmtM(l.ordered)}</td><td className={tdn}>{fmtM(l.made)}</td><td className={tdn}>{fmtM(l.packed)}</td><td className={tdn}>{fmtM(l.overM, 1)}</td>
                 <td className={tdn}>{l.overPct}%{l.flag ? <span className="ml-1 text-xs font-medium" style={{ color: RISK_COLOUR.late }}>Flagged</span> : null}</td>
-                <td className={tdn}>{cost(l) === null ? <span className="text-gray-400">{l.productCode in price ? "No price set" : "..."}</span> : fmtRand(cost(l))}</td>
+                <td className={tdn}>{cost(l) === null ? <span className="text-gray-400">No price set</span> : fmtRand(cost(l))}</td>
               </tr>
             ))}
           </Table>
@@ -285,13 +279,102 @@ export function ValueView(_p: ViewProps) {
   );
 }
 
-export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string }[] = [
+// ---------------------------------------------------------------- advanced: yarn waste
+export function WasteView(p: ViewProps) {
+  const rep = useReport<any>("/reports/waste?" + qs(p)); const d = rep.data;
+  const csv: CsvSpec | null = d ? { name: "antex-yarn-waste", head: ["Week", "Department", "Category", "Waste kg"], rows: d.matrix.map((x: any) => [x.week, p.deptName(x.dept), x.category, x.kg]) } : null;
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Yarn waste" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
+            <Stat label="Yarn issued" value={fmtNum(d.issuedKg, 0) + " kg"} sub="To jobs in the same range" />
+            <Stat label="Waste as % of issued" value={d.pct === null ? "No yarn issued" : d.pct + "%"} tone={d.pct !== null && d.pct > d.targetPct ? "bad" : d.pct !== null ? "good" : undefined} />
+            <Stat label={<>Target{d.targetEst && <span className="ml-1 text-xs text-amber-700">est.</span>}</>} value={d.targetPct + "%"} sub="Setting: yarn waste target" />
+          </div>
+          {p.view === "chart" ? (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div><Sub>Waste each week (kg)</Sub><Columns rows={d.byWeek.map((x: any) => ({ label: x.week.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
+              <div><Sub>By category (kg)</Sub><HBars rows={d.byCategory.map((x: any) => ({ label: x.category, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
+              <div className="lg:col-span-2"><Sub>By department, as a percent of yarn issued</Sub><HBars rows={d.byDept.map((x: any) => ({ label: p.deptName(x.dept), value: x.pct ?? 0, text: x.pct === null ? "no yarn issued" : x.pct + "%", sub: fmtNum(x.kg, 1) + " kg of " + fmtNum(x.issuedKg, 0) + " kg" }))} max={Math.max(d.targetPct * 2, ...d.byDept.map((x: any) => x.pct ?? 0))} marker={d.targetPct} markerLabel="Target" /></div>
+            </div>
+          ) : (
+            <>
+              <Sub>By department</Sub><Table head={["Department", "Waste kg", "Issued kg", "Waste %", ""]} empty="No waste recorded in this range.">{d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.issuedKg, 0)}</td><td className={tdn}>{x.pct === null ? "" : x.pct + "%"}</td><td className={td}>{x.over ? <span className="font-medium" style={{ color: RISK_COLOUR.late }}>Over target</span> : ""}</td></tr>)}</Table>
+              <Sub>By category</Sub><Table head={["Category", "Waste kg"]}>{d.byCategory.map((x: any) => <tr key={x.category} className="border-t border-gray-100"><td className={td}>{x.category}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td></tr>)}</Table>
+              <Sub>By week (Monday)</Sub><Table head={["Week starting", "Waste kg", "Issued kg", "Waste %"]}>{d.byWeek.map((x: any) => <tr key={x.week} className="border-t border-gray-100"><td className={td}>{x.week}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.issuedKg, 0)}</td><td className={tdn}>{x.pct === null ? "" : x.pct + "%"}</td></tr>)}</Table>
+            </>
+          )}
+          <p className="mt-3 text-xs text-gray-500">{d.note}</p>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- advanced: days of cover
+export function CoverView(p: ViewProps) {
+  const rep = useReport<any>("/materials/cover"); const d = rep.data; const rows: any[] = d ? d.rows.filter((r: any) => r.state !== "no_use").slice(0, 60) : [];
+  const csv: CsvSpec | null = d ? { name: "antex-days-of-cover", head: ["Code", "Name", "Available kg", "Use a day kg", "Days of cover", "On order kg", "Lead days", "State", "Suggested kg"], rows: d.rows.map((r: any) => [r.code, r.name, r.available, r.kgPerDay, r.coverDays ?? "", r.onOrder, r.leadDays, r.state, r.suggestKg]) } : null;
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && (
+        <>
+          <p className="mb-3 text-sm text-gray-600">Days of cover is the available kg divided by the daily use of the last {d.windowDays} days. The lowest cover is first. To order, use <Link href="/materials?tab=cover" className="text-primary underline">Raw materials, Cover and reorder</Link>.</p>
+          <Table head={["Material", "Available", "Use a day", "Days of cover", "On order", "Lead time", "Suggested order"]} empty="No yarn has been used recently.">
+            {rows.map((r) => <tr key={r.code} className="border-t border-gray-100"><td className={td}>{r.name}<div className="text-xs text-gray-500">{r.code}</div></td><td className={tdn}>{fmtNum(r.available, 0)} kg</td><td className={tdn}>{fmtNum(r.kgPerDay, 1)} kg</td><td className={tdn + (r.coverDays !== null && r.coverDays < r.leadDays ? " font-semibold text-red-700" : "")}>{r.coverDays === null ? "" : fmtNum(r.coverDays, 0)}</td><td className={tdn}>{r.onOrder ? fmtNum(r.onOrder, 0) + " kg" : ""}</td><td className={tdn}>{r.leadDays} days{r.leadEst ? " est." : ""}</td><td className={tdn}>{r.suggestKg ? fmtNum(r.suggestKg, 0) + " kg" : ""}</td></tr>)}
+          </Table>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- advanced: suppliers
+export function SupplierView(_p: ViewProps) {
+  const rep = useReport<any>("/purchasing/scorecard"); const d = rep.data;
+  const csv: CsvSpec | null = d ? { name: "antex-supplier-scorecard", head: ["Supplier", "Orders", "Delivered", "On time %", "Right quantity %", "Avg days late", "Receipts", "Failed inspections", "Lead days set", "Lead days measured"], rows: d.rows.map((r: any) => [r.supplier, r.pos, r.delivered, r.onTimePct ?? "", r.quantityAccuracyPct ?? "", r.avgDaysLate ?? "", r.receipts, r.inspectionFails, r.leadDaysSet ?? "", r.leadDaysMeasured ?? ""]) } : null;
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && <><p className="mb-3 text-sm text-gray-600">{d.note} Orders from {d.from} to {d.to}.</p>
+        <Table head={["Supplier", "Orders", "Delivered", "On time", "Right quantity", "Days late (avg)", "Failed inspections"]} empty="No delivered orders yet.">
+          {d.rows.map((r: any) => <tr key={r.supplier} className="border-t border-gray-100"><td className={td}>{r.supplier}</td><td className={tdn}>{r.pos}</td><td className={tdn}>{r.delivered}</td><td className={tdn}>{r.onTimePct === null ? "" : r.onTimePct + "%"}</td><td className={tdn}>{r.quantityAccuracyPct === null ? "" : r.quantityAccuracyPct + "%"}</td><td className={tdn}>{r.avgDaysLate ?? ""}</td><td className={tdn}>{r.inspectionFails} of {r.receipts}</td></tr>)}
+        </Table></>}
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- advanced: cost
+export function CostView(_p: ViewProps) {
+  const rep = useReport<any>("/costing/products"); const d = rep.data; const mg = useReport<any>("/costing/margin"); const m = mg.data;
+  const csv: CsvSpec | null = d ? { name: "antex-cost-per-metre", head: ["Code", "Name", "Yarn a metre", "Machine a metre", "Cost a metre", "Selling price", "Margin %"], rows: d.rows.map((r: any) => [r.code, r.name, r.yarnPerM, r.machinePerM, r.costPerM, r.pricePerM ?? "", r.marginPct ?? ""]) } : null;
+  const R = (n: number | null) => (n === null || n === undefined ? "" : "R " + n.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && <>
+        <p className="mb-3 text-sm text-gray-600">Cost per metre of products with a recipe, at the minute rate of R {d.minuteRate}. Details and quotes are under <Link href="/costing" className="text-primary underline">Costing</Link>. A cost marked est. rests on a default speed, assumed heads or a yarn with no price.</p>
+        <Table head={["Product", "Yarn a metre", "Machine a metre", "Cost a metre", "Selling price", "Margin"]} empty="No product has a recipe yet.">
+          {d.rows.map((r: any) => <tr key={r.code} className="border-t border-gray-100"><td className={td}>{r.name}<div className="text-xs text-gray-500">{r.code}</div></td><td className={tdn}>{R(r.yarnPerM)}{r.est.prices ? " est." : ""}</td><td className={tdn}>{R(r.machinePerM)}{r.est.speed || r.est.heads ? " est." : ""}</td><td className={tdn}>{R(r.costPerM)}</td><td className={tdn}>{R(r.pricePerM)}</td><td className={tdn}>{r.marginPct === null ? "" : r.marginPct + "%"}</td></tr>)}
+        </Table>
+        {m && m.rows.length > 0 && <><Sub>Margin by customer (finished jobs, {m.from} to {m.to})</Sub><Table head={["Customer", "Jobs", "Cost", "Revenue", "Margin"]}>{m.rows.map((r: any) => <tr key={r.customer} className="border-t border-gray-100"><td className={td}>{r.customer}</td><td className={tdn}>{r.jobs}</td><td className={tdn}>{fmtRand(r.cost)}{r.est ? " est." : ""}</td><td className={tdn}>{r.revenue ? fmtRand(r.revenue) : ""}</td><td className={tdn}>{r.marginPct === null ? "" : r.marginPct + "%"}</td></tr>)}</Table></>}
+      </>}
+    </Frame>
+  );
+}
+
+export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string; advanced?: boolean }[] = [
   { key: "uptime", label: "Uptime", View: UptimeView, help: "How much of the working time the machines ran, against the 85% target." },
   { key: "lost-time", label: "Lost time", View: LostView, help: "Stop reasons ranked by minutes, with the cost in rand." },
   { key: "rejects", label: "Rejects", View: RejectsView, help: "Rejected kilograms by day, type and department." },
   { key: "overproduction", label: "Overproduction", View: OverView, help: "Orders where more was made or packed than was ordered." },
   { key: "output", label: "Output", View: OutputView, help: "Metres recorded and packed each day." },
-  { key: "heads", label: "Heads per machine", View: HeadsView, help: "How many heads of a machine were in use." },
-  { key: "rates", label: "Run rates", View: RatesView, noRange: true, noView: true, help: "Listed speed against measured speed." },
   { key: "value", label: "Value of efficiency", View: ValueView, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
+  // advanced mode adds these
+  { key: "heads", label: "Heads per machine", View: HeadsView, advanced: true, help: "How many heads of a machine were in use." },
+  { key: "rates", label: "Run rates", View: RatesView, advanced: true, noRange: true, noView: true, help: "Listed speed against measured speed." },
+  { key: "waste", label: "Yarn waste", View: WasteView, advanced: true, help: "Yarn written off by department, category and week, as a percent of the yarn issued." },
+  { key: "cover", label: "Days of cover", View: CoverView, advanced: true, noRange: true, noDept: true, noView: true, help: "How long each yarn lasts at the recent rate of use." },
+  { key: "supplier", label: "Suppliers", View: SupplierView, advanced: true, noRange: true, noDept: true, noView: true, help: "On time, right quantity and failed inspections for each supplier." },
+  { key: "cost", label: "Cost", View: CostView, advanced: true, noRange: true, noDept: true, noView: true, help: "Cost per metre and margin by customer." },
 ];

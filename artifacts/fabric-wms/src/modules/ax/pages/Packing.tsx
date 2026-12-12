@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PageHead, Notice, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, useLookups, DeptButtons, fmtM, fmtNum, dueDay, saDayOf, todaySA } from "../shared";
-import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
+import { printUnitLabels, asLabelSize, weightText, labelsToZpl, downloadZpl, copyZpl, getPrintMode, setPrintMode, printRunLabel, parseRunLabel, type LabelUnit, type PrintMode } from "../labels";
+import { Advanced, useMode } from "../mode";
 import { Dialog, NumPad } from "../packing/ui";
 import type { Unit, Packaging } from "../types";
 
@@ -22,7 +23,8 @@ export default function Packing(_p: any) {
   const setAutoSaved = (v: boolean) => { setAuto(v); try { localStorage.setItem("ax.autoPrint", v ? "1" : "0"); } catch { /* ignore */ } };
   // a pop-up blocker can stop a print that starts without a tap, so say so and leave the Print button
   const [printMsg, setPrintMsg] = useState("");
-  const print = (u: LabelUnit[]) => { setPrintMsg(printUnitLabels(u, size) ? "" : "The labels did not print (a pop-up was blocked or the sticker size was not confirmed). Press Print labels."); };
+  const [last, setLast] = useState<LabelUnit[]>([]); const [pm, setPm] = useState<PrintMode>(getPrintMode()); const [zMsg, setZMsg] = useState("");
+  const print = (u: LabelUnit[]) => { setLast(u); setPrintMsg(printUnitLabels(u, size) ? "" : "The labels did not print (a pop-up was blocked or the sticker size was not confirmed). Press Print labels."); };
 
   return (
     <div>
@@ -34,6 +36,17 @@ export default function Packing(_p: any) {
         <button type="button" aria-pressed={mode === "box"} className={mode === "box" ? primary : plain} onClick={() => setMode("box")}>Pack a box</button>
       </div>
       <Notice>{printMsg}</Notice>
+      <Advanced>
+        <div className="mb-4 rounded-lg border-2 border-gray-200 bg-white p-3">
+          <div className="mb-1 text-sm font-medium text-gray-600">How labels print on this device</div>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Print method">
+            {([["browser", "Browser print"], ["zpl", "Zebra ZPL"]] as [PrintMode, string][]).map(([k, n]) => <button key={k} type="button" aria-pressed={pm === k} className={(pm === k ? primary : plain) + " h-11 text-base"} onClick={() => { setPm(k); setPrintMode(k); }}>{n}</button>)}
+            <button type="button" className={plain + " h-11 text-base"} disabled={!last.length} onClick={() => downloadZpl(labelsToZpl(last, size), "labels-" + last[0].label + ".zpl")}>Download .zpl</button>
+            <button type="button" className={plain + " h-11 text-base"} disabled={!last.length} onClick={async () => setZMsg((await copyZpl(labelsToZpl(last, size))) ? "ZPL copied." : "Copy did not work: use Download .zpl.")}>Copy ZPL</button>
+          </div>
+          <p className="mt-1 text-xs text-gray-600">{pm === "zpl" ? "Printing now saves a .zpl file and copies it. Send it to a Zebra ZD230 with Zebra Browser Print or a shared printer." : "Printing opens the browser print window at the exact label size."} {zMsg}</p>
+        </div>
+      </Advanced>
       {mode === "pieces" ? <PiecePacking packaging={lookups?.packaging || []} reasons={lookups?.reasons || []} depts={lookups?.departments || []} auto={auto} print={print} /> : <BoxPacking packaging={(lookups?.packaging || []).filter((p) => p.canHold)} auto={auto} print={print} />}
     </div>
   );
@@ -85,7 +98,17 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
   const [calc, setCalc] = useState<Calc | null>(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [ask, setAsk] = useState<Ask | null>(null);
   const [done, setDone] = useState<Unit[] | null>(null); const [rej, setRej] = useState(false);
-  const gpm = line.pieceWeightGpm; const m = Number(metres) || 0; const total = m * copies;
+  const { lookups } = useLookups(); const { mode } = useMode();
+  const [gpmOv, setGpmOv] = useState<number | null>(null); const [runScan, setRunScan] = useState(""); const [runMsg, setRunMsg] = useState("");
+  const gpm = gpmOv ?? line.pieceWeightGpm; const m = Number(metres) || 0; const total = m * copies;
+  const tolRaw: any = lookups?.settings.weightTolerancePct; const tolPct = Number(tolRaw && typeof tolRaw === "object" ? tolRaw.value : tolRaw) || 1.5;
+  const readRun = () => {
+    const r = parseRunLabel(runScan); setRunScan("");
+    if (!r) { setRunMsg("That is not a run label."); return; }
+    if (r.lineId !== line.lineId) { setRunMsg("That run label is for " + r.productCode + ", a different line. Pick that line first."); return; }
+    setGpmOv(r.pieceWeightGpm); const k = packaging.find((p) => p.key === r.packaging); if (k) setPkKey(k.key); if (r.metresPerPiece > 0) setMetres(String(r.metresPerPiece));
+    setRunMsg("Run label read: " + r.pieceWeightGpm + " g/m, tare " + r.tareG + " g, tolerance +/- " + r.tolerancePct + "%. The weight check is filled in.");
+  };
   const over = total > line.availableM + Math.max(0.5, line.availableM * 0.005);
 
   useEffect(() => {
@@ -98,7 +121,7 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
   const doPack = async (flags: Record<string, boolean> = {}) => {
     setBusy(true); setErr(""); setAsk(null);
     try {
-      const r = await axApi<{ units: Unit[] }>("/packing/units", send("POST", { lineId: line.lineId, packaging: pkKey, metres: m, copies, grossG: gross ? Number(gross) : undefined, ...flags }));
+      const r = await axApi<{ units: Unit[] }>("/packing/units", send("POST", { lineId: line.lineId, packaging: pkKey, metres: m, copies, grossG: gross ? Number(gross) : undefined, pieceWeightGpm: gpmOv ?? undefined, ...flags }));
       setDone(r.units); setGross(""); reload();
       if (auto) print(r.units);
     } catch (e: any) {
@@ -137,6 +160,12 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
           {!gpm ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This product has no weight per metre yet, so the scale check is off. You can still pack by metres.</div> : null}
         </div>
         <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
+          {mode === "advanced" ? <div className="rounded border border-gray-200 p-2">
+            <label htmlFor="pk-run" className="mb-1 block text-sm font-medium text-gray-600">Scan the run label to fill in the weight check</label>
+            <div className="flex gap-2"><input id="pk-run" className={inputCls + " h-12 text-base"} placeholder="Scan the run label" value={runScan} onChange={(e) => setRunScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") readRun(); }} /><button type="button" className={plain + " h-12 text-base"} onClick={readRun}>Read</button></div>
+            {runMsg ? <p className="mt-1 text-xs text-gray-700" role="status">{runMsg}</p> : null}
+            <button type="button" className={plain + " mt-2 h-12 text-base"} disabled={!gpm || !pk || m <= 0} onClick={() => { const ok = printRunLabel({ lineId: line.lineId, productCode: line.productCode, productName: line.productName, customer: line.customer, orderNo: line.orderNo, pieceWeightGpm: gpm!, tareG: pk!.tareG, tolerancePct: tolPct, metresPerPiece: m, packaging: pkKey }, asLabelSize(lookups?.settings.labelSize)); setRunMsg(ok ? "Run label sent to print." : "The run label did not print."); }}>Print run label</button>
+          </div> : null}
           <NumPad label="Gross weight on the scale" unit="g" value={gross} onChange={setGross} />
           {gpm && calc?.targetGrossG ? (
             <div className={"rounded-lg border-2 p-3 " + (status === "ok" ? "border-green-600 bg-green-50 text-green-900" : status === "low" || status === "high" ? "border-red-600 bg-red-50 text-red-900" : "border-gray-300 bg-gray-50 text-gray-800")} role="status" aria-live="polite">
@@ -191,7 +220,7 @@ function RejectDialog({ line, reasons, onClose, onDone }: { line: Ready; reasons
 // ---------------------------------------------------------------- boxes
 function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: boolean; print: (u: LabelUnit[]) => void }) {
   const [items, setItems] = useState<Unit[]>([]); const [scan, setScan] = useState(""); const [pk, setPk] = useState(packaging[0]?.key || ""); const [gross, setGross] = useState("");
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [made, setMade] = useState<LabelUnit | null>(null);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [made, setMade] = useState<LabelUnit | null>(null); const [boxNo, setBoxNo] = useState(""); const [boxOf, setBoxOf] = useState(""); const adv = useMode().mode === "advanced";
   const [q, setQ] = useState(""); const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!pk && packaging[0]) setPk(packaging[0].key); }, [packaging, pk]);
   const { data: loose, reload } = useLoad<Unit[]>(() => axApi("/units?limit=300&q=" + encodeURIComponent(q)), [q]);
@@ -209,7 +238,7 @@ function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: 
   const metres = items.reduce((s, u) => s + u.metres, 0);
   const make = async () => {
     setBusy(true); setErr("");
-    try { const r = await axApi<{ box: Unit }>("/packing/box", send("POST", { unitIds: items.map((i) => i.id), packaging: pk, grossG: gross ? Number(gross) : undefined })); const box = { ...r.box, children: items }; setMade(box); setItems([]); setGross(""); reload(); if (auto) print([box]); }
+    try { const r = await axApi<{ box: Unit }>("/packing/box", send("POST", { unitIds: items.map((i) => i.id), packaging: pk, grossG: gross ? Number(gross) : undefined, boxNo: adv && boxNo ? Number(boxNo) : undefined, boxOf: adv && boxOf ? Number(boxOf) : undefined })); const box = { ...r.box, children: items }; setMade(box); setItems([]); setGross(""); reload(); if (auto) print([box]); }
     catch (e: any) { setErr(e.message || "Could not make the box"); } finally { setBusy(false); }
   };
   const free = (loose || []).filter((u) => u.kind === "unit" && !u.parentId && !items.some((i) => i.id === u.id));
@@ -238,6 +267,7 @@ function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: 
         {new Set(items.map((i) => i.customer)).size > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">These pieces are for more than one customer.</div> : null}
         <div><div className="mb-1 text-sm font-medium text-gray-600">Box type</div><div className="grid grid-cols-2 gap-2" role="group" aria-label="Box type">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pk} className={p.key === pk ? primary : plain} onClick={() => setPk(p.key)}>{p.name}</button>)}</div></div>
         <div><label htmlFor="bx-gross" className="mb-1 block text-sm font-medium text-gray-600">Gross weight of the box in grams (optional)</label><input id="bx-gross" inputMode="decimal" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl focus:border-primary focus:outline-none" value={gross} onChange={(e) => setGross(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+        <Advanced><div className="grid grid-cols-2 gap-2"><div><label htmlFor="bx-no" className="mb-1 block text-sm font-medium text-gray-600">Box number (blank = next)</label><input id="bx-no" inputMode="numeric" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl focus:border-primary focus:outline-none" value={boxNo} onChange={(e) => setBoxNo(e.target.value.replace(/[^0-9]/g, ""))} /></div><div><label htmlFor="bx-of" className="mb-1 block text-sm font-medium text-gray-600">Boxes in all</label><input id="bx-of" inputMode="numeric" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl focus:border-primary focus:outline-none" value={boxOf} onChange={(e) => setBoxOf(e.target.value.replace(/[^0-9]/g, ""))} /></div></div></Advanced>
         <button type="button" className={primary + " w-full text-xl"} disabled={busy || !items.length || !pk} onClick={make}>{busy ? "Making the box..." : "Close the box"}</button>
       </div>
     </div>

@@ -9,12 +9,26 @@ import reports from "./reports";
 import admin from "./admin";
 import sample from "./sample";
 import inbox from "./inbox";
+import hr from "./hr";
+import shift from "./shift";
+import costing from "./costing";
+import purchasing from "./purchasing";
+import calls from "./calls";
+import care from "./care";
+import quality from "./quality";
 
 // Antex production system, mounted at /api/ax. One router per area; see docs/ANTEX_APP.md for what each does.
 const router: IRouter = Router();
 router.use("/", masters);          // /lookups /products /machines /departments /routes /packaging /reasons /people /customers /checklists /settings
 router.use("/orders", orders);
 router.use("/inbox", inbox);
+router.use("/hr", hr);
+router.use("/shift", shift);
+router.use("/costing", costing);
+router.use("/purchasing", purchasing);
+router.use("/calls", calls);
+router.use("/care", care);
+router.use("/quality", quality);
 router.use("/plan", plan);
 router.use("/floor", floor);
 router.use("/", packing);          // /packing/* /units/* /finished/* /dispatch/*

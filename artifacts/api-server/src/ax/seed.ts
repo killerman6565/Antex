@@ -6,6 +6,7 @@ import materials from "./data/materials.json";
 import customers from "./data/customers.json";
 import people from "./data/people.json";
 import checklists from "./data/checklists.json";
+import { seedInspectionPlans } from "./qualityData";
 
 // Loads Antex's masters the first time the server starts on an empty database. Safe to run twice: every insert is ON CONFLICT DO NOTHING, so nothing a person has edited is overwritten.
 // The products, raw materials, customers, people and checklists come from the Fusion exports of 1 December 2026 (see scripts/antex/build-data.cjs). Customer contacts are not loaded.
@@ -77,6 +78,8 @@ export async function seedMasters(): Promise<Record<string, number>> {
   n = 0;
   for (const p of people as any[]) n += await run("INSERT INTO ax_people (clock, name, shift, on_fusion) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [p.clock, p.name, p.shift, !!p.onFusion]);
   out.people = n;
+
+  out.inspectionPlans = await seedInspectionPlans(); // only when the plan is empty
 
   logger.info(out, "Antex masters checked");
   return out;

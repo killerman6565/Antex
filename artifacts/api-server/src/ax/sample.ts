@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
+import { loadQualitySample, clearQualitySample } from "./qualityData";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
 import { addDays, saToday } from "@workspace/production-calc/antex";
@@ -93,6 +94,7 @@ router.post("/load", admin, async (_req, res) => {
       out.orders = orderNo; out.jobs = jobCount; out.units = unitCount;
       // some stock for a make-to-stock product
       const stk = prods[0]; await q("UPDATE ax_products SET make_to_stock = TRUE, min_stock_m = 2000, max_stock_m = 8000 WHERE code = $1 AND NOT make_to_stock", [stk.code]);
+      Object.assign(out, await loadQualitySample(q));
       await setSetting("sampleLoaded", new Date().toISOString());
     });
     for (const d of ["weaving", "knitting", "braiding", "school", "decor"]) await recalcDept(d);
@@ -104,6 +106,7 @@ router.post("/clear", admin, async (_req, res) => {
   try {
     const s = await settings(); if (!s.sampleLoaded) throw bad("There is no sample data loaded.");
     await withTx(async (q: Q) => {
+      await clearQualitySample(q);
       const ids = (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((r: any) => r.id);
       const jobs = (await q("SELECT id FROM ax_jobs WHERE order_id = ANY($1::int[])", [ids])).map((r: any) => r.id);
       for (const t of ["ax_runs", "ax_stops", "ax_output", "ax_checklist_entries"]) await q("DELETE FROM " + t + " WHERE job_id = ANY($1::int[])", [jobs]);

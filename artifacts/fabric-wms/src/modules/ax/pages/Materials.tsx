@@ -3,13 +3,15 @@ import { Link } from "wouter";
 import { Btn, Card, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
 import { usePermissions } from "@/lib/permissions";
 import { RISK_COLOUR, Stat, axApi, dueDay, fmtDateTime, fmtKg, fmtNum, fmtM, saDayOf, send, useLookups, useQueryParam } from "../shared";
-import { TabBar, useDebounced } from "../reports/kit";
+import { Modal, TabBar, useDebounced } from "../reports/kit";
 import { CountDialog, IssueDialog, ReceiveDialog, ReturnDialog, type Lot } from "../materials/dialogs";
 import { printLotLabels } from "../materials/label";
+import { CoverTab, RecipesTab } from "../materials/planning";
+import { Advanced, useMode } from "../mode";
 
 // Raw materials: what is on hand against what planned jobs need, by lot, with receive, issue, return and count. Detail page at /materials/<code>.
 const td = "p-2"; const tdn = "whitespace-nowrap p-2 text-right tabular-nums";
-type Row = { code: string; name: string; kind: string; min: number | null; max: number | null; supplier: string; onHand: number; lots: number; needed: number; available: number; state: string; reorderKg: number; lastIssue: string | null };
+type Row = { code: string; name: string; kind: string; min: number | null; max: number | null; supplier: string; onHand: number; lots: number; needed: number; available: number; state: string; reorderKg: number; lastIssue: string | null; onOrder?: number };
 const KINDS = ["yarn", "spandex", "rubber", "thread", "other"];
 
 /** The state in words and one colour: over-allocated (short for the plan), out, low, ok, over the maximum, or no level set. */
@@ -73,7 +75,7 @@ function StockList({ canEdit, onReceive }: { canEdit: boolean; onReceive: () => 
             {rows.slice(0, more).map((r) => (
               <tr key={r.code} className="border-t border-gray-100 align-top">
                 <td className={td}><Link href={"/materials/" + encodeURIComponent(r.code)} className="font-medium text-primary underline">{r.name}</Link><div className="text-xs text-gray-500">{r.code}</div></td>
-                <td className={td}>{r.kind}</td><td className={tdn}>{fmtNum(r.onHand, 1)} kg</td><td className={tdn}>{r.needed ? fmtNum(r.needed, 1) + " kg" : ""}</td>
+                <td className={td}>{r.kind}</td><td className={tdn}>{fmtNum(r.onHand, 1)} kg</td><td className={tdn}>{r.needed ? fmtNum(r.needed, 1) + " kg" : ""}{r.onOrder ? <div className="text-xs text-gray-500">{fmtNum(r.onOrder, 0)} kg on order</div> : null}</td>
                 <td className={tdn + (r.available < 0 ? " font-semibold text-red-700" : "")}>{fmtNum(r.available, 1)} kg</td>
                 <td className={td}><Levels r={r} canEdit={canEdit} onSaved={reload} /></td><td className={td}><StateTag r={r} /></td>
                 <td className={td + " text-xs"}>{r.reorderKg > 0 ? <span><strong>Order about {fmtNum(r.reorderKg)} kg</strong>{r.supplier ? <span className="text-gray-500"> from {r.supplier}</span> : null}</span> : ""}</td>
@@ -144,7 +146,7 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
   const { lookups } = useLookups(); const { data, err, reload } = useLoad<Detail>(() => axApi("/materials/" + encodeURIComponent(code)), [code]);
   const row = useLoad<{ rows: Row[] }>(() => axApi("/materials?show=all&limit=5&q=" + encodeURIComponent(code)), [code]);
   const board = useLoad<{ jobs: BJob[]; queue: BJob[] }>(() => axApi("/plan/board"), []);
-  const [dlg, setDlg] = useState<"receive" | "issue" | "return" | "count" | null>(null); const [msg, setMsg] = useState("");
+  const [trace, setTrace] = useState<number | null>(null); const [dlg, setDlg] = useState<"receive" | "issue" | "return" | "count" | null>(null); const [msg, setMsg] = useState("");
   const refresh = () => { reload(); row.reload(); };
   if (err) return <div><BackLink /><Notice>{err}</Notice></div>;
   if (!data) return <div><BackLink /><p className="text-sm text-gray-500" role="status">Loading...</p></div>;
@@ -153,9 +155,9 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
   const open = [...(board.data?.jobs || []), ...(board.data?.queue || [])].filter((j) => !["done", "cancelled"].includes(j.status));
   const needing = open.filter((j) => per.has(j.productCode)).map((j) => ({ ...j, kg: (per.get(j.productCode)! * Math.max(0, j.metres - (j.status === "running" || j.status === "stopped" ? j.producedM : 0)) / 100) * (1 + allow / 100) }));
   const mat = { code: data.code, name: data.name, supplier: data.supplier };
-  const lotsOpen = data.lots.filter((l) => l.qty > 0);
+  const lotsOpen = data.lots.filter((l) => l.qty > 0 && l.status !== "quarantine" && !l.heldReason);
   const locations: string[] = lookups?.settings.locations || ["Raw store"]; const size = String(lookups?.settings.labelSize || "100x50");
-  const printLot = (l: Lot) => { setMsg(""); if (!printLotLabels({ label: l.label, code: data.code, name: data.name, lot: l.lot, kg: l.qty, supplier: l.supplier, location: l.location, receivedAt: l.receivedAt }, 1, size)) setMsg("The print window was blocked. Allow pop-ups for this site and try again."); };
+  const printLot = (l: Lot) => { setMsg(""); if (!printLotLabels({ label: l.label, code: data.code, name: data.name, lot: l.lot, dyeLot: l.dyeLot, kg: l.qty, supplier: l.supplier, location: l.location, receivedAt: l.receivedAt }, 1, size)) setMsg("The print window was blocked. Allow pop-ups for this site and try again."); };
   return (
     <div>
       <BackLink />
@@ -175,8 +177,8 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
       </div>
 
       <h2 className="mb-2 text-sm font-semibold text-gray-700">Lots</h2>
-      <Table head={["Lot", "Label", "Kg now", "Kg received", "Location", "Received", "Supplier", "Status", ""]} empty="No lots yet. Use Receive when a delivery arrives.">
-        {data.lots.map((l) => <tr key={l.id} className="border-t border-gray-100"><td className={td + " font-medium"}>{l.lot}</td><td className={td}>{l.label}</td><td className={tdn}>{fmtNum(l.qty, 1)}</td><td className={tdn}>{fmtNum(l.qtyIn, 1)}</td><td className={td}>{l.location}</td><td className={td}>{saDayOf(l.receivedAt)}</td><td className={td}>{l.supplier}</td><td className={td}>{l.status === "in_stock" ? "In stock" : l.status === "empty" ? "Empty" : l.status === "quarantine" ? "Quarantine" : l.status}</td><td className={td}><Btn kind="plain" type="button" onClick={() => printLot(l)}>Print label</Btn></td></tr>)}
+      <Table head={["Lot", "Dye lot", "Label", "Kg now", "Kg received", "Location", "Received", "Supplier", "Status", ""]} empty="No lots yet. Use Receive when a delivery arrives.">
+        {data.lots.map((l) => <tr key={l.id} className="border-t border-gray-100"><td className={td + " font-medium"}>{l.lot}{l.deliveryNote ? <div className="text-xs font-normal text-gray-500">DN {l.deliveryNote}</div> : null}</td><td className={td}>{l.dyeLot || ""}</td><td className={td}>{l.label}</td><td className={tdn}>{fmtNum(l.qty, 1)}</td><td className={tdn}>{fmtNum(l.qtyIn, 1)}</td><td className={td}>{l.location}</td><td className={td}>{saDayOf(l.receivedAt)}</td><td className={td}>{l.supplier}</td><td className={td}>{l.heldReason ? <span className="font-medium text-red-700" title={l.heldReason}>On quality hold</span> : l.status === "in_stock" ? "In stock" : l.status === "empty" ? "Empty" : l.status === "quarantine" ? <span className="font-medium text-red-700">Quarantine</span> : l.status}{l.heldReason ? <div className="text-xs text-gray-600">{l.heldReason}</div> : null}</td><td className={td}><Btn kind="plain" type="button" onClick={() => printLot(l)}>Print label</Btn><Advanced><button type="button" className="ml-2 text-xs text-primary underline" onClick={() => setTrace(l.id)}>Trace</button></Advanced></td></tr>)}
       </Table>
 
       <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700">Jobs that need it</h2>
@@ -194,6 +196,7 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
         {data.txns.map((t) => <tr key={t.id} className="border-t border-gray-100"><td className={td}>{fmtDateTime(t.at)}</td><td className={td}>{TXN[t.kind] || t.kind}</td><td className={tdn}>{t.qty > 0 ? "+" : ""}{fmtNum(t.qty, 2)}</td><td className={td}>{t.label || ""}</td><td className={td}>{t.jobNo || t.machine || ""}</td><td className={td}>{t.by}</td><td className={td + " text-xs text-gray-600"}>{t.note}</td></tr>)}
       </Table>
 
+      {trace !== null && <TraceDialog id={trace} onClose={() => setTrace(null)} />}
       {dlg === "receive" && <ReceiveDialog preset={mat} locations={locations} labelSize={size} onClose={() => setDlg(null)} onDone={refresh} />}
       {dlg === "issue" && <IssueDialog mat={mat} lots={data.lots} jobs={[...needing, ...open.filter((j) => !per.has(j.productCode))]} onClose={() => setDlg(null)} onDone={refresh} />}
       {dlg === "return" && <ReturnDialog mat={mat} lots={data.lots} jobs={open} onClose={() => setDlg(null)} onDone={refresh} />}
@@ -201,18 +204,36 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
     </div>
   );
 }
+function TraceDialog({ id, onClose }: { id: number; onClose: () => void }) {
+  const { data, err } = useLoad<any>(() => axApi("/materials/lot/" + id), [id]);
+  return (
+    <Modal title={"Where lot " + (data ? data.label : "") + " went"} onClose={onClose} wide>
+      <Notice>{err}</Notice>
+      {data && (
+        <div className="text-sm">
+          <p>{data.name}. Supplier lot {data.lot}{data.dyeLot ? ", dye lot " + data.dyeLot : ""}. Received {saDayOf(data.receivedAt)}{data.supplier ? " from " + data.supplier : ""}{data.po ? " on " + data.po : ""}{data.deliveryNote ? ", delivery note " + data.deliveryNote : ""}. {fmtKg(data.qtyIn, 1)} in, {fmtKg(data.qty, 1)} left.</p>
+          {data.hold && <p className="mt-1 text-red-700">Quality hold: {data.hold.reason} ({data.hold.status})</p>}
+          <Table head={["When", "What", "Kg", "Job", "Order", "Customer"]} empty="Nothing has been issued from this lot.">
+            {data.uses.map((u: any, i: number) => <tr key={i} className="border-t border-gray-100"><td className={td}>{fmtDateTime(u.at)}</td><td className={td}>{u.kind === "issue" ? "Issued" : "Returned"}</td><td className={tdn}>{fmtNum(u.kg, 2)}</td><td className={td}>{u.jobNo || u.machine || ""}</td><td className={td}>{u.orderNo || ""}</td><td className={td}>{u.customer || ""}</td></tr>)}
+          </Table>
+        </div>
+      )}
+      <div className="mt-4 flex justify-end"><Btn kind="plain" type="button" onClick={onClose}>Close</Btn></div>
+    </Modal>
+  );
+}
 const BackLink = () => <p className="mb-2 text-sm"><Link href="/materials" className="text-primary underline">All raw materials</Link></p>;
 
 // ---------------------------------------------------------------- the page
 export default function Materials({ code }: { code?: string }) {
-  const { isAdmin } = usePermissions(); const { lookups } = useLookups();
+  const { isAdmin } = usePermissions(); const { lookups } = useLookups(); const { mode } = useMode();
   const [tab, setTab] = useQueryParam("tab", "stock"); const [receive, setReceive] = useState(false); const [stamp, setStamp] = useState(0);
   if (code) return <MaterialPage code={decodeURIComponent(code)} canEdit={isAdmin} />;
   return (
     <div>
       <PageHead title="Raw materials" sub="Yarn, spandex, rubber and thread in kilograms, by lot. Allocated is what planned jobs still need." />
-      <TabBar label="Raw materials" active={tab} onSelect={setTab} tabs={[{ key: "stock", label: "Stock" }, { key: "shortages", label: "Shortages" }, { key: "capacity", label: "Capacity" }]} />
-      {tab === "shortages" ? <Shortages /> : tab === "capacity" ? <Capacity /> : <StockList key={stamp} canEdit={isAdmin} onReceive={() => setReceive(true)} />}
+      <TabBar label="Raw materials" active={tab} onSelect={setTab} tabs={[{ key: "stock", label: "Stock" }, { key: "shortages", label: "Shortages" }, { key: "cover", label: "Cover and reorder" }, { key: "recipes", label: "Recipes" }, ...(mode === "advanced" ? [{ key: "capacity", label: "Capacity" }] : [])]} />
+      {tab === "shortages" ? <Shortages /> : tab === "cover" ? <CoverTab /> : tab === "recipes" ? <RecipesTab /> : tab === "capacity" && mode === "advanced" ? <Capacity /> : <StockList key={stamp} canEdit={isAdmin} onReceive={() => setReceive(true)} />}
       {receive && <ReceiveDialog locations={lookups?.settings.locations || ["Raw store"]} labelSize={String(lookups?.settings.labelSize || "100x50")} onClose={() => setReceive(false)} onDone={() => setStamp((s) => s + 1)} />}
     </div>
   );

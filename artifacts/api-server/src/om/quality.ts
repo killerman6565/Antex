@@ -142,7 +142,7 @@ export function registerQuality(app: IRouter) {
     .then(() => db.execute(sql`ALTER TABLE audit_findings ADD COLUMN IF NOT EXISTS severity TEXT NOT NULL DEFAULT ''`));
   ready.catch((e: any) => console.error("[om] quality tables init failed:", e.message));
 
-  const wrap = (fn: (req: Request, res: Response) => Promise<any>) => async (req: Request, res: Response) => {
+  const wrap = (fn: (req: Request, res: Response) => Promise<void | Response>) => async (req: Request, res: Response) => {
     try {
       await ready;
       await fn(req, res);
@@ -158,14 +158,14 @@ export function registerQuality(app: IRouter) {
     res.json(r.rows.map(actionOut));
   }));
 
-  app.get("/quality/actions/:id", requireAuth, wrap(async (req, res) => {
+  app.get("/quality/actions/:id", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const r: any = await db.execute(sql`SELECT * FROM quality_actions WHERE id = ${parseInt(String(req.params.id), 10) || 0}`);
     if (!r.rows.length) return res.status(404).json({ message: "Action not found" });
     res.json(actionOut(r.rows[0]));
   }));
 
   // One action per failed approval: asking again for the same order and step returns the one that exists.
-  app.post("/quality/actions", requireAuth, wrap(async (req, res) => {
+  app.post("/quality/actions", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const a = cleanAction(req.body);
     if (!a.problem) return res.status(400).json({ message: "Describe the problem" });
     const by = await whoIs(req);
@@ -188,7 +188,7 @@ export function registerQuality(app: IRouter) {
   }));
 
   // Only the fields that are in the body change; the rest keep what is stored, so a screen that leaves out the whys or the quantity does not blank them.
-  app.put("/quality/actions/:id", requireAuth, wrap(async (req, res) => {
+  app.put("/quality/actions/:id", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const id = parseInt(String(req.params.id), 10) || 0;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const out: { code: number; message: string } | null = await db.transaction(async (tx) => {
@@ -233,7 +233,7 @@ export function registerQuality(app: IRouter) {
     })));
   }));
 
-  app.post("/quality/dc-rejects", requireAuth, wrap(async (req, res) => {
+  app.post("/quality/dc-rejects", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const b = req.body || {};
     const orderId = str(b.orderId, 40).trim();
     const day = String(b.day || "");
@@ -283,7 +283,7 @@ export function registerQuality(app: IRouter) {
   }));
 
   // One phase at a time, so two people typing different phases do not overwrite each other.
-  app.put("/quality/job-card-results/:orderId/:phase", requireAuth, wrap(async (req, res) => {
+  app.put("/quality/job-card-results/:orderId/:phase", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const phase = String(req.params.phase);
     if (JOB_PHASES.indexOf(phase) < 0) return res.status(400).json({ message: "Unknown phase" });
     const b = req.body || {};
@@ -317,7 +317,7 @@ export function registerQuality(app: IRouter) {
     res.json(r.rows.map(findingOut));
   }));
 
-  app.post("/quality/audit-findings", requireAuth, wrap(async (req, res) => {
+  app.post("/quality/audit-findings", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const b = req.body || {};
     const day = String(b.day || "");
     const defect = str(b.defect, 120).trim();

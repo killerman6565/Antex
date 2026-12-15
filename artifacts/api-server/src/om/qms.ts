@@ -122,7 +122,7 @@ export function registerQms(app: IRouter) {
     });
   ready.catch((e: any) => console.error("[om] qms tables init failed:", e.message));
 
-  const wrap = (fn: (req: Request, res: Response) => Promise<any>) => async (req: Request, res: Response) => {
+  const wrap = (fn: (req: Request, res: Response) => Promise<void | Response>) => async (req: Request, res: Response) => {
     try {
       await ready;
       await fn(req, res);
@@ -145,7 +145,7 @@ export function registerQms(app: IRouter) {
     res.json(r.rows.map((x: any) => ({ ...(x.data || {}), id: x.id, updatedBy: x.updated_by, updatedAt: new Date(x.updated_at).toISOString() })));
   }));
 
-  app.post("/quality/qms/records/:kind", requireAuth, wrap(async (req, res) => {
+  app.post("/quality/qms/records/:kind", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const kind = kindOf(req, res); if (!kind) return;
     const d = cleanData(req.body);
     if (!d) return res.status(400).json({ message: "Nothing to save" });
@@ -154,7 +154,7 @@ export function registerQms(app: IRouter) {
     res.status(201).json({ ok: true, id: r.rows[0].id });
   }));
 
-  app.put("/quality/qms/records/:kind/:id", requireAuth, wrap(async (req, res) => {
+  app.put("/quality/qms/records/:kind/:id", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const kind = kindOf(req, res); if (!kind) return;
     const d = cleanData(req.body);
     if (!d) return res.status(400).json({ message: "Nothing to save" });
@@ -202,7 +202,7 @@ export function registerQms(app: IRouter) {
     return { form, day, result, cp: str(src.cp, 20), orderId: str(src.orderId, 40), orderNo: str(src.orderNo, 60), json };
   };
 
-  app.post("/quality/qms/inspections", requireAuth, wrap(async (req, res) => {
+  app.post("/quality/qms/inspections", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const c: any = cleanInspection(req.body);
     if (c.error) return res.status(400).json({ message: c.error });
     const by = await whoIs(req);
@@ -213,7 +213,7 @@ export function registerQms(app: IRouter) {
     res.status(201).json({ ok: true, id: r.rows[0].id });
   }));
 
-  app.put("/quality/qms/inspections/:id", requireAuth, wrap(async (req, res) => {
+  app.put("/quality/qms/inspections/:id", requireAuth, wrap(async (req, res): Promise<void | Response> => {
     const c: any = cleanInspection(req.body);
     if (c.error) return res.status(400).json({ message: c.error });
     const r: any = await db.execute(sql`

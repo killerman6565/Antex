@@ -51,8 +51,11 @@ export function registerOmRoutes(app: IRouter) {
   // GET single order by Airtable record ID
   app.get("/orders/:id", requireAuth, async (req, res) => {
     try {
-      const order = await storage.getOrder(req.params.id);
-      if (!order) return res.status(404).json({ message: "Order not found" });
+      const order = await storage.getOrder(String(req.params.id));
+      if (!order) {
+        res.status(404).json({ message: "Order not found" });
+        return;
+      }
       res.json(order);
     } catch (e: any) {
       console.error("[GET /api/orders/:id]", e.message);
@@ -84,8 +87,11 @@ export function registerOmRoutes(app: IRouter) {
         const cur = await storage.getOrder(String(req.params.id));
         if (!cur || cur.status !== body.status) { res.status(400).json({ message: "status: Unknown status. Use one of: " + ORDER_STATUSES.join(", ") }); return; }
       }
-      const order = await storage.updateOrder(req.params.id, body);
-      if (!order) return res.status(404).json({ message: "Order not found" });
+      const order = await storage.updateOrder(String(req.params.id), body);
+      if (!order) {
+        res.status(404).json({ message: "Order not found" });
+        return;
+      }
       res.json(order);
     } catch (e: any) {
       console.error("[PUT /api/orders/:id]", e.message);
@@ -96,8 +102,11 @@ export function registerOmRoutes(app: IRouter) {
   // DELETE order
   app.delete("/orders/:id", requireAuth, async (req, res) => {
     try {
-      const success = await storage.deleteOrder(req.params.id);
-      if (!success) return res.status(404).json({ message: "Order not found" });
+      const success = await storage.deleteOrder(String(req.params.id));
+      if (!success) {
+        res.status(404).json({ message: "Order not found" });
+        return;
+      }
       res.status(204).send();
     } catch (e: any) {
       console.error("[DELETE /api/orders/:id]", e.message);
@@ -126,7 +135,8 @@ export function registerOmRoutes(app: IRouter) {
       const rows = await db.select().from(capacitySettings).where(eq(capacitySettings.id, 1));
       if (!rows.length) {
         await db.insert(capacitySettings).values({ id: 1, weeklyCapacity: 24000, guaranteedUnits: 80000 }).onConflictDoNothing();
-        return res.json({ weeklyCapacity: 24000, guaranteedUnits: 80000 });
+        res.json({ weeklyCapacity: 24000, guaranteedUnits: 80000 });
+        return;
       }
       res.json({ weeklyCapacity: rows[0].weeklyCapacity, guaranteedUnits: rows[0].guaranteedUnits });
     } catch (e: any) {
@@ -180,7 +190,10 @@ export function registerOmRoutes(app: IRouter) {
         savedAt:     z.number(),
       });
       const rows = z.array(rowSchema).parse(req.body);
-      if (!rows.length) return res.json({ upserted: 0 });
+      if (!rows.length) {
+        res.json({ upserted: 0 });
+        return;
+      }
       for (const row of rows) {
         await db
           .insert(capacityHistory)
@@ -248,14 +261,14 @@ export function registerOmRoutes(app: IRouter) {
       const notes = String(b.notes || "").trim().slice(0, 500);
       const oldDate = b.oldDate ? String(b.oldDate) : "";
       const newDate = b.newDate ? String(b.newDate) : "";
-      if (!orderId) return res.status(400).json({ message: "orderId is required" });
-      if (!reason) return res.status(400).json({ message: "Choose a reason for the date change" });
-      if (/^other/i.test(reason) && !notes) return res.status(400).json({ message: "Add notes when the reason is Other" });
-      if ((oldDate && !isIsoDay(oldDate)) || (newDate && !isIsoDay(newDate))) return res.status(400).json({ message: "Dates must be YYYY-MM-DD" });
-      if (oldDate === newDate) return res.status(400).json({ message: "The date has not changed" });
+      if (!orderId) { res.status(400).json({ message: "orderId is required" }); return; }
+      if (!reason) { res.status(400).json({ message: "Choose a reason for the date change" }); return; }
+      if (/^other/i.test(reason) && !notes) { res.status(400).json({ message: "Add notes when the reason is Other" }); return; }
+      if ((oldDate && !isIsoDay(oldDate)) || (newDate && !isIsoDay(newDate))) { res.status(400).json({ message: "Dates must be YYYY-MM-DD" }); return; }
+      if (oldDate === newDate) { res.status(400).json({ message: "The date has not changed" }); return; }
       // Who caused the move decides which date OTIF uses: a customer move counts, our own delay does not.
       const cause = String(b.cause || "customer");
-      if (cause !== "customer" && cause !== "internal") return res.status(400).json({ message: "Say whether the customer or we caused the move" });
+      if (cause !== "customer" && cause !== "internal") { res.status(400).json({ message: "Say whether the customer or we caused the move" }); return; }
       const by = await whoIs(req);
       await db.execute(sql`INSERT INTO order_date_changes (order_id, old_date, new_date, reason, notes, changed_by, internal) VALUES (${orderId}, ${oldDate}, ${newDate}, ${reason}, ${notes}, ${by}, ${cause === "internal"})`);
       res.status(201).json({ ok: true });
@@ -299,9 +312,10 @@ export function registerOmRoutes(app: IRouter) {
       const allocations: Record<string, number> = {};
       for (const c of FC_CLIENTS) allocations[c] = Number(req.body?.allocations?.[c]) || 0;
       const total = FC_CLIENTS.reduce((s, c) => s + allocations[c], 0);
-      if (!Number.isFinite(monthlyCapacity) || monthlyCapacity < 0) return res.status(400).json({ message: "Monthly capacity must be 0 or more" });
+      if (!Number.isFinite(monthlyCapacity) || monthlyCapacity < 0) { res.status(400).json({ message: "Monthly capacity must be 0 or more" }); return; }
       if (FC_CLIENTS.some((c) => allocations[c] < 0 || allocations[c] > 100) || total > 100) {
-        return res.status(400).json({ message: "Allocations must be between 0 and 100% and total no more than 100%" });
+        res.status(400).json({ message: "Allocations must be between 0 and 100% and total no more than 100%" });
+        return;
       }
       const json = JSON.stringify(allocations);
       await db.execute(sql`

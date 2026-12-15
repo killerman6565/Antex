@@ -319,7 +319,7 @@ const authed = (_req: Request, _res: Response, next: NextFunction) => next();
 
 const adminOnly = requireAdmin;
 
-const wrap = (fn: (req: Request, res: Response) => Promise<any>) => async (req: Request, res: Response) => {
+const wrap = (fn: (req: Request, res: Response) => Promise<void | Response>) => async (req: Request, res: Response) => {
   try { await fn(req, res); } catch (e: any) { console.error("[controlPanel]", e.message); res.status(500).json({ message: e.message }); }
 };
 
@@ -565,7 +565,7 @@ export function registerControlPanel(app: IRouter) {
   app.get("/config", authed, wrap(async (_req, res) => { res.json(await getConfig()); }));
 
   for (const kind of ["customers", "lines"] as const) {
-    app.post("/config/" + kind, adminOnly, wrap(async (req, res) => {
+    app.post("/config/" + kind, adminOnly, wrap(async (req, res): Promise<void | Response> => {
       const name = String(req.body?.name ?? "").trim();
       if (!name || name.length > 80) return res.status(400).json({ message: "Enter a name of up to 80 characters" });
       await cpReady;
@@ -573,7 +573,7 @@ export function registerControlPanel(app: IRouter) {
       await refAddName(kind, name);
       res.json(await getConfig());
     }));
-    app.patch("/config/" + kind + "/:id", adminOnly, wrap(async (req, res) => {
+    app.patch("/config/" + kind + "/:id", adminOnly, wrap(async (req, res): Promise<void | Response> => {
       const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Bad id" });
       const active = !!req.body?.active;
@@ -587,7 +587,7 @@ export function registerControlPanel(app: IRouter) {
 
   // Merge a duplicate customer into another: its orders move across, its factory capacity share is added to the other
   // customer's, and the duplicate is removed. Nothing else is deleted.
-  app.post("/config/customers/:id/merge", adminOnly, wrap(async (req, res) => {
+  app.post("/config/customers/:id/merge", adminOnly, wrap(async (req, res): Promise<void | Response> => {
     const id = parseInt(String(req.params.id), 10);
     const intoId = parseInt(String(req.body?.intoId), 10);
     if (isNaN(id) || isNaN(intoId) || id === intoId) return res.status(400).json({ message: "Choose a different customer to merge into" });
@@ -623,7 +623,7 @@ export function registerControlPanel(app: IRouter) {
 
   // Delete a customer for good, with every one of its orders and all data linked to those orders.
   // The customer name must be sent as ?confirm=<name> so it cannot happen by accident.
-  app.delete("/config/customers/:id", adminOnly, wrap(async (req, res) => {
+  app.delete("/config/customers/:id", adminOnly, wrap(async (req, res): Promise<void | Response> => {
     const id = parseInt(String(req.params.id), 10);
     if (isNaN(id)) return res.status(400).json({ message: "Bad id" });
     await cpReady;
@@ -646,7 +646,7 @@ export function registerControlPanel(app: IRouter) {
     res.json({ ...(await getConfig()), deletedCustomer: name, deletedOrders });
   }));
 
-  app.put("/config/steps", adminOnly, wrap(async (req, res) => {
+  app.put("/config/steps", adminOnly, wrap(async (req, res): Promise<void | Response> => {
     const list = req.body?.steps;
     if (!Array.isArray(list) || !list.length || list.length > 80) return res.status(400).json({ message: "Provide between 1 and 80 steps" });
     const out: any[] = [];
@@ -710,7 +710,7 @@ export function registerControlPanel(app: IRouter) {
     const r = await rows(sql`SELECT order_id, step_key, actual_date FROM critical_path_actuals_v2${orderScope(req)}`);
     res.json(r.map((x) => ({ orderId: x.order_id, stepKey: x.step_key, actualDate: x.actual_date })));
   }));
-  app.put("/critical-path/:orderId/:stepKey", authed, wrap(async (req, res) => {
+  app.put("/critical-path/:orderId/:stepKey", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const { orderId, stepKey } = req.params;
     const date = req.body?.actualDate;
@@ -748,7 +748,7 @@ export function registerControlPanel(app: IRouter) {
     });
   }));
 
-  app.put("/cp-details/step/:orderId/:stepKey", authed, wrap(async (req, res) => {
+  app.put("/cp-details/step/:orderId/:stepKey", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const orderId = String(req.params.orderId);
     const stepKey = String(req.params.stepKey);
@@ -773,7 +773,7 @@ export function registerControlPanel(app: IRouter) {
     res.json({ ok: true });
   }));
 
-  app.put("/cp-details/order/:orderId", authed, wrap(async (req, res) => {
+  app.put("/cp-details/order/:orderId", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const orderId = String(req.params.orderId);
     const b = req.body || {};
@@ -799,7 +799,7 @@ export function registerControlPanel(app: IRouter) {
     res.json(r.map((x) => ({ id: x.id, orderId: x.order_id, stepKey: x.step_key, filename: x.filename, size: x.size, uploadedAt: x.uploaded_at })));
   }));
 
-  app.post("/cp-attachments/:orderId/:stepKey", authed, express.raw({ type: "*/*", limit: "8mb" }), wrap(async (req, res) => {
+  app.post("/cp-attachments/:orderId/:stepKey", authed, express.raw({ type: "*/*", limit: "8mb" }), wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const buf = req.body as Buffer;
     if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ message: "No file received" });
@@ -812,7 +812,7 @@ export function registerControlPanel(app: IRouter) {
     res.json({ ok: true });
   }));
 
-  app.get("/cp-attachments/file/:id", authed, wrap(async (req, res) => {
+  app.get("/cp-attachments/file/:id", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const r = await rows(sql`SELECT filename, mime, data FROM cp_attachments WHERE id = ${parseInt(String(req.params.id), 10) || 0}`);
     if (!r.length) return res.status(404).json({ message: "Not found" });
@@ -850,7 +850,7 @@ export function registerControlPanel(app: IRouter) {
     });
   }));
 
-  app.put("/cp-readiness/:orderId/all", authed, wrap(async (req, res) => {
+  app.put("/cp-readiness/:orderId/all", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const orderId = String(req.params.orderId);
     const status = String(req.body?.status || "");
@@ -861,7 +861,7 @@ export function registerControlPanel(app: IRouter) {
     res.json({ ok: true });
   }));
 
-  app.put("/cp-readiness/:orderId/override", authed, wrap(async (req, res) => {
+  app.put("/cp-readiness/:orderId/override", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const orderId = String(req.params.orderId);
     const reason = String(req.body?.reason || "").trim();
@@ -877,7 +877,7 @@ export function registerControlPanel(app: IRouter) {
     res.json({ ok: true });
   }));
 
-  app.put("/cp-readiness/:orderId", authed, wrap(async (req, res) => {
+  app.put("/cp-readiness/:orderId", authed, wrap(async (req, res): Promise<void | Response> => {
     await cpReady;
     const orderId = String(req.params.orderId);
     const item = String(req.body?.item || "").trim();
@@ -900,7 +900,7 @@ export function registerControlPanel(app: IRouter) {
   }));
 
 
-  app.post("/import/workbook", adminOnly, wrap(async (req, res) => {
+  app.post("/import/workbook", adminOnly, wrap(async (req, res): Promise<void | Response> => {
     const rowsIn = Array.isArray(req.body?.rows) ? req.body.rows : null;
     if (!rowsIn || rowsIn.length > 2000) return res.status(400).json({ message: "No rows to import" });
     res.json(await runWorkbookImport(rowsIn, req.query.commit === "1"));

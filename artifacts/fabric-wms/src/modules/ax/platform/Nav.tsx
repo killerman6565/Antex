@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
+import { Boxes, CalendarRange, ClipboardList, Coins, Factory, LayoutDashboard, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { axApi, usePoll } from "../shared";
 import { ModeToggle } from "../mode";
 import { GROUPS, PHONE_BAR } from "./navData";
@@ -16,23 +17,39 @@ export function useBadges(): Record<string, number> {
 const Badge = ({ n, what }: { n?: number; what: string }) => (n ? <span className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold text-white" aria-label={n + " " + what}>{n > 99 ? "99+" : n}</span> : null);
 const WHAT: Record<string, string> = { "/inbox": "new order requests", "/quality": "open holds" };
 
-/** Desktop: the same left menu as the other BMA systems. Every group is always open, so nothing hides behind a click. */
+const ICONS: Record<string, LucideIcon> = { today: LayoutDashboard, orders: ClipboardList, planning: CalendarRange, floor: Factory, quality: ShieldCheck, stock: Boxes, money: Coins, people: Users, masters: SlidersHorizontal };
+export const groupOf = (loc: string, isAdmin = true) => GROUPS.filter((g) => !g.admin || isAdmin).find((g) => g.items.some((i) => i.match.test(loc)));
+
+/** Desktop: the left menu of the BMA production system. One line for each module with its icon, the pages of the module sit in the tab row under the green bar. */
 export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<string, number> }) {
   const [loc] = useLocation();
   const groups = GROUPS.filter((g) => !g.admin || isAdmin);
-  const row = "mb-0.5 flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
+  const row = "mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
   const on = { background: "rgba(0,102,0,0.08)", color: "#006600" }, off = { color: "var(--ink-3, #3a4a42)" };
+  const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), Icon = ICONS[g.key] || LayoutDashboard, n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
+    <Link key={g.key} href={g.items[0].to} aria-current={active ? "page" : undefined} className={row + (active ? "font-semibold" : "hover:bg-gray-50")} style={active ? on : off}>
+      <Icon size={16} strokeWidth={active ? 2 : 1.7} /><span className="min-w-0 flex-1 truncate">{g.label}</span><Badge n={n} what="waiting" />
+    </Link>); };
   return (
     <nav aria-label="Main" className="px-3 pb-6 pt-3">
-      {groups.map((g) => (
-        <div key={g.key} className={g.key === "today" ? "" : "mt-3"}>
-          {g.items.length > 1 ? <div className="mb-1 px-2 text-[11px] font-semibold" style={{ color: "var(--ink-4, #5f6e66)" }}>{g.label}</div> : null}
-          {g.items.map((i) => { const active = i.match.test(loc); return (
-            <Link key={i.to} href={i.to} aria-current={active ? "page" : undefined} className={row + (active ? "font-semibold" : "hover:bg-gray-50")} style={active ? on : off}>
-              <span className="min-w-0 flex-1 truncate">{i.label}</span><Badge n={badges[i.to]} what={WHAT[i.to] || "waiting"} />
-            </Link>); })}
-        </div>
-      ))}
+      {groups.filter((g) => !g.admin).map(link)}
+      {groups.some((g) => g.admin) && <div className="mb-1 mt-3 px-2 text-[11px] font-semibold" style={{ color: "var(--ink-4, #5f6e66)" }}>Admin</div>}
+      {groups.filter((g) => g.admin).map(link)}
+    </nav>
+  );
+}
+
+/** The pages of the open module as tabs on the green bar, the same look as the other BMA systems. Scrolls sideways on a phone. */
+export function TabRow({ isAdmin }: { isAdmin: boolean }) {
+  const [loc] = useLocation(); const g = groupOf(loc, isAdmin);
+  if (!g || g.items.length < 2) return null;
+  const base = "relative flex min-h-[40px] shrink-0 items-center whitespace-nowrap px-3 text-[13px] font-medium transition-colors";
+  return (
+    <nav aria-label="Pages in this module" className="flex overflow-x-auto border-t border-white/10 bg-[rgba(0,50,0,0.35)] px-2 md:px-4 print:hidden">
+      {g.items.map((i) => { const active = i.match.test(loc); return (
+        <Link key={i.to} href={i.to} aria-current={active ? "page" : undefined} className={base + (active ? " text-white" : " text-white/70 hover:text-white")}>
+          {i.label}{active ? <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t bg-white" /> : null}
+        </Link>); })}
     </nav>
   );
 }

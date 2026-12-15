@@ -10,10 +10,10 @@ export const GROUPS: NavGroup[] = [
     { to: "/orders/new", label: "New order", match: /^\/orders\/new/, words: "add create repeat order" }] },
   { key: "planning", label: "Planning", items: [{ to: "/planning", label: "Planning", match: /^\/planning/, words: "gantt plan schedule board jobs draft" }] },
   { key: "floor", label: "Floor", items: [
-    { to: "/tablet", label: "Tablet", match: /^\/tablet/, words: "operator machine start stop clock" },
-    { to: "/tv", label: "Floor screen", match: /^\/tv/, words: "tv wall screen" },
     { to: "/care", label: "Care", match: /^\/care\/(?!calls)|^\/care$/, words: "maintenance breakdown service machine" },
-    { to: "/care/calls", label: "Calls", match: /^\/care\/calls/, words: "help call alert escalate" }] },
+    { to: "/care/calls", label: "Calls", match: /^\/care\/calls/, words: "help call alert escalate" },
+    { to: "/tablet", label: "Tablet", match: /^\/tablet/, words: "operator machine start stop clock" },
+    { to: "/tv", label: "Floor screen", match: /^\/tv/, words: "tv wall screen" }] },
   { key: "quality", label: "Quality", items: [
     { to: "/quality", label: "Quality", match: /^\/quality/, words: "hold reject check ncr complaint" },
     { to: "/trace", label: "Trace", match: /^\/trace/, words: "trace label lot batch recall" }] },

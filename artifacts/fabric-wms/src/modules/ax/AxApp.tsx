@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Link, Route, Switch, Redirect, useLocation } from "wouter";
 import { GROUPS } from "./platform/navData";
+import { ArrowLeft } from "lucide-react";
 import { usePermissions, AdminOnly } from "@/lib/permissions";
 import { PageBoundary } from "@/components/error-boundary";
 import { PageHead } from "@/components/erp";
@@ -8,7 +9,7 @@ import { BRAND_NAME } from "@/lib/brand";
 import NotFound from "@/pages/not-found";
 import { WeeklyBackup } from "./backup";
 import { ModeProvider, ModeToggle } from "./mode";
-import { SideNav, BottomBar, MoreSheet, useBadges } from "./platform/Nav";
+import { SideNav, TabRow, BottomBar, MoreSheet, useBadges } from "./platform/Nav";
 import { Finder } from "./platform/Finder";
 import { HelpButton } from "./platform/HelpPanel";
 import { BackupCard } from "./platform/BackupCard";
@@ -66,16 +67,20 @@ function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 print:hidden" style={{ background: "#006600" }}>
-          <div className="flex min-h-[48px] flex-wrap items-center gap-2 px-3 py-1.5 md:px-6">
+          <div className="flex min-h-[48px] flex-wrap items-center gap-2 px-3 py-1 md:px-6">
             <Link href="/" className="flex min-h-[44px] items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}>{BRAND_NAME}</Link>
+            {loc !== "/" && <button type="button" onClick={() => window.history.back()} aria-label="Back one level" title="Back one level" className="hidden items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-white/90 transition-colors hover:bg-white/10 hover:text-white md:inline-flex"><ArrowLeft size={16} />Back</button>}
             <span className="hidden text-[14px] font-semibold text-white md:inline">{label}</span>
             <span className="flex-1" />
-            <Slot C={ScanBox} className="hidden md:block" />
-            <Slot C={CallsBell} />
-            <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-white/30 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100">Find<kbd className="hidden text-xs text-gray-500 lg:inline">Ctrl K</kbd></button>
-            <HelpButton />
-            <span className="hidden md:inline"><ModeToggle /></span>
+            <div className="flex flex-wrap items-center gap-2 md:[&_button]:!min-h-[34px] md:[&_button]:!py-1 md:[&_button]:!text-xs md:[&_input]:!min-h-[34px] md:[&_input]:!py-1 md:[&_input]:!text-xs">
+              <Slot C={ScanBox} className="hidden md:block" />
+              <Slot C={CallsBell} />
+              <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-white/30 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100">Find<kbd className="hidden text-xs text-gray-500 lg:inline">Ctrl K</kbd></button>
+              <HelpButton />
+              <span className="hidden md:inline"><ModeToggle /></span>
+            </div>
           </div>
+          <TabRow isAdmin={isAdmin} />
         </header>
         <main id="main" className="min-w-0 flex-1 p-3 pb-24 sm:p-4 md:p-6 md:pb-6"><PageBoundary>{children}</PageBoundary></main>
         <footer className="px-4 pb-24 text-xs text-gray-600 md:pb-6 md:px-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Masters. <WeeklyBackup /></footer>

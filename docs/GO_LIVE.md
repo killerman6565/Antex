@@ -94,7 +94,7 @@ Open the live address.
 2. Open `/healthz` on the live address. It must show ready with no `startupError`.
 3. Sign in as the first administrator (Clerk marks them as admin). Open Today: it loads without red messages.
 4. Masters, Products shows about 2,554 products; Machines about 124; People 43. These load by themselves on first start.
-5. Masters, Admin: do not load sample data on a live database.
+5. Settings, Admin: do not load sample data on a live database.
 6. Backups and history (Masters menu): press Back up now. A file appears in the list and downloads. Keep that first file.
 7. Press Ctrl K and type a customer name: the finder answers. Press the Help button: a panel opens.
 8. On a phone: the bottom bar shows five buttons, More opens the full menu, nothing scrolls sideways.

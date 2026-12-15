@@ -72,7 +72,7 @@ function Editor({ code, onClose, onSaved }: { code: string; onClose: () => void;
       <Notice>{err}</Notice><Notice>{e2}</Notice><Notice kind="ok">{ok ? "Saved." : ""}</Notice>
       {rows && (
         <>
-          <p className="mb-2 text-sm text-gray-600">Kilograms of each yarn for 100 metres of this product, before the waste allowance ({data?.allowancePct}%, set under Masters, Settings). An empty list removes the recipe.</p>
+          <p className="mb-2 text-sm text-gray-600">Kilograms of each yarn for 100 metres of this product, before the waste allowance ({data?.allowancePct}%, set under Settings, Settings). An empty list removes the recipe.</p>
           <Table head={["Material", "Kg per 100 m", ""]} empty="No lines yet. Search for a yarn below to add one.">
             {rows.map((r, i) => <tr key={r.code} className="border-t border-gray-100"><td className={td}>{names.get(r.code) || r.code}<div className="text-xs text-gray-500">{r.code}</div></td>
               <td className={td}><input aria-label={"Kg per 100 m of " + r.code} className={inputCls + " !w-28"} inputMode="decimal" value={r.kg} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, kg: e.target.value } : x)))} /></td>

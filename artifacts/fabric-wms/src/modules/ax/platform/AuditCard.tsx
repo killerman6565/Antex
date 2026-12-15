@@ -4,7 +4,7 @@ import { axApi, fmtDateTime } from "../shared";
 
 type Page = { rows: { id: number; at: string; kind: string; who: string; text: string; orderNo: string | null; jobNo: string | null }[]; more: boolean; page: number; kinds: string[] };
 
-/** History read-back: who did what, filtered by order, job, person or kind, 50 to a page. Mount it in Masters, Admin (administrators only). */
+/** History read-back: who did what, filtered by order, job, person or kind, 50 to a page. Mount it in Settings, Admin (administrators only). */
 export function AuditCard() {
   const [f, setF] = useState({ order: "", job: "", person: "", kind: "" }); const [applied, setApplied] = useState(f); const [page, setPage] = useState(0);
   const qs = Object.entries(applied).filter(([, v]) => v).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&") + "&page=" + page;

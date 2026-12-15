@@ -6,7 +6,7 @@ import { WeeklyBackup } from "../backup";
 type Info = { dir: string; keep: number; note: string; rows: { name: string; bytes: number; at: string; kind: "nightly" | "manual" }[] };
 const size = (b: number) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
 
-/** Server backups: list, back up now, download. Mount it in Masters, Admin (administrators only). Also keeps the Friday browser download. */
+/** Server backups: list, back up now, download. Mount it in Settings, Admin (administrators only). Also keeps the Friday browser download. */
 export function BackupCard() {
   const { data, err, reload } = useLoad<Info>(() => axApi("/admin/backups"), []);
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [bad, setBad] = useState("");

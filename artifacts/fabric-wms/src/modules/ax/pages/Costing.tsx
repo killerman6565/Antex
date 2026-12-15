@@ -52,7 +52,7 @@ function CostList() {
   const { data, err } = useLoad<{ rows: any[]; minuteRate: number }>(() => axApi("/costing/products?dept=" + dept + (dq.trim() ? "&q=" + encodeURIComponent(dq.trim()) : "")), [dept, dq]); const { mode } = useMode();
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">Yarn from the recipe plus machine time at the factory minute rate{data ? " (" + money(data.minuteRate, 3) + " a minute, set under Masters, Settings)" : ""}. Only products with a recipe are listed.</p>
+      <p className="mb-3 text-sm text-gray-600">Yarn from the recipe plus machine time at the factory minute rate{data ? " (" + money(data.minuteRate, 3) + " a minute, set under Settings, Settings)" : ""}. Only products with a recipe are listed.</p>
       <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-44"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{(lookups?.departments || []).map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>

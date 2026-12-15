@@ -46,7 +46,7 @@ export function Downtime() {
           {(data?.byReason || []).map((r: any) => <tr key={r.reason + r.dept} className="border-t border-gray-100"><td className="p-2">{r.reason}</td><td className="p-2">{r.planned ? "Planned" : "▲ Unplanned"}</td><td className="p-2">{r.n}</td><td className="p-2">{mins(r.minutes)}</td><td className="p-2">{fmtRand(r.cost)}</td></tr>)}
         </Table>
       </Card>
-      <p className="text-xs text-gray-500">A stop reason is planned or unplanned according to the tag set in Masters (changeover, cleaning, set-up and management stops are planned). Stop minutes are clock minutes as the tablet timer shows them.</p>
+      <p className="text-xs text-gray-500">A stop reason is planned or unplanned according to the tag set in Settings (changeover, cleaning, set-up and management stops are planned). Stop minutes are clock minutes as the tablet timer shows them.</p>
     </div>
   );
 }
@@ -62,7 +62,7 @@ export function CallsReport() {
     <div className="space-y-4">
       <label className="block text-sm">Look back over <select className={sel} value={days} onChange={(e) => setDays(e.target.value)}>{["7", "30", "90"].map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>
       <Notice>{rep.err || list.err}</Notice>
-      {r && <div className="grid grid-cols-2 gap-2 md:grid-cols-3"><Stat label="Calls" value={r.total} /><Stat label="Answered late (past the limit)" value={r.byKind.reduce((a: number, k: any) => a + k.escalated, 0)} tone={r.byKind.some((k: any) => k.escalated) ? "warn" : "good"} sub={"limit " + r.escalateAfterMin + " min, set in Masters"} /><Stat label="Still open" value={r.byKind.reduce((a: number, k: any) => a + k.open, 0)} /></div>}
+      {r && <div className="grid grid-cols-2 gap-2 md:grid-cols-3"><Stat label="Calls" value={r.total} /><Stat label="Answered late (past the limit)" value={r.byKind.reduce((a: number, k: any) => a + k.escalated, 0)} tone={r.byKind.some((k: any) => k.escalated) ? "warn" : "good"} sub={"limit " + r.escalateAfterMin + " min, set in Settings"} /><Stat label="Still open" value={r.byKind.reduce((a: number, k: any) => a + k.open, 0)} /></div>}
       <Card title="Response time by type">
         <Table head={["Who was called", "Calls", "Average to answer", "Slowest answer", "Average to close", "Went up a level", "Open"]} empty={r ? "No calls in this time." : "Loading..."}>
           {(r?.byKind || []).map((k: any) => <tr key={k.kind} className="border-t border-gray-100"><td className="p-2 font-medium">{k.label}</td><td className="p-2">{k.calls}</td><td className="p-2">{k.avgAnswerMin} min</td><td className="p-2">{k.slowestAnswerMin} min</td><td className="p-2">{k.avgCloseMin} min</td><td className="p-2">{k.escalated}</td><td className="p-2">{k.open}</td></tr>)}

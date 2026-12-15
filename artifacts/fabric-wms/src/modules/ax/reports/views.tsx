@@ -268,7 +268,7 @@ export function ValueView(_p: ViewProps) {
           </div>
           <Card title="The working">
             <p className="text-sm">{d.machines} machines x {fmtNum(d.minPerMachineWeek)} minutes a week x {d.weeks} weeks x 1% x R {d.minuteRate} a minute = <strong>{fmtRand(d.pointValue)}</strong> a year for each point of efficiency.</p>
-            <p className="mt-2 text-xs text-gray-500">The figures come from Masters, settings: machines counted, minutes per machine a week, weeks a year and the minute rate. {d.basis ? "The minute rate is " + d.basis + "." : ""}</p>
+            <p className="mt-2 text-xs text-gray-500">The figures come from Settings, General: machines counted, minutes per machine a week, weeks a year and the minute rate. {d.basis ? "The minute rate is " + d.basis + "." : ""}</p>
           </Card>
           <Sub>What more points are worth</Sub>
           <Table head={["Points gained", "Worth a year"]}>{d.points.map((x: any) => <tr key={x.points} className="border-t border-gray-100"><td className={td}>{x.points}</td><td className={tdn}>{fmtRand(x.value)}</td></tr>)}</Table>

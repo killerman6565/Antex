@@ -7,6 +7,7 @@ import { addDays, saToday } from "@workspace/production-calc/antex";
 import { fail, bad, setSetting, settings, clearSettingsCache, type Q } from "./util";
 import { loadCtx, recalcDept, mainStep } from "./engine";
 import { seedMasters, mastersLoaded } from "./seed";
+import { loadExtra, clearExtra } from "./sampleExtra";
 
 // Sample data: made-up customers, orders, runs, stops, rejects, packed stock, raw material and a delivery note, so every screen has something to show before Antex's own orders go in.
 // Everything made here is marked "sample" and "Clear sample data" removes it, and puts back any product weights and speeds it filled in. Mounted at /api/ax/admin/sample.
@@ -57,8 +58,8 @@ export async function loadSample(): Promise<Record<string, number>> {
       const machineFor = (p: any, heads = 1) => { const step = mainStep(ctx, p.route); const list = [...ctx.machines.values()].filter((m: any) => m.dept === p.dept && m.kind === "production" && (!step || !step.group || m.grp === step.group) && Number(m.heads) >= heads); return list.length ? pick(list) : null; };
       const used = new Set<string>();
       let orderNo = 0, jobCount = 0, unitCount = 0;
-      // 6 finished orders (2 dispatched), 8 running or paused, 7 planned, 6 unplanned
-      const plan: { state: string; days: number }[] = [...Array(6).fill(0).map((_, i) => ({ state: i < 2 ? "dispatched" : "packed", days: 3 + i })), ...Array(8).fill({ state: "running", days: 0 }), ...Array(7).fill(0).map((_, i) => ({ state: "planned", days: i })), ...Array(6).fill({ state: "queued", days: 0 })];
+      // 30 finished orders over the last eight weeks (24 dispatched), 8 running or paused, 7 planned, 6 unplanned
+      const plan: { state: string; days: number }[] = [...Array(30).fill(0).map((_, i) => ({ state: i < 24 ? "dispatched" : "packed", days: 2 + Math.floor(i * 1.8) })), ...Array(8).fill({ state: "running", days: 0 }), ...Array(7).fill(0).map((_, i) => ({ state: "planned", days: i })), ...Array(6).fill({ state: "queued", days: 0 })];
       for (const sp of plan) {
         const p = pick(prods); const customer = pick(CUSTOMERS); const metres = Math.round(between(300, 4000) / 50) * 50;
         const m: any = machineFor(p, 1); if (!m && sp.state !== "queued") continue;
@@ -96,6 +97,7 @@ export async function loadSample(): Promise<Record<string, number>> {
       // some stock for a make-to-stock product
       const stk = prods[0]; await q("UPDATE ax_products SET make_to_stock = TRUE, min_stock_m = 2000, max_stock_m = 8000 WHERE code = $1 AND NOT make_to_stock", [stk.code]);
       Object.assign(out, await loadQualitySample(q));
+      Object.assign(out, await loadExtra(q, R));
       await setSetting("sampleLoaded", new Date().toISOString());
     });
     for (const d of ["weaving", "knitting", "braiding", "school", "decor"]) await recalcDept(d);
@@ -112,6 +114,7 @@ router.post("/clear", admin, async (_req, res) => {
     const s = await settings(); if (!s.sampleLoaded) throw bad("There is no sample data loaded.");
     await withTx(async (q: Q) => {
       await clearQualitySample(q);
+      await clearExtra(q);
       const ids = (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((r: any) => r.id);
       const jobs = (await q("SELECT id FROM ax_jobs WHERE order_id = ANY($1::int[])", [ids])).map((r: any) => r.id);
       for (const t of ["ax_runs", "ax_stops", "ax_output", "ax_checklist_entries"]) await q("DELETE FROM " + t + " WHERE job_id = ANY($1::int[])", [jobs]);

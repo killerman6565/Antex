@@ -21,7 +21,7 @@ It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, 
 - Estimates must be marked "est." and confirmed on site: loom head counts, packaging tare weights, beam yield, prep minutes, default speeds, machine count (47) and the minute rate basis (R3.342).
 - Contact names, phones and emails from Fusion are deliberately not stored (customer names only). Real worker names are in the seed data: keep the repo private.
 - No secrets in files. The local dev database string is a throwaway.
-- Sample data is labelled "sample" and can be loaded and cleared in Masters, Admin. Never mix it with real data.
+- Sample data is labelled "sample" and can be loaded and cleared in Settings, Admin. Never mix it with real data.
 - UK English, no em dashes, plain words, sentence-case headings in everything people read.
 - Argento (`Argento_MMS`) is live: never copy changes into it from here.
 

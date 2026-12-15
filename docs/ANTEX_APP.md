@@ -22,7 +22,7 @@ Built by BMA for Antex cc, replacing Autodesk Fusion Operations. This is the fir
 ## What came from where
 
 - **Real Antex data, loaded at start-up (idempotent):** 2,554 products, 700 raw materials, 453 customers, 43 workers with clock numbers, the machine list, departments, routes, stop and reject reasons, checklist definitions. Built from the Fusion exports by `scripts/antex/build-data.cjs`. Fusion contact names, phones and emails are not stored.
-- **Sample data (labelled, can be cleared):** customers named "Sample customer A to F", 29 orders, runs, stops, rejects, packed stock, raw material lots with a bill of materials, one delivery note. Load and clear in Masters, Admin. Never leave it in the live system.
+- **Sample data (labelled, can be cleared):** customers named "Sample customer A to F", 29 orders, runs, stops, rejects, packed stock, raw material lots with a bill of materials, one delivery note. Load and clear in Settings, Admin. Never leave it in the live system.
 
 ## Estimates to confirm on site (all marked "est." in the app)
 
@@ -73,7 +73,7 @@ Nothing is deployed. To put it live:
 5. Add users and roles (back office, planner, supervisor, operator, packer, stores, management).
 6. Optional: set `AX_INBOX_KEY` for mailbox forwarding.
 
-Anyone with a clock number can set their first PIN at the tablet; a supervisor can reset it in Masters, People. The PIN names who did the work. It is not account security: the tablet itself must be a signed-in device in production.
+Anyone with a clock number can set their first PIN at the tablet; a supervisor can reset it in Settings, People. The PIN names who did the work. It is not account security: the tablet itself must be a signed-in device in production.
 
 ## Known gaps
 
@@ -109,3 +109,9 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 - Estimates still to confirm with Antex: yarn recipes and prices, beam yield (20,000 m placeholder), waste target (3%), days of cover (21), inspection limits, loom head counts, tare weights.
 - Backups are files on the server disk. On a host with a temporary disk, copy them off the machine (the Friday browser backup does this).
 - Old garment code from the base system is still in the repository and mounted. It should be removed after the Antex pages are confirmed (see the audit in the session notes).
+
+## Workshop tablet and demo data (added 15 December 2026)
+
+- **Workshop tablet** (`/workshop`, Shop floor menu, Workshop tablet): a full-screen tablet for the maintenance engineer. Four big tiles: Machines waiting (breakdowns still open, with "Fixed, back in service"), Report a breakdown (department, machine, fault, note; the machine is marked down), Service due (overdue and due soon, with Done) and Find a machine (scan or type a code to see its services and breakdowns). English only; reports made while offline are not saved.
+- **Settings** is the old Masters page. Menu names: Overview, Orders, Production planning, Shop floor, Quality, Stores and despatch, Performance and costing, People, Settings.
+- **Demo data:** loading sample data now also fills suppliers, purchase orders, spares, breakdowns, planned services, calls for help, five days of roster and attendance, skills, quotes, yarn waste and issues, checklist entries, goods-in inspections, shift notes, huddle actions, a factory holiday, a stock count and four order requests in the inbox, on top of 30 finished and 21 open orders. Clear sample data removes all of it. Not filled: holds (the quality sample adds one only when a packed unit exists), scans, backups, report schedules and user scopes.

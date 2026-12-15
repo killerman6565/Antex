@@ -24,6 +24,7 @@ const Inbox = lazy(() => import("./pages/Inbox"));
 const Planning = lazy(() => import("./pages/Planning"));
 const JobCard = lazy(() => import("./pages/JobCard"));
 const Tablet = lazy(() => import("./pages/Tablet"));
+const Workshop = lazy(() => import("./pages/Workshop"));
 const Tv = lazy(() => import("./pages/Tv"));
 const Packing = lazy(() => import("./pages/Packing"));
 const Stock = lazy(() => import("./pages/Stock"));
@@ -83,7 +84,7 @@ function Shell({ children }: { children: ReactNode }) {
           <TabRow isAdmin={isAdmin} />
         </header>
         <main id="main" className="min-w-0 flex-1 p-3 pb-24 sm:p-4 md:p-6 md:pb-6"><PageBoundary>{children}</PageBoundary></main>
-        <footer className="px-4 pb-24 text-xs text-gray-600 md:pb-6 md:px-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Masters. <WeeklyBackup /></footer>
+        <footer className="px-4 pb-24 text-xs text-gray-600 md:pb-6 md:px-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Settings. <WeeklyBackup /></footer>
       </div>
       <BottomBar badges={badges} onMore={() => setMore(true)} />
       <MoreSheet open={more} onClose={() => setMore(false)} isAdmin={isAdmin} badges={badges} onFind={() => setFinding(true)} extra={<Slot C={ScanBox} />} />
@@ -101,6 +102,7 @@ export default function AxApp() {
     <ModeProvider><Suspense fallback={<Loading />}>
       <Switch>
         <Route path="/tablet/:dept?">{(p: { dept?: string }) => <Tablet dept={p.dept || ""} />}</Route>
+        <Route path="/workshop"><Workshop /></Route>
         <Route path="/tv/:dept?">{(p: { dept?: string }) => <Tv dept={p.dept || ""} />}</Route>
         <Route path="/status/:token">{(p: { token: string }) => <PublicStatus token={p.token} />}</Route>
         <Route path="/planning/job/:id/print">{(p: { id: string }) => <JobCard id={p.id} print />}</Route>

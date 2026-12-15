@@ -75,7 +75,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
 export default function Home() {
   const { mode } = useMode();
   const { data, err, reload } = usePoll(load, 30000);
-  if (!data) return <div><PageHead title="Today" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
+  if (!data) return <div><PageHead title="Overview" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
   const { home, up, lost, rej, out, shortages, disp, fin, orders } = data; const t = todaySA();
   const late = (orders || []).filter((o: any) => o.risk === "late"), risky = (orders || []).filter((o: any) => o.risk === "at_risk");
   const m = home?.machines; const outM = out ? out.depts.filter((x: any) => x.day === t).reduce((s: number, x: any) => s + x.metres, 0) : null;
@@ -93,7 +93,7 @@ export default function Home() {
 
   return (
     <div>
-      <PageHead title="Today" sub={new Date().toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "long", day: "numeric", month: "long" })}><AsAtStamp at={data.at} onRefresh={reload} /></PageHead>
+      <PageHead title="Overview" sub={new Date().toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "long", day: "numeric", month: "long" })}><AsAtStamp at={data.at} onRefresh={reload} /></PageHead>
       <Notice>{err || data.err}</Notice>
       <div className="mb-5 flex flex-wrap gap-2" aria-label="Quick links">
         {[["/orders/new", "New order"], ["/planning", "Plan"], ["/packing", "Packing"], ["/tablet", "Tablet"], ["/tv", "Floor screen"]].map(([h, l], i) => <Link key={h} href={h} className={"inline-flex min-h-[44px] items-center rounded-md px-4 py-2 text-sm font-medium " + (i === 0 ? "bg-primary text-white hover:opacity-90" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50")}>{l}</Link>)}

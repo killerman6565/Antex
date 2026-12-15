@@ -125,6 +125,8 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
   const setMine = (codes: string[]) => { setMineSaved(codes); store.set("ax.tablet.mine." + op.clock, codes); };
   const pickDept = (d: string) => { setDept(d); store.set("ax.tablet.dept", d); };
   const shown = all ? tiles || [] : mine;
+  // Home always lands on the same place: no machine open, My machines, top of the page
+  const goHome = () => { setOpen(null); setAll(false); setAdding(false); window.scrollTo({ top: 0 }); window.history.replaceState(null, "", window.location.pathname); };
 
   return (
     <div className="pb-24">
@@ -133,7 +135,7 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
         <div className="flex gap-2"><CallButton machine={open || ""} /><Big icon="⇄" onClick={signOut} className="!min-h-[56px] !py-1 !text-lg">{t("Switch operator")}</Big></div>
       </div>
       <OfflineBanner />
-      {open ? <MachineScreen code={open} lookups={lookups || null} onHome={() => setOpen(null)} /> : (
+      {open ? <MachineScreen code={open} lookups={lookups || null} onHome={goHome} /> : (
         <div className="p-3">
           <div className="mb-3 flex flex-wrap gap-2">
             <Big kind={!all ? "blue" : "plain"} onClick={() => setAll(false)} className="!text-lg">{t("My machines")}</Big>
@@ -147,7 +149,7 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.map((x) => <TileCard key={x.code} tile={x} now={now} onOpen={() => setOpen(x.code)} />)}</div>
         </div>
       )}
-      <BottomBar tiles={mine} open={open} now={now} onHome={() => setOpen(null)} onOpen={setOpen} />
+      <BottomBar tiles={mine} open={open} now={now} onHome={goHome} onOpen={setOpen} />
       {adding && <AddMachine tiles={tiles || []} mine={mineCodes} onChange={setMine} onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );

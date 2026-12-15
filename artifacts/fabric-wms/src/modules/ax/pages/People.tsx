@@ -49,7 +49,7 @@ function List() {
             <td><Btn kind="plain" className="min-h-[44px]" disabled={busy === p.clock || !p.hasPin} onClick={() => reset(p)}>Reset PIN</Btn></td></tr>)}
         </Table>
       )}
-      <p className="text-xs text-gray-600">People with no department are set up under Masters, People.</p>
+      <p className="text-xs text-gray-600">People with no department are set up under Settings, People.</p>
     </div>
   );
 }

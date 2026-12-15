@@ -1,6 +1,6 @@
 // What Antex starts with: departments, machines, routes, packaging, reasons and settings.
 // Machines and departments come from the Fusion exports and the 1 December 2026 site visit. Head counts, packaging tares and default speeds are PLACEHOLDERS
-// to be confirmed on site (each is marked "est."): they are all editable under Masters, and the system replaces run speeds with measured ones as it runs.
+// to be confirmed on site (each is marked "est."): they are all editable under Settings, and the system replaces run speeds with measured ones as it runs.
 
 export type DeptDef = { key: string; name: string; lanes: boolean; minutesPerDay: number; targetEff: number; changeoverMin: number; defaultRate: number; colour: string };
 export const DEPARTMENTS: DeptDef[] = [

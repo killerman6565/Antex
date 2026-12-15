@@ -85,7 +85,7 @@ function SavedList() {
       {err && <Notice>{err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : data.length === 0 ? <Card><p className="text-sm text-gray-600">No signed reports yet.</p></Card> : (
         <ul className="space-y-2">{data.map((r) => (
-          <li key={r.id} className="rounded-lg border border-gray-200 bg-white p-3">
+          <li key={r.id} className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-medium">{dueDay(r.day)} {r.data.shift === "night" ? "night" : "day"} shift, {lookups?.departments.find((x) => x.key === r.dept)?.name || r.dept}</span><span className="text-xs text-gray-600">Signed by {r.signedBy}, {fmtDateTime(r.signedAt)}</span></div>
             <p className="mt-1 text-sm">{fmtM(r.data.outputM)} made, uptime {r.data.uptimePct ?? "-"}%, {r.data.stopMin} min lost, rejects {fmtKg(r.data.rejectKg)}, {r.data.finished.length} job{r.data.finished.length === 1 ? "" : "s"} finished, {r.data.carriedOver.length} carried over{r.data.calls !== null ? ", " + r.data.calls + " calls" : ""}.</p>
             {r.note && <p className="mt-1 whitespace-pre-wrap rounded bg-gray-50 p-2 text-sm">{r.note}</p>}

@@ -70,7 +70,7 @@ function Attendance() {
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (
         <>
           <p className="text-sm text-gray-700">{Object.entries(data.counts).filter(([, n]) => n).map(([k, n]) => (WORD[k] || k) + " " + n).join(", ") || "Nobody listed."}</p>
-          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white shadow-sm">
             {data.people.map((p) => (
               <li key={p.clock} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <div className="min-w-[12rem] flex-1"><div className="font-medium">{p.name}</div><div className="text-xs text-gray-600">{p.clock} {p.dept ? ", " + p.dept : ""}, {p.off ? "off today" : p.rosterShift || "no shift set"}</div></div>
@@ -100,7 +100,7 @@ function Skills() {
       <p className="text-sm text-gray-700">Set how well each person can run each kind of machine. <Tip text="0 cannot do it, 1 learning, 2 works alone, 3 can set up, 4 can train others. When someone below 2 is put on a machine, the tablet warns the supervisor." /> Under two people at level 2 or more is a risk.</p>
       {msg && <Notice kind="ok">{msg}</Notice>}{(bad || (err && err !== "Loading...")) && <Notice>{bad || err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : data.skills.length === 0 ? <Card><p className="text-sm text-gray-600">No skills yet for this department. Press the button above to start from its machine groups.</p></Card> : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
           <table className="w-full text-sm"><thead><tr className="bg-gray-50 text-left"><th className="p-2">Person</th>{data.skills.map((s) => <th key={s.id} className="p-2">{s.name}</th>)}</tr></thead>
             <tbody>{data.people.map((p) => <tr key={p.clock} className="border-t border-gray-100"><td className="p-2">{p.name}<div className="text-xs text-gray-600">{p.clock}</div></td>
               {data.skills.map((s) => <td key={s.id} className="p-1"><select aria-label={p.name + ": " + s.name} title={p.dates[s.id] ? "Last changed " + dueDay(p.dates[s.id]!) : ""} className="min-h-[44px] w-full rounded border border-gray-300 bg-white px-1" value={p.levels[s.id] || 0} onChange={(e) => set(p.clock, s.id, Number(e.target.value))}>{data.levels.map((l, i) => <option key={i} value={i}>{i} {l}</option>)}</select></td>)}</tr>)}
@@ -126,7 +126,7 @@ function Roster() {
       <p className="text-sm text-gray-700">Week of {data ? dueDay(data.from) : ""}. Everyone follows the shift on their record unless you change a day here.</p>
       {msg && <Notice kind="ok">{msg}</Notice>}{(bad || err) && <Notice>{bad || err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
           <table className="w-full text-sm"><thead><tr className="bg-gray-50 text-left"><th className="p-2">Person</th>{data.days.map((d) => <th key={d.day} className="p-2">{new Date(d.day + "T00:00:00Z").toLocaleDateString("en-ZA", { weekday: "short", day: "2-digit", timeZone: "UTC" })}{d.calendar ? " (" + d.calendar.kind + ")" : ""}</th>)}</tr></thead>
             <tbody>{data.people.map((p) => <tr key={p.clock} className="border-t border-gray-100"><td className="p-2">{p.name}<div className="text-xs text-gray-600">{p.clock}</div></td>
               {p.cells.map((c, i) => <td key={i} className="p-1"><select aria-label={p.name + " on " + data.days[i].day} className={"min-h-[44px] w-full rounded border px-1 " + (c.own ? "border-gray-200 text-gray-600" : "border-primary font-medium")} value={c.shift} onChange={(e) => set(p.clock, data.days[i].day, e.target.value === "" ? "" : e.target.value)}>{data.shifts.map((s) => <option key={s} value={s}>{s}</option>)}{!data.shifts.includes(c.shift) && <option value={c.shift}>{c.shift || "-"}</option>}</select></td>)}</tr>)}</tbody></table>

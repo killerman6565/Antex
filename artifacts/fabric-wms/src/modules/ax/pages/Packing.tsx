@@ -69,7 +69,7 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
       </div>
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading the lines ready to pack...</p> : null}
-      {data && !data.lines.length ? <p className="rounded border border-gray-200 bg-white p-4 text-gray-600">Nothing is waiting to be packed{dept || qd ? " with this filter" : ""}. Metres appear here once a machine has made them.</p> : null}
+      {data && !data.lines.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-4 text-gray-600">Nothing is waiting to be packed{dept || qd ? " with this filter" : ""}. Metres appear here once a machine has made them.</p> : null}
       <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {data?.lines.map((l) => {
           const late = l.due && saDayOf(l.due) < todaySA();
@@ -261,7 +261,7 @@ function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: 
       <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
         <Notice>{err}</Notice>
         {made ? <div className="rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status"><div className="font-semibold text-green-900">Box {made.label} made: {fmtM(made.metres)}</div><button type="button" className={primary + " mt-2"} onClick={() => print([made])}>Print box label</button></div> : null}
-        <div className="flex items-baseline justify-between"><h2 className="text-lg font-semibold">In this box</h2><div className="text-xl font-bold" aria-live="polite">{items.length} {items.length === 1 ? "piece" : "pieces"} &middot; {fmtM(metres)}</div></div>
+        <div className="flex items-baseline justify-between"><h2 className="text-xl font-display font-semibold">In this box</h2><div className="text-xl font-bold" aria-live="polite">{items.length} {items.length === 1 ? "piece" : "pieces"} &middot; {fmtM(metres)}</div></div>
         {!items.length ? <p className="text-sm text-gray-500">Scan the pieces one by one. They add up here.</p> : null}
         <ul className="max-h-60 space-y-1 overflow-auto">{items.map((u) => <li key={u.id} className="flex min-h-[44px] items-center justify-between gap-2 rounded border border-gray-200 px-3"><span><b>{u.label}</b> &middot; {u.productCode} &middot; {fmtM(u.metres)}</span><button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm" aria-label={"Take " + u.label + " out of the box"} onClick={() => setItems(items.filter((i) => i.id !== u.id))}>Remove</button></li>)}</ul>
         {new Set(items.map((i) => i.customer)).size > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">These pieces are for more than one customer.</div> : null}

@@ -19,7 +19,7 @@ export default function Reports({ tab }: { tab?: string }) {
     <div>
       <PageHead title="Reports" sub={rep.help} />
       <TabBar label="Reports" active={rep.key} tabs={shown.map((r) => ({ key: r.key, label: r.label, href: "/reports/" + r.key }))} />
-      {!(rep.noRange && rep.noDept && rep.noView) && <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3 rounded border border-gray-200 bg-white p-3">
+      {!(rep.noRange && rep.noDept && rep.noView) && <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         {!rep.noRange && <RangePicker range={range} onChange={setRange} />}
         {!rep.noDept && lookups && <DeptButtons value={dept} onChange={setDept} departments={lookups.departments} />}
         {!rep.noView && <div className="inline-flex gap-1 sm:ml-auto" role="group" aria-label="View">

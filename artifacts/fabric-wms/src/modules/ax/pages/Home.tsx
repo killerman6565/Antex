@@ -44,7 +44,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
   const lowCover = (cover.data?.rows || []).filter((r: any) => ["out", "order_now", "soon"].includes(r.state)).slice(0, 8);
   return (
     <section aria-label="View for a role" className="mb-5">
-      <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold text-gray-700">View for</h2>
+      <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-xs font-semibold text-muted-foreground">View for</h2>
         <div className="inline-flex gap-1" role="group" aria-label="Role">{ROLES.map(([k, l]) => <button key={k} type="button" aria-pressed={role === k} onClick={() => pick(k)} className={"rounded-md border px-3 py-1 text-sm font-medium " + (role === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</button>)}</div></div>
       {role === "management" && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -59,7 +59,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
       {role === "planner" && (
         <div className="grid gap-4 lg:grid-cols-2">
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Late orders</h3><Table head={["Order", "Customer", "Due"]} empty="No late orders.">{late.slice(0, 10).map((o: any) => <tr key={o.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/orders/" + o.id} className="text-primary underline">{o.no}</Link></td><td className="p-2">{o.customer}</td><td className="p-2">{o.due || ""}</td></tr>)}</Table></div>
-          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Unplanned</h3><p className="rounded border border-gray-200 bg-white p-3 text-sm">{home ? home.orders.unplanned : dash} job{home && home.orders.unplanned === 1 ? "" : "s"} not on a machine yet. <Link href="/planning" className="text-primary underline">Open the plan</Link>. {(home?.drafts || []).map((d: any) => <span key={d.dept} className="block">{d.n} draft in {d.dept} waiting to be approved.</span>)}</p></div>
+          <div><h3 className="mb-1 text-xs font-semibold uppercase text-gray-500">Unplanned</h3><p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm">{home ? home.orders.unplanned : dash} job{home && home.orders.unplanned === 1 ? "" : "s"} not on a machine yet. <Link href="/planning" className="text-primary underline">Open the plan</Link>. {(home?.drafts || []).map((d: any) => <span key={d.dept} className="block">{d.n} draft in {d.dept} waiting to be approved.</span>)}</p></div>
         </div>
       )}
       {role === "stores" && (
@@ -100,9 +100,9 @@ export default function Home() {
       </div>
 
       <section aria-label="Needs attention" className="mb-5">
-        <h2 className="mb-2 text-sm font-semibold text-gray-700">Needs attention</h2>
+        <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Needs attention</h2>
         {items.length === 0 ? <p className="rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">Nothing needs attention right now: no late orders, no long stops, no material shortages.</p> : (
-          <ul className="divide-y divide-gray-100 rounded border border-gray-200 bg-white">
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white shadow-sm">
             {items.map((i) => <li key={i.key} className="flex flex-wrap items-center gap-3 p-2.5 text-sm"><span className="inline-flex w-24 shrink-0 items-center gap-1.5 text-xs font-medium" style={{ color: i.colour }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: i.colour }} />{i.word}</span><span className="min-w-0 flex-1">{i.text}</span><Link href={i.href} className="inline-flex min-h-[44px] shrink-0 items-center text-primary underline">{i.fix}</Link></li>)}
           </ul>
         )}
@@ -110,7 +110,7 @@ export default function Home() {
 
       <Advanced><RoleView late={late} orders={orders || []} home={home} shortages={shortages} lost={lost} rej={rej} /><Trends /></Advanced>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">Orders</h2>
+      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Orders</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile href="/orders" label="Open orders" value={orders ? orders.length : dash} />
         <Tile href="/orders?late=1" label="Late" value={orders ? late.length : dash} sub="Will not make the due date" tone={late.length ? "bad" : orders ? "good" : undefined} />
@@ -118,7 +118,7 @@ export default function Home() {
         <Tile href="/planning" label="Unplanned jobs" value={home ? home.orders.unplanned : dash} sub="Not on a machine yet" tone={home && home.orders.unplanned ? "warn" : undefined} />
       </div>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">The floor today</h2>
+      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">The floor today</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile href="/tv" label="Machines running" value={m ? m.running : dash} sub={m ? "of " + m.total + " machines" : undefined} />
         <Tile href="/tv" label="Stopped" value={m ? m.stopped : dash} sub={m && m.paused ? m.paused + " more paused" : "With a stop reason running"} tone={m && m.stopped ? "warn" : undefined} />
@@ -130,7 +130,7 @@ export default function Home() {
         <Tile href="/packing" label="Packed today" value={home ? fmtM(Math.round(home.packedToday.metres)) : dash} sub={home ? home.packedToday.units + " units" : undefined} />
       </div>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">Stock and dispatch</h2>
+      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Stock and dispatch</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile href="/dispatch" label="Dispatches today" value={disp ? sentToday.length : dash} sub={disp ? fmtM(Math.round(sentToday.reduce((s: number, d: any) => s + (d.metres || 0), 0))) : undefined} />
         <Tile href="/materials" label="Raw materials low" value={home ? home.rawBelowMin : dash} sub="Below the reorder level" tone={home && home.rawBelowMin ? "warn" : undefined} />

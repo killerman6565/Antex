@@ -53,7 +53,7 @@ function CostList() {
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">Yarn from the recipe plus machine time at the factory minute rate{data ? " (" + money(data.minuteRate, 3) + " a minute, set under Masters, Settings)" : ""}. Only products with a recipe are listed.</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-44"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{(lookups?.departments || []).map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
       </div>
@@ -86,11 +86,11 @@ function Quote() {
   return (
     <div className="max-w-3xl">
       <p className="mb-3 text-sm text-gray-600">Pick the product, the metres and the margin you want. The price per metre is the cost per metre divided by one minus the margin, so a 20% margin means the cost is 80% of the price.</p>
-      <div className="grid gap-3 rounded border border-gray-200 bg-white p-3 sm:grid-cols-2">
+      <div className="grid gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
           {prod ? <div className="flex items-center justify-between rounded border border-gray-200 bg-gray-50 p-2 text-sm"><span><strong>{prod.name}</strong><span className="block text-xs text-gray-500">{prod.code}</span></span><button type="button" className="text-xs underline" onClick={() => { setProd(null); setQ(""); setRes(null); }}>Change</button></div> : (
             <div><Field label="Product (two letters of the code or name)"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></Field>
-              {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-48 overflow-auto rounded border border-gray-200 bg-white">{found.data!.rows.map((p) => <li key={p.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => setProd({ code: p.code, name: p.name })}>{p.name}<span className="ml-2 text-xs text-gray-500">{p.code}</span></button></li>)}</ul>}</div>)}
+              {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-48 overflow-auto rounded-xl border border-gray-200 bg-white shadow-sm">{found.data!.rows.map((p) => <li key={p.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => setProd({ code: p.code, name: p.name })}>{p.name}<span className="ml-2 text-xs text-gray-500">{p.code}</span></button></li>)}</ul>}</div>)}
         </div>
         <Field label="Metres"><input className={inputCls} inputMode="decimal" value={metres} onChange={(e) => setMetres(e.target.value)} /></Field>
         <Field label="Margin on the price (%)"><input className={inputCls} inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} /></Field>
@@ -117,7 +117,7 @@ function Prices() {
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">The price per kg of each yarn, from a date. A price dated in the future starts on that day. Receiving a delivery with a price also records it.{!isAdmin && " Only an administrator can change prices."}</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Show<select className={inputCls + " mt-0.5 !w-52"} value={show} onChange={(e) => setShow(e.target.value)}><option value="recipe">Yarns used in recipes</option><option value="priced">Yarns with a price</option><option value="all">All materials</option></select></label>
       </div>

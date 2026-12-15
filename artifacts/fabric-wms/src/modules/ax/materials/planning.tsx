@@ -27,7 +27,7 @@ export function CoverTab() {
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">How many days each yarn will last at the recent rate of use ({data ? data.workingDays + " working days of the last " + data.windowDays : "..."}) plus what planned jobs still need. "Order by" allows for the supplier's lead time{mode === "advanced" ? " (est. when the supplier has no lead time set)" : ""}.</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="flex items-center gap-2 pb-1.5 text-sm"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Only what needs ordering</label>
         <div className="ml-auto"><Btn type="button" disabled={busy || !lines.length} onClick={make}>{busy ? "Making..." : "Make a purchase order from " + lines.length + " line" + (lines.length === 1 ? "" : "s")}</Btn></div>
@@ -79,7 +79,7 @@ function Editor({ code, onClose, onSaved }: { code: string; onClose: () => void;
               <td className={td}><Btn kind="plain" type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</Btn></td></tr>)}
           </Table>
           <div className="mt-3 max-w-md"><label className="block text-xs font-medium text-gray-500">Add a yarn (two letters of the code or name)<input className={inputCls + " mt-0.5"} value={add} onChange={(e) => setAdd(e.target.value)} autoComplete="off" /></label>
-            {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-40 overflow-auto rounded border border-gray-200 bg-white">{found.data!.rows.filter((m) => !rows.some((r) => r.code === m.code)).map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { names.set(m.code, m.name); setRows([...rows, { code: m.code, kg: "" }]); setAdd(""); }}>{m.name}</button></li>)}</ul>}</div>
+            {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-40 overflow-auto rounded-xl border border-gray-200 bg-white shadow-sm">{found.data!.rows.filter((m) => !rows.some((r) => r.code === m.code)).map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { names.set(m.code, m.name); setRows([...rows, { code: m.code, kg: "" }]); setAdd(""); }}>{m.name}</button></li>)}</ul>}</div>
           {data?.gpmCheck && <p className="mt-2 text-xs text-amber-800">{data.gpmCheck}</p>}
           <div className="mt-4 flex justify-end gap-2"><Btn kind="plain" type="button" onClick={onClose}>Close</Btn><Btn type="button" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save recipe"}</Btn></div>
         </>
@@ -112,7 +112,7 @@ export function RecipesTab() {
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">The yarn each product needs for 100 metres. Shortages, capacity, the job card and costing all use these recipes. {data?.summary ? data.summary.withRecipe + " of " + data.summary.products + " products have one" + (data.summary.openNoRecipe ? "; " + data.summary.openNoRecipe + " have open jobs and none." : ".") : ""}</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Product code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Show<select className={inputCls + " mt-0.5 !w-56"} value={show} onChange={(e) => setShow(e.target.value)}><option value="with">Products with a recipe</option><option value="without">Products with no recipe (open jobs first)</option><option value="all">All products</option></select></label>
         <div className="ml-auto"><Btn kind="plain" type="button" onClick={() => setImp(!imp)}>{imp ? "Hide import" : "Import from a file"}</Btn></div>

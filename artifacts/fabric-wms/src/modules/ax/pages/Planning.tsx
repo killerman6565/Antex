@@ -72,7 +72,7 @@ export default function Planning() {
       </div>
       <Notice>{err && !board ? err : ""}</Notice>
       {msg && <div role="status" className="relative"><Notice kind={msg.kind}>{msg.text}</Notice></div>}
-      {!board ? (err ? null : <div className="rounded border border-gray-200 bg-white p-8 text-center text-sm text-gray-500" role="status">Loading the board...</div>) : (<>
+      {!board ? (err ? null : <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-8 text-center text-sm text-gray-500" role="status">Loading the board...</div>) : (<>
         {err && <Notice>{"The latest refresh failed (" + err + "). You are looking at the board as at " + fmtHM(board.now) + "."}</Notice>}
         <div className="mb-3 flex flex-col gap-2 xl:flex-row"><div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-5">
           <Stat label="Jobs on the board" value={live.length} />
@@ -81,7 +81,7 @@ export default function Planning() {
           <Stat label="Unplanned" value={queue.length} sub={queue.length ? "waiting for a machine" : undefined} />
           <Stat label="Draft jobs" value={drafts.filter((d) => d.kind === "main").length} sub="waiting for approval" />
         </div>
-        <div className="rounded-lg border border-gray-200 bg-white p-3 xl:w-[460px]" aria-label="Machine load for the next two weeks">
+        <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 xl:w-[460px]" aria-label="Machine load for the next two weeks">
           <div className="mb-1 text-xs text-gray-500">Machine load, next 2 weeks (planned machine time against working time, est.)</div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
             {(dept ? depts.filter((d) => d.key === dept) : depts).map((d) => { const p = loadPct(board, d.key, jobs.filter((j) => !j.draft || dept === d.key)); return (
@@ -94,8 +94,8 @@ export default function Planning() {
         {dept && <div className="mb-3"><Draft dept={dept} deptName={deptName(dept)} drafts={drafts} result={draftRes} onDone={(m) => { setDraftRes(null); done(m); }} onOpen={select} /></div>}
         {showQueue && <div className="mb-3"><Queue ref={queueRef} queue={queue} all={jobs} now={board.now} canEdit={dept ? canIn(dept) : scope.length === 0} onDone={done} onOpen={select} /></div>}
         <Advanced><div className="mb-3 space-y-2">
-          <details className="rounded border border-gray-200 bg-white"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
-          <details className="rounded border border-gray-200 bg-white"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
+          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
+          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
         </div></Advanced>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <div className="inline-flex gap-1" role="group" aria-label="View"><button type="button" aria-pressed={view !== "list"} className={seg + (view !== "list" ? on : off)} onClick={() => setView("gantt")}>Gantt</button><button type="button" aria-pressed={view === "list"} className={seg + (view === "list" ? on : off)} onClick={() => setView("list")}>Department view (list)</button></div>

@@ -89,7 +89,7 @@ export default function OrderDetail({ id }: { id: string }) {
       <Notice>{err}</Notice><Notice kind="ok">{ok}</Notice>
 
       <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {[["Ordered", fmtM(ordered)], ["Made", fmtM(made)], ["Packed", fmtM(packed)], ["Dispatched", fmtM(sent)], ["Over made", fmtM(over)], ["Rejected", fmtM(rej)]].map(([k, v]) => <div key={k} className="rounded-lg border border-gray-200 bg-white p-3"><div className="text-xs text-gray-500">{k}</div><div className="text-xl font-semibold">{v}</div></div>)}
+        {[["Ordered", fmtM(ordered)], ["Made", fmtM(made)], ["Packed", fmtM(packed)], ["Dispatched", fmtM(sent)], ["Over made", fmtM(over)], ["Rejected", fmtM(rej)]].map(([k, v]) => <div key={k} className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">{k}</div><div className="text-xl font-semibold">{v}</div></div>)}
       </div>
 
       <Card title="Order details" className="mb-3">
@@ -116,7 +116,7 @@ export default function OrderDetail({ id }: { id: string }) {
       <h2 className="mb-2 text-base font-semibold">Lines and jobs</h2>
       <div className="space-y-3">
         {o.lines.map((l) => (
-          <div key={l.id} className={"rounded border border-gray-200 bg-white " + (l.cancelled ? "opacity-60" : "")}>
+          <div key={l.id} className={"rounded-xl border border-gray-200 bg-white shadow-sm " + (l.cancelled ? "opacity-60" : "")}>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-gray-100 p-3 text-sm">
               <span className="font-semibold">Line {l.lineNo}</span>
               <span>{l.productCode} <span className="text-gray-500">{l.productName}</span></span>

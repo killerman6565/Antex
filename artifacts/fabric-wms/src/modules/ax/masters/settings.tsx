@@ -55,7 +55,7 @@ function SettingRow({ k, v, info, onSaved }: { k: string; v: any; info: Info; on
     return send1(obj ? { value: n, est: false } : n);
   };
   return (
-    <div className="rounded border border-gray-200 bg-white p-3">
+    <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-[16rem] flex-1"><label htmlFor={"set-" + k} className="text-sm font-medium">{info.label}{est && <Est />}</label><p className="text-xs text-gray-500">{info.help}</p>{info.kind === "rate" && v.basis && <p className="text-xs text-gray-500">Basis: {v.basis}</p>}</div>
         <div className="flex items-center gap-2">

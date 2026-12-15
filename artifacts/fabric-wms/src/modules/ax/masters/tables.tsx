@@ -20,7 +20,7 @@ export function Machines({ lk, reloadLk }: Props) {
   const done = () => { reload(); reloadLk(); };
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-40"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
         <div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a machine</Btn></div>
@@ -197,7 +197,7 @@ export function Reasons({ lk, reloadLk }: Props) {
     <div>
       <div className="mb-3 inline-flex gap-1" role="group" aria-label="Kind of reason">{(Object.keys(KIND_WORD) as Reason["kind"][]).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={"rounded-md border px-3 py-1.5 text-sm font-medium " + (kind === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{KIND_WORD[k]}</button>)}</div>
       <p className="mb-3 text-sm text-gray-600">{kind === "stop" ? "Off-standard stops (a power cut, a management stop) are not counted against uptime." : "Shown as choices on the tablet. Leave the department empty to show a reason in every department."}</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <Field label="New reason" className="w-64"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Department" className="w-44"><select className={inputCls} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></Field>
         {kind === "stop" && <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} />Off standard</label>}

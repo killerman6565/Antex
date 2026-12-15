@@ -18,7 +18,7 @@ function Frame({ rep, csv, children }: { rep: { loading: boolean; err: string; a
     </div>
   );
 }
-const Sub = ({ children }: { children: ReactNode }) => <h2 className="mb-2 mt-5 text-sm font-semibold text-gray-700">{children}</h2>;
+const Sub = ({ children }: { children: ReactNode }) => <h2 className="mb-2 mt-5 text-xs font-semibold text-muted-foreground">{children}</h2>;
 const wordFor = (pct: number, target: number) => (pct >= target ? "On target" : pct >= target - 10 ? "Near target" : "Below target");
 const toneFor = (pct: number, target: number) => (pct >= target ? RISK_COLOUR.on_track : pct >= target - 10 ? RISK_COLOUR.at_risk : RISK_COLOUR.late);
 const Word = ({ pct, target }: { pct: number; target: number }) => <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: toneFor(pct, target) }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: toneFor(pct, target) }} />{wordFor(pct, target)}</span>;
@@ -29,7 +29,7 @@ export function UptimeView(p: ViewProps) {
   const csv: CsvSpec | null = d ? { name: "antex-uptime", head: ["Machine", "Department", "Planned min", "Run min", "Stop min", "Off-standard min", "Uptime %", "Target %"], rows: d.machines.map((m: any) => [m.machine, p.deptName(m.dept), m.plannedMin, m.runMin, m.stopMin, m.offStdMin, m.uptimePct, m.target]) } : null;
   return (
     <Frame rep={rep} csv={csv}>
-      {d && (d.total.plannedMin === 0 ? <p className="rounded border border-gray-200 bg-white p-3 text-sm text-gray-600">There was no working time in this range yet (a weekend, or before the day started). Pick a longer range.</p> : (
+      {d && (d.total.plannedMin === 0 ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">There was no working time in this range yet (a weekend, or before the day started). Pick a longer range.</p> : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Uptime, all machines" value={d.total.uptimePct + "%"} sub="Target 85%" tone={d.total.uptimePct >= 85 ? "good" : d.total.uptimePct >= 75 ? "warn" : "bad"} />
@@ -76,7 +76,7 @@ export function LostView(p: ViewProps) {
             <Stat label="Cost over a year" value={fmtRand(d.annualCost)} sub="This range scaled to 365 days (an estimate)" />
             <Stat label="Biggest reason" value={d.pareto[0]?.reason || "None"} sub={d.pareto[0] ? d.pareto[0].pct + "% of lost time" : undefined} />
           </div>
-          {!d.pareto.length ? <p className="rounded border border-gray-200 bg-white p-3 text-sm text-gray-600">No stops were recorded in this range.</p> : p.view === "chart" ? <Pareto rows={d.pareto.slice(0, 12)} /> : (
+          {!d.pareto.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No stops were recorded in this range.</p> : p.view === "chart" ? <Pareto rows={d.pareto.slice(0, 12)} /> : (
             <Table head={["Reason", "Minutes", "Stops", "Share", "Cumulative", "Cost"]}>
               {d.pareto.map((x: any) => <tr key={x.reason} className="border-t border-gray-100"><td className={td}>{x.reason}{x.offStandard ? <span className="ml-2 text-xs text-gray-500">off standard</span> : null}</td><td className={tdn}>{fmtNum(x.minutes)}</td><td className={tdn}>{x.count}</td><td className={tdn}>{x.pct}%</td><td className={tdn}>{x.cumPct}%</td><td className={tdn}>{fmtRand(x.cost)}</td></tr>)}
             </Table>
@@ -111,7 +111,7 @@ export function RejectsView(p: ViewProps) {
             <Stat label="Weekly cap per machine" value={d.weekly.capKg + " kg"} sub="Last 7 days" />
             <Stat label="Machines over the weekly cap" value={over.length ? over.map((x: any) => x.machine).join(", ") : "None"} tone={over.length ? "bad" : "good"} />
           </div>
-          {!d.byDept.length ? <p className="rounded border border-gray-200 bg-white p-3 text-sm text-gray-600">No rejects were recorded in this range.</p> : p.view === "chart" ? (
+          {!d.byDept.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No rejects were recorded in this range.</p> : p.view === "chart" ? (
             <div className="grid gap-5 lg:grid-cols-2">
               <div><Sub>Kilograms rejected each day</Sub><Columns rows={d.daily.map((x: any) => ({ label: x.day.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
               <div><Sub>By type of reject (kg)</Sub><HBars rows={d.byReason.map((x: any) => ({ label: x.reason, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
@@ -185,7 +185,7 @@ export function OutputView(p: ViewProps) {
     <Frame rep={rep} csv={csv}>
       {d && (
         <>
-          {!days.length ? <p className="rounded border border-gray-200 bg-white p-3 text-sm text-gray-600">No output was recorded in this range.</p> : (
+          {!days.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No output was recorded in this range.</p> : (
             <>
               {p.view === "chart" && <><Sub>Metres recorded each day, all departments shown</Sub><Columns rows={days.map((day) => ({ label: day.slice(5), value: depts.reduce((s, k) => s + get(day, k), 0), text: fmtNum(Math.round(depts.reduce((s, k) => s + get(day, k), 0))) }))} /></>}
               <Sub>Metres recorded by each department, each day</Sub>

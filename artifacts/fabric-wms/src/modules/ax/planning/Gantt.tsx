@@ -58,7 +58,7 @@ export default function Gantt({ board, jobs, pack, zoom, hideIdle, selectedId, c
     onDrop(id, m.code, next ? next.id : null);
   };
 
-  if (!rows.length) return <div className="rounded border border-gray-200 bg-white p-6 text-center text-sm text-gray-600">Nothing is planned here yet. Machines with no jobs are hidden: untick "Hide idle machines" to see them.</div>;
+  if (!rows.length) return <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-6 text-center text-sm text-gray-600">Nothing is planned here yet. Machines with no jobs are hidden: untick "Hide idle machines" to see them.</div>;
 
   return (
     <div className="relative overflow-auto rounded border border-gray-300 bg-white" style={{ maxHeight: "calc(100vh - 210px)", minHeight: 360 }} data-testid="gantt" onScroll={() => setHover(null)}>

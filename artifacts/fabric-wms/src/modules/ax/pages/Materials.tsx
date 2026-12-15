@@ -62,7 +62,7 @@ function StockList({ canEdit, onReceive }: { canEdit: boolean; onReceive: () => 
         <Stat label="Low" value={data ? data.summary.low : "..."} sub="Below the reorder level" tone={data && data.summary.low ? "warn" : undefined} />
         <Stat label="Short for the plan" value={data ? data.summary.short : "..."} sub="Planned jobs need more than is on hand" tone={data && data.summary.short ? "bad" : undefined} />
       </div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => { setQ(e.target.value); setMore(100); }} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Type<select className={inputCls + " mt-0.5 !w-36"} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Show<select className={inputCls + " mt-0.5 !w-56"} value={show} onChange={(e) => { setShow(e.target.value); setMore(100); }}><option value="stocked">In stock or needed</option><option value="all">All materials</option><option value="low">Low stock</option><option value="short">Short for the plan</option><option value="needed">Needed by planned jobs</option></select></label>
@@ -172,26 +172,26 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
         <Stat label="On hand" value={fmtKg(data.onHand, 1)} sub={lotsOpen.length + " lot" + (lotsOpen.length === 1 ? "" : "s")} />
         <Stat label="Allocated to jobs" value={me ? fmtKg(me.needed, 1) : "..."} sub="Still needed by planned jobs" />
         <Stat label="Available" value={me ? fmtKg(me.available, 1) : "..."} tone={me && me.available < 0 ? "bad" : undefined} />
-        <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="text-xs text-gray-500">Reorder level</div><div className="mt-1">{me ? <Levels r={me} canEdit={canEdit} onSaved={refresh} /> : "..."}</div></div>
-        <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="text-xs text-gray-500">State</div><div className="mt-1 text-sm">{me ? <StateTag r={me} /> : "..."}</div>{me && me.reorderKg > 0 && <div className="mt-1 text-xs font-medium">Order about {fmtNum(me.reorderKg)} kg</div>}</div>
+        <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">Reorder level</div><div className="mt-1">{me ? <Levels r={me} canEdit={canEdit} onSaved={refresh} /> : "..."}</div></div>
+        <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">State</div><div className="mt-1 text-sm">{me ? <StateTag r={me} /> : "..."}</div>{me && me.reorderKg > 0 && <div className="mt-1 text-xs font-medium">Order about {fmtNum(me.reorderKg)} kg</div>}</div>
       </div>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-700">Lots</h2>
+      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Lots</h2>
       <Table head={["Lot", "Dye lot", "Label", "Kg now", "Kg received", "Location", "Received", "Supplier", "Status", ""]} empty="No lots yet. Use Receive when a delivery arrives.">
         {data.lots.map((l) => <tr key={l.id} className="border-t border-gray-100"><td className={td + " font-medium"}>{l.lot}{l.deliveryNote ? <div className="text-xs font-normal text-gray-500">DN {l.deliveryNote}</div> : null}</td><td className={td}>{l.dyeLot || ""}</td><td className={td}>{l.label}</td><td className={tdn}>{fmtNum(l.qty, 1)}</td><td className={tdn}>{fmtNum(l.qtyIn, 1)}</td><td className={td}>{l.location}</td><td className={td}>{saDayOf(l.receivedAt)}</td><td className={td}>{l.supplier}</td><td className={td}>{l.heldReason ? <span className="font-medium text-red-700" title={l.heldReason}>On quality hold</span> : l.status === "in_stock" ? "In stock" : l.status === "empty" ? "Empty" : l.status === "quarantine" ? <span className="font-medium text-red-700">Quarantine</span> : l.status}{l.heldReason ? <div className="text-xs text-gray-600">{l.heldReason}</div> : null}</td><td className={td}><Btn kind="plain" type="button" onClick={() => printLot(l)}>Print label</Btn><Advanced><button type="button" className="ml-2 text-xs text-primary underline" onClick={() => setTrace(l.id)}>Trace</button></Advanced></td></tr>)}
       </Table>
 
-      <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700">Jobs that need it</h2>
+      <h2 className="mb-2 mt-6 text-xs font-semibold text-muted-foreground">Jobs that need it</h2>
       <Table head={["Job", "Order", "Product", "Machine", "Status", "Due", "Kg still needed"]} empty={board.err ? "The plan could not be loaded." : "No open job uses this material."}>
         {needing.map((j) => <tr key={j.id} className="border-t border-gray-100"><td className={td}><Link href={"/planning/job/" + j.id} className="text-primary underline">{j.no}</Link></td><td className={td}>{j.orderNo}</td><td className={td}>{j.productCode}</td><td className={td}>{j.machine || "Not planned"}</td><td className={td}>{j.status}</td><td className={td}>{j.due ? dueDay(j.due) : "No date"}</td><td className={tdn}>{fmtNum(j.kg, 1)}</td></tr>)}
       </Table>
 
-      <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700">Products that use it</h2>
+      <h2 className="mb-2 mt-6 text-xs font-semibold text-muted-foreground">Products that use it</h2>
       <Table head={["Product", "Kg per 100 m"]} empty="No product lists this material in its bill of materials.">
         {data.uses.map((u) => <tr key={u.code} className="border-t border-gray-100"><td className={td}>{u.name}<div className="text-xs text-gray-500">{u.code}</div></td><td className={tdn}>{fmtNum(u.kgPer100m, 2)}</td></tr>)}
       </Table>
 
-      <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700">Ledger (the last 100 movements)</h2>
+      <h2 className="mb-2 mt-6 text-xs font-semibold text-muted-foreground">Ledger (the last 100 movements)</h2>
       <Table head={["When", "What", "Kg", "Lot", "Job or machine", "By", "Note"]} empty="Nothing has moved yet.">
         {data.txns.map((t) => <tr key={t.id} className="border-t border-gray-100"><td className={td}>{fmtDateTime(t.at)}</td><td className={td}>{TXN[t.kind] || t.kind}</td><td className={tdn}>{t.qty > 0 ? "+" : ""}{fmtNum(t.qty, 2)}</td><td className={td}>{t.label || ""}</td><td className={td}>{t.jobNo || t.machine || ""}</td><td className={td}>{t.by}</td><td className={td + " text-xs text-gray-600"}>{t.note}</td></tr>)}
       </Table>

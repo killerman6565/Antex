@@ -17,7 +17,7 @@ const TYPE_WORD: Record<string, string> = { unit: "Spool", box: "Box", job: "Job
 const UNIT_STATUS: Record<string, string> = { stock: "In stock", allocated: "Allocated to an order", dispatched: "Dispatched", void: "Scrapped" };
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return <section className="break-inside-avoid rounded border border-gray-200 bg-white"><h2 className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">{n}</span>{title}</h2><div className="p-3 text-sm">{children}</div></section>;
+  return <section className="break-inside-avoid rounded-xl border border-gray-200 bg-white shadow-sm"><h2 className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">{n}</span>{title}</h2><div className="p-3 text-sm">{children}</div></section>;
 }
 
 export default function Trace({ code }: { code: string }) {
@@ -59,7 +59,7 @@ export default function Trace({ code }: { code: string }) {
       {!d && !err && !busy && <p className="text-sm text-gray-500">Nothing traced yet. Try a spool label from Finished stock, a job card number or a raw material lot.</p>}
       {d && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">{TYPE_WORD[type]} {d.code}</h2><div className="print:hidden">{focus && <Btn kind="danger" onClick={() => setHold(focus)}>Place hold on this</Btn>}</div></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-display font-semibold">{TYPE_WORD[type]} {d.code}</h2><div className="print:hidden">{focus && <Btn kind="danger" onClick={() => setHold(focus)}>Place hold on this</Btn>}</div></div>
           {held.map((h) => <div key={h.id} className="flex flex-wrap items-center gap-2"><HoldBadge reason={(h.label || h.kind) + ": " + h.reason} /><Btn kind="plain" className="print:hidden" onClick={() => setRel({ id: h.id, label: h.label || h.kind })}>Release or scrap</Btn></div>)}
           {reverse ? (
             <>

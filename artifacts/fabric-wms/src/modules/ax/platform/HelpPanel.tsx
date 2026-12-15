@@ -24,7 +24,7 @@ export function HelpButton({ className = "" }: { className?: string }) {
       {open && (
         <div className="fixed inset-0 z-[70] flex justify-end bg-black/30 print:hidden" onMouseDown={shut}>
           <aside role="dialog" aria-modal="true" aria-label="Help" onMouseDown={(e) => e.stopPropagation()} className="flex h-full w-full flex-col overflow-y-auto bg-white p-4 shadow-xl sm:w-[26rem]">
-            <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">Help: {h.title}</h2><button ref={close} type="button" onClick={shut} className="min-h-[44px] rounded-md border border-gray-300 px-3 text-sm">Close</button></div>
+            <div className="flex items-start justify-between gap-2"><h2 className="text-xl font-display font-semibold">Help: {h.title}</h2><button ref={close} type="button" onClick={shut} className="min-h-[44px] rounded-md border border-gray-300 px-3 text-sm">Close</button></div>
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{h.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
             {h.tip && <p className="mt-3 rounded-md bg-green-50 p-2 text-sm text-green-900"><strong>Tip: </strong>{h.tip}</p>}
             <p className="mt-3 text-xs text-gray-600">To find an order, product, machine or person, press Ctrl and K, or use the Find button at the top.</p>

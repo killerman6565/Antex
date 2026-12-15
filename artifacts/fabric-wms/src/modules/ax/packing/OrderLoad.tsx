@@ -17,7 +17,7 @@ export default function OrderLoad({ onDone }: { onDone: () => void }) {
   const custs = useLoad<{ name: string }[]>(() => axApi("/customers?limit=300"), []);
   return (
     <div className="mb-6 rounded-lg border-2 border-primary/40 bg-white p-3">
-      <h2 className="mb-1 text-lg font-semibold">Dispatch against an order</h2>
+      <h2 className="mb-1 text-xl font-display font-semibold">Dispatch against an order</h2>
       {!orderId ? (
         <>
           <p className="mb-2 text-sm text-gray-600">Pick an order to see what is packed, what is still to make and what goes on the truck. Orders with packed stock are listed first.</p>

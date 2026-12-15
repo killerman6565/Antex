@@ -75,7 +75,7 @@ export function MoreSheet({ open, onClose, isAdmin, badges, onFind, extra }: { o
   if (!open) return null;
   return (
     <div role="dialog" aria-modal="true" aria-label="Menu" className="fixed inset-0 z-[60] overflow-y-auto bg-white p-4 pb-24 md:hidden print:hidden">
-      <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">Menu</h2><button ref={close} type="button" onClick={onClose} className="min-h-[48px] rounded-md border border-gray-300 px-4 text-sm font-medium">Close</button></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="text-xl font-display font-semibold">Menu</h2><button ref={close} type="button" onClick={onClose} className="min-h-[48px] rounded-md border border-gray-300 px-4 text-sm font-medium">Close</button></div>
       <div className="mt-3 flex flex-wrap items-center gap-2"><ModeToggle /><button type="button" onClick={() => { onClose(); onFind(); }} className="min-h-[48px] rounded-md border border-gray-300 px-4 text-sm font-medium">Find an order, product or person</button></div>
       {extra && <div className="mt-3">{extra}</div>}
       {GROUPS.filter((g) => !g.admin || isAdmin).map((g) => (

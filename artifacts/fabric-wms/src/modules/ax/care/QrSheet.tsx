@@ -19,7 +19,7 @@ export default function QrSheet() {
         <Notice>{err}</Notice>
         <div className="flex flex-wrap items-center gap-2">{lookups && <DeptButtons value={dept} onChange={(d) => { setDept(d); setPicked([]); }} departments={lookups.departments} />}<Btn onClick={() => window.print()} disabled={!shown.length}>Print {shown.length} label{shown.length === 1 ? "" : "s"}</Btn>{picked.length > 0 && <Btn kind="plain" onClick={() => setPicked([])}>Print all again</Btn>}</div>
         <p className="text-sm text-gray-600">Stick one on each machine. The tablet camera opens that machine when it scans the code. To print only some, tick them below (nothing ticked prints the whole department).</p>
-        <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto rounded border border-gray-200 bg-white p-2">{list.map((m) => <label key={m.code} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-0.5 text-xs"><input type="checkbox" checked={picked.includes(m.code)} onChange={() => toggle(m.code)} />{m.code}</label>)}</div>
+        <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-sm p-2">{list.map((m) => <label key={m.code} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-0.5 text-xs"><input type="checkbox" checked={picked.includes(m.code)} onChange={() => toggle(m.code)} />{m.code}</label>)}</div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 print:grid-cols-3 print:gap-1">
         {labels.map(({ m, svg }) => (
@@ -29,7 +29,7 @@ export default function QrSheet() {
           </div>
         ))}
       </div>
-      {!labels.length && <div className="rounded border border-gray-200 bg-white p-6 text-sm text-gray-600">No machines to print.</div>}
+      {!labels.length && <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-6 text-sm text-gray-600">No machines to print.</div>}
     </div>
   );
 }

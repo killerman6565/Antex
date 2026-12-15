@@ -17,7 +17,7 @@ export function People({ lk }: { lk: Lookups }) {
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">Each person logs in on a tablet with their clock number and a four-digit PIN. They choose their own PIN the first time. Reset a PIN if someone forgets it.</p>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3"><label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Clock number or name" /></label><div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a person</Btn></div></div>
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3"><label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Clock number or name" /></label><div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a person</Btn></div></div>
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <Table head={["Clock no.", "Name", "Department", "Role", "Language", "Shift", "PIN", "Active", ""]} empty="No one matches.">
@@ -64,7 +64,7 @@ export function Customers() {
   const { data, err, reload } = useLoad<Cust[]>(() => axApi("/customers?limit=500&q=" + encodeURIComponent(dq.trim())), [dq]);
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3"><label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-64"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer name" /></label><div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a customer</Btn></div></div>
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3"><label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-64"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer name" /></label><div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a customer</Btn></div></div>
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <>

@@ -103,7 +103,7 @@ function NewNote() {
       ) : null}
       <div className="mb-6 grid gap-3 lg:grid-cols-2">
         <div className="space-y-3">
-          <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
             <label htmlFor="ds-cust" className="mb-1 block text-xs font-medium text-gray-500">Customer</label>
             <select id="ds-cust" className={inputCls + " mb-3 h-11 text-base"} value={customer} disabled={load.length > 0} onChange={(e) => setCustomer(e.target.value)}>
               <option value="">Choose a customer (or scan a label)</option>{customers.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
@@ -111,7 +111,7 @@ function NewNote() {
             <label htmlFor="ds-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan or type a label</label>
             <div className="flex gap-2"><input id="ds-scan" className={inputCls + " h-12 text-lg"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[48px]" onClick={() => void doScan()}>Add</Btn></div>
           </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
             <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Ready to go{customer ? " for " + customer : ""}</h2>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Add all {offer.length}</Btn> : null}</div>
             {!avail.data ? <p className="text-sm text-gray-500">Loading...</p> : null}
             <ul className="max-h-80 space-y-1 overflow-auto">
@@ -120,7 +120,7 @@ function NewNote() {
             </ul>
           </div>
         </div>
-        <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-3">
+        <div className="space-y-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat label="Boxes" value={t.boxes} sub={t.loose + " loose"} /><Stat label="Metres" value={fmtM(t.m)} /><Stat label="Weight" value={weightText(t.g) || "0 g"} sub={t.est ? "est. for unweighed" : undefined} /><Stat label="Value" value={fmtRand(t.v)} /></div>
           {t.orders.length > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load covers {t.orders.length} orders: {t.orders.join(", ")}.</div> : null}
           {mixed ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load has items for more than one customer. One note will list them all.</div> : null}
@@ -132,7 +132,7 @@ function NewNote() {
         </div>
       </div>
 
-      <h2 className="mb-2 text-lg font-semibold">Past delivery notes</h2>
+      <h2 className="mb-2 text-xl font-display font-semibold">Past delivery notes</h2>
       <div className="mb-2 max-w-sm"><label className="sr-only" htmlFor="ds-pq">Search delivery notes</label><input id="ds-pq" className={inputCls + " h-10"} placeholder="Search number, customer, waybill" value={pq} onChange={(e) => setPq(e.target.value)} /></div>
       <Table head={["Note", "Customer", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
         {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link></td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2"><span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span></td></tr>)}

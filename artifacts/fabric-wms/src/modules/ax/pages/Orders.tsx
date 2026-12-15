@@ -73,7 +73,7 @@ export default function Orders(_p: any) {
         </label>
       </div>
       <Advanced>
-        <div className="mb-3 rounded border border-gray-200 bg-white p-3">
+        <div className="mb-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
           <h2 className="text-sm font-semibold">On time in full, last {otif.data?.days || 180} days{otif.data?.totalPct !== null && otif.data?.totalPct !== undefined ? ": " + otif.data.totalPct + "% of " + otif.data.orders + " orders" : ""}</h2>
           <p className="text-xs text-gray-500">An order counts when at least 98% of the metres left on or before the due date. Orders due by today, not stock orders.</p>
           {otif.data && otif.data.rows.length ? <Table head={["Customer", "Orders", "In full", "On time", "On time in full"]} empty="">{otif.data.rows.map((c) => <tr key={c.customer} className="border-t border-gray-100"><td className="p-2">{c.customer}</td><td className="p-2">{c.orders}</td><td className="p-2">{c.inFull}</td><td className="p-2">{c.onTime}</td><td className={"p-2 font-medium " + ((c.otifPct ?? 100) < 80 ? "text-red-700" : "")}>{c.otifPct}%</td></tr>)}</Table> : <p className="mt-1 text-sm text-gray-500">{otif.data ? "No orders were due in this period." : "Loading..."}</p>}

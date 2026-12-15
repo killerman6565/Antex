@@ -60,7 +60,7 @@ function PoForm({ onClose, onDone, suppliers }: { onClose: () => void; onDone: (
           <td className={td}><Btn kind="plain" type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</Btn></td></tr>)}
       </Table></div>
       <div className="mt-2 max-w-md"><label className="block text-xs font-medium text-gray-500">Add a material<input className={inputCls + " mt-0.5"} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Two letters of the code or name" /></label>
-        {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-40 overflow-auto rounded border border-gray-200 bg-white">{found.data!.rows.filter((m) => !rows.some((r) => r.code === m.code)).map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { setRows([...rows, { code: m.code, name: m.name, kg: "", price: "" }]); if (!supplier && m.supplier) setSupplier(m.supplier); setQ(""); }}>{m.name}</button></li>)}</ul>}</div>
+        {(found.data?.rows || []).length > 0 && <ul className="mt-1 max-h-40 overflow-auto rounded-xl border border-gray-200 bg-white shadow-sm">{found.data!.rows.filter((m) => !rows.some((r) => r.code === m.code)).map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { setRows([...rows, { code: m.code, name: m.name, kg: "", price: "" }]); if (!supplier && m.supplier) setSupplier(m.supplier); setQ(""); }}>{m.name}</button></li>)}</ul>}</div>
       <div className="mt-4 flex justify-end gap-2"><Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save as draft"}</Btn></div>
     </Modal>
   );
@@ -121,7 +121,7 @@ function PoPage({ id, onBack }: { id: number; onBack: () => void }) {
         {data.lineList.map((l) => <tr key={l.id} className="border-t border-gray-100"><td className={td}><Link href={"/materials/" + encodeURIComponent(l.code)} className="text-primary underline">{l.name}</Link><div className="text-xs text-gray-500">{l.code}</div></td><td className={tdn}>{fmtNum(l.kg, 1)} kg</td><td className={tdn}>{fmtNum(l.receivedKg, 1)} kg</td><td className={tdn}>{l.price === null ? "Not set" : money(l.price)}</td><td className={tdn}>{l.price === null ? "" : money(l.kg * l.price)}</td><td className={td}>{open && l.receivedKg < l.kg ? <Btn type="button" onClick={() => setRec(l)}>Receive</Btn> : null}</td></tr>)}
       </Table>
       <p className="mt-2 text-right text-sm"><strong>Total {money(data.value)}</strong>{data.unpriced ? <span className="text-gray-500"> ({data.unpriced} line{data.unpriced === 1 ? "" : "s"} without a price)</span> : null}</p>
-      {data.receipts.length > 0 && <><h2 className="mb-2 mt-5 text-sm font-semibold text-gray-700">Goods received</h2>
+      {data.receipts.length > 0 && <><h2 className="mb-2 mt-5 text-xs font-semibold text-muted-foreground">Goods received</h2>
         <Table head={["When", "Kg", "Lot", "Dye lot", "By", "Inspection"]} empty="">{data.receipts.map((r) => <tr key={r.id} className="border-t border-gray-100"><td className={td}>{fmtDateTime(r.receivedAt)}</td><td className={tdn}>{fmtNum(r.kg, 1)}</td><td className={td}>{r.label}</td><td className={td}>{r.dyeLot}</td><td className={td}>{r.by}</td><td className={td}>{r.lotInsp === "fail" ? <span className="font-medium text-red-700">Failed</span> : r.lotInsp === "pass" ? "Passed" : "Not checked"}</td></tr>)}</Table></>}
       {rec && <ReceiveForm po={data} line={rec} onClose={() => setRec(null)} onDone={reload} />}
     </div>
@@ -136,7 +136,7 @@ function Orders({ suppliers }: { suppliers: string[] }) {
   return (
     <div>
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3"><Stat label="Orders shown" value={data ? data.length : "..."} /><Stat label="Still to arrive" value={data ? fmtKg(openKg, 0) : "..."} sub="On sent orders" /><Stat label="Value shown" value={data ? fmtRand(data.reduce((s, p) => s + p.value, 0)) : "..."} sub="Excluding VAT" /></div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Show<select className={inputCls + " mt-0.5 !w-48"} value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Open (draft, sent, part)</option><option value="all">All</option><option value="received">Received</option><option value="cancelled">Cancelled</option></select></label>
         <div className="ml-auto"><Btn type="button" onClick={() => setForm(true)}>New purchase order</Btn></div>
       </div>
@@ -212,7 +212,7 @@ function PriceHistory() {
     <div>
       <p className="mb-3 text-sm text-gray-600">Every price recorded for a yarn: set by an administrator, on a purchase order, or on a delivery.</p>
       <div className="mb-3 max-w-md"><label className="block text-xs font-medium text-gray-500">Material<input className={inputCls + " mt-0.5"} value={q} onChange={(e) => { setQ(e.target.value); setCode(""); }} placeholder="Two letters of the code or name" /></label>
-        {!code && (found.data?.rows || []).length > 0 && <ul className="mt-1 rounded border border-gray-200 bg-white">{found.data!.rows.map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { setCode(m.code); setQ(m.name); }}>{m.name}</button></li>)}</ul>}</div>
+        {!code && (found.data?.rows || []).length > 0 && <ul className="mt-1 rounded-xl border border-gray-200 bg-white shadow-sm">{found.data!.rows.map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { setCode(m.code); setQ(m.name); }}>{m.name}</button></li>)}</ul>}</div>
       <Notice>{h.err}</Notice>
       {h.data && <Table head={["Effective", "Price per kg", "Source", "By", "Note"]} empty="No price recorded yet.">{h.data.prices.map((p, i) => <tr key={i} className="border-t border-gray-100"><td className={td}>{p.effectiveFrom}</td><td className={tdn}>{money(p.price)}</td><td className={td}>{p.source === "po" ? "Purchase order" : p.source === "receipt" ? "Delivery" : "Set by administrator"}</td><td className={td}>{p.by}</td><td className={td + " text-xs"}>{p.note}</td></tr>)}</Table>}
     </div>
@@ -261,7 +261,7 @@ function StockTake() {
   const start = async () => { setE2(""); setBusy(true); try { const r = await axApi<any>("/purchasing/stocktakes", send("POST", { location: loc || locs[0], code: code.trim() || undefined })); setOpen(r.id); } catch (x: any) { setE2(x.message); } setBusy(false); };
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Location<select className={inputCls + " mt-0.5 !w-48"} value={loc || locs[0]} onChange={(e) => setLoc(e.target.value)}>{locs.map((l) => <option key={l}>{l}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Only one material (code, optional)<input className={inputCls + " mt-0.5 !w-56"} value={code} onChange={(e) => setCode(e.target.value)} /></label>
         <div className="ml-auto"><Btn type="button" disabled={busy} onClick={start}>Start a count sheet</Btn></div>

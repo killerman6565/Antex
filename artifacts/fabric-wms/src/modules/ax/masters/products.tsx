@@ -27,7 +27,7 @@ export default function Products({ lk }: { lk: Lookups }) {
   };
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded border border-gray-200 bg-white p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-64"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code, name, width or colour" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-40"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Route<select className={inputCls + " mt-0.5 !w-40"} value={route} onChange={(e) => setRoute(e.target.value)}><option value="">All</option>{lk.routes.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</select></label>

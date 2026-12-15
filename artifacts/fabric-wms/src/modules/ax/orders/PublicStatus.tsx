@@ -22,7 +22,7 @@ export default function PublicStatus({ token }: { token: string }) {
         <>
           <p className="mt-1 text-lg">Your open orders, {data.customer}</p>
           <p className="text-xs text-gray-500">As at {new Date(data.asAt).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })}. Dates are estimates until an order is packed.</p>
-          {data.orders.length === 0 ? <p className="mt-4 rounded border border-gray-200 bg-white p-4">You have no open orders with us right now.</p> : null}
+          {data.orders.length === 0 ? <p className="mt-4 rounded-xl border border-gray-200 bg-white shadow-sm p-4">You have no open orders with us right now.</p> : null}
           <ul className="mt-3 space-y-3">
             {data.orders.map((o) => (
               <li key={o.no} className={"rounded-lg border bg-white p-3 " + (o.late ? "border-red-400" : "border-gray-200")}>

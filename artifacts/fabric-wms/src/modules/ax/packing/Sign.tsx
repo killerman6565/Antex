@@ -23,7 +23,7 @@ export default function Sign({ dispatchId, already, onSaved }: { dispatchId: num
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-3">
+    <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
       <h2 className="mb-1 font-semibold">Proof of delivery{already ? " (signed by " + already + ", sign again to replace)" : ""}</h2>
       <Notice>{err}</Notice>
       <label htmlFor="sg-name" className="mb-0.5 block text-xs text-gray-500">Received by (name)</label>

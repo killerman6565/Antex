@@ -21,7 +21,7 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="max-h-full w-full max-w-lg overflow-auto rounded-lg bg-white p-4 shadow-xl">
-        <h2 className="mb-2 text-lg font-semibold">{title}</h2>
+        <h2 className="mb-2 text-xl font-display font-semibold">{title}</h2>
         {children}
       </div>
     </div>

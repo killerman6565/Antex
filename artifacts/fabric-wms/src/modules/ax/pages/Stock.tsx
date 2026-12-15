@@ -74,7 +74,7 @@ export default function Stock(_p: any) {
         <Stat label="Pieces" value={t ? fmtNum(t.units) : "..."} />
         <Stat label="Metres" value={t ? fmtM(t.metres) : "..."} />
         <Stat label="Value" value={t ? fmtRand(t.value) : "..."} sub="At the product price a metre" />
-        <button type="button" className="rounded-lg border border-gray-200 bg-white p-3 text-left hover:border-amber-400" onClick={() => { setSlowOnly(true); setStatus(""); toList(); }}>
+        <button type="button" className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-left hover:border-amber-400" onClick={() => { setSlowOnly(true); setStatus(""); toList(); }}>
           <div className="text-xs text-gray-500">Stock older than {slowDays} days</div><div className={"text-2xl font-semibold " + (t?.slow ? "text-amber-700" : "text-gray-900")}>{t ? t.slow + (t.slow === 1 ? " product" : " products") : "..."}</div><div className="text-xs text-gray-500">Show the pieces</div>
         </button>
       </div>
@@ -99,7 +99,7 @@ export default function Stock(_p: any) {
       </div>
 
       <div id="stock-list" className="scroll-mt-4">
-        <div className="mb-2 rounded-lg border border-gray-200 bg-white p-3">
+        <div className="mb-2 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
           <label htmlFor="st-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan a label to find it</label>
           <div className="flex gap-2"><input id="st-scan" className={inputCls + " h-11 max-w-sm text-base"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[44px]" onClick={() => void doScan()}>Find</Btn></div>
           {scanMsg ? <div className="mt-2"><Notice>{scanMsg}</Notice></div> : null}

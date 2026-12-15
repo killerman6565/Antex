@@ -12,7 +12,7 @@ export default function MachineHistory({ code, setCode }: { code: string; setCod
     <div className="space-y-4">
       <div className="max-w-xs"><MachineSelect id="mh-machine" value={code} onChange={setCode} /></div>
       <Notice>{err}</Notice>
-      {!code && <div className="rounded border border-gray-200 bg-white p-6 text-sm text-gray-600">Choose a machine to see everything that has gone wrong with it.</div>}
+      {!code && <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-6 text-sm text-gray-600">Choose a machine to see everything that has gone wrong with it.</div>}
       {code && !h && !err && <div className="text-sm text-gray-500" role="status">Loading...</div>}
       {h && <>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-5">

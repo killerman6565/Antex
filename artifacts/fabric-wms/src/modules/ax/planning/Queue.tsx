@@ -33,7 +33,7 @@ function Row({ j, all, now, canEdit, onDone, onOpen }: { j: PJob; all: PJob[]; n
 
 const Queue = forwardRef<HTMLElement, { queue: PJob[]; all: PJob[]; now: string; canEdit: boolean; onDone: (m: string) => void; onOpen: (j: PJob) => void }>(function Queue({ queue, all, now, canEdit, onDone, onOpen }, ref) {
   return (
-    <section ref={ref} tabIndex={-1} aria-label="Unplanned jobs" className="rounded border border-gray-200 bg-white p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+    <section ref={ref} tabIndex={-1} aria-label="Unplanned jobs" className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
       <h2 className="text-sm font-semibold">Unplanned jobs ({queue.length})</h2>
       <p className="mb-1 text-xs text-gray-500">Jobs with no machine yet. Add one to the plan here, drag it onto a machine row, or use Draft plan for the whole department.</p>
       {queue.length === 0 ? <p className="py-3 text-sm text-gray-600">Everything is on a machine. New orders appear here.</p> : <ul>{queue.map((j) => <Row key={j.id} j={j} all={all} now={now} canEdit={canEdit} onDone={onDone} onOpen={onOpen} />)}</ul>}

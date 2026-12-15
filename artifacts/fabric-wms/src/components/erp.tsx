@@ -6,10 +6,10 @@ import { explain } from "@/lib/glossary";
 
 export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {sub && <p className="mt-0.5 text-sm text-gray-500">{sub}</p>}
+        <h1 className="text-2xl font-display font-semibold text-foreground md:text-3xl">{title}</h1>
+        {sub && <p className="mt-1 text-muted-foreground">{sub}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
@@ -18,12 +18,12 @@ export function PageHead({ title, sub, children }: { title: string; sub?: string
 
 export function Btn({ kind = "primary", className = "", ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "plain" | "danger" }) {
   const look = kind === "primary" ? "bg-primary text-primary-foreground hover:opacity-90" : kind === "danger" ? "border border-red-300 bg-white text-red-700 hover:bg-red-50" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50";
-  return <button {...p} className={"rounded px-3 py-1.5 text-sm font-medium disabled:opacity-50 " + look + " " + className} />;
+  return <button {...p} className={"rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 " + look + " " + className} />;
 }
 
 export function Card({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <div className={"rounded border border-gray-200 bg-white " + className}>
+    <div className={"rounded-xl border border-gray-200 bg-white shadow-sm " + className}>
       {title && <div className="border-b border-gray-100 px-3 py-2 text-sm font-semibold">{title}</div>}
       <div className="p-3">{children}</div>
     </div>

@@ -335,6 +335,26 @@ router.get("/downtime", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// Asset care at a glance (last N days): how much is planned against broken, repair and response times, the faults that cost most, the machines that repeat and the spares.
+// shortcut: time between failures uses the hours the machines actually ran (from the run records); upgrade to calendar machine hours if Antex wants it against shifts.
+router.get("/overview", view, async (req, res) => {
+  try {
+    const days = Math.min(365, Math.max(7, int(req.query.days, 90))); const since = new Date(Date.now() - days * 86400000);
+    const [bd, svc, ran, resp, mach, faults, rep, spares] = await Promise.all([
+      query("SELECT count(*)::int AS n, coalesce(sum(extract(epoch FROM (coalesce(ended_at, now()) - started_at)) / 3600), 0)::float AS hours, coalesce(avg(extract(epoch FROM (ended_at - started_at)) / 60) FILTER (WHERE ended_at IS NOT NULL), 0)::float AS mttr, coalesce(sum(cost), 0)::float AS cost FROM ax_breakdowns WHERE started_at >= $1", [since]),
+      query("SELECT count(*)::int AS n FROM ax_service_log WHERE done_at >= $1", [since]),
+      query("SELECT coalesce(sum(extract(epoch FROM (coalesce(ended_at, now()) - started_at)) / 3600), 0)::float AS hours FROM ax_runs WHERE started_at >= $1", [since]),
+      query("SELECT count(*)::int AS n, coalesce(avg(extract(epoch FROM (ack_at - raised_at)) / 60), 0)::float AS minutes FROM ax_calls WHERE kind = $2 AND raised_at >= $1 AND ack_at IS NOT NULL", [since, "maintenance"]),
+      query("SELECT count(*)::int AS n FROM ax_machines WHERE active AND kind = $1", ["production"]),
+      query("SELECT m.grp, b.failure_mode AS \"failureMode\", count(*)::int AS times, round(sum(extract(epoch FROM (coalesce(b.ended_at, now()) - b.started_at)) / 60))::int AS minutes FROM ax_breakdowns b JOIN ax_machines m ON m.code = b.machine WHERE b.started_at >= $1 AND b.failure_mode <> $2 GROUP BY m.grp, b.failure_mode ORDER BY 4 DESC LIMIT 10", [since, ""]),
+      query("SELECT machine, count(*)::int AS count, round(sum(extract(epoch FROM (coalesce(ended_at, now()) - started_at)) / 60))::int AS minutes FROM ax_breakdowns WHERE started_at >= $1 GROUP BY machine HAVING count(*) >= 2 ORDER BY 2 DESC, 3 DESC LIMIT 8", [since]),
+      query(SP_SQL + " WHERE active ORDER BY low DESC, name LIMIT 12"),
+    ]);
+    const n = bd[0].n;
+    res.json({ days, breakdowns: n, hoursDown: r1(bd[0].hours), mttrMin: Math.round(bd[0].mttr), cost: Math.round(bd[0].cost), servicesDone: svc[0].n, plannedPerBreakdown: n ? r1(svc[0].n / n) : null, mtbfHours: n ? Math.round(ran[0].hours / n) : null, responseMin: resp[0].n ? Math.round(resp[0].minutes) : null, responseCalls: resp[0].n, machines: mach[0].n, faults, repeat: rep, spares });
+  } catch (e) { fail(res, e); }
+});
+
 router.get("/summary", view, async (_req, res) => {
   try {
     const [bd, sp, svc] = await Promise.all([query("SELECT count(*)::int AS n FROM ax_breakdowns WHERE ended_at IS NULL"), query("SELECT count(*)::int AS n FROM ax_spares WHERE active AND min_qty > 0 AND on_hand < min_qty"), serviceRows()]);

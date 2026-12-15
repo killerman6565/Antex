@@ -112,6 +112,8 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 
 ## Workshop tablet and demo data (added 15 December 2026)
 
+- **Asset care** (Shop floor, Care) now opens on an At a glance tab: breakdowns and hours down, services done against breakdowns, time to repair, time between failures (machine running hours per breakdown), response to maintenance calls, repair cost, the faults that cost most time, machines that keep breaking and the spares below minimum. No budget card yet.
+
 - **Workshop tablet** (`/workshop`, Shop floor menu, Workshop tablet): a full-screen tablet for the maintenance engineer. Four big tiles: Machines waiting (breakdowns still open, with "Fixed, back in service"), Report a breakdown (department, machine, fault, note; the machine is marked down), Service due (overdue and due soon, with Done) and Find a machine (scan or type a code to see its services and breakdowns). English only; reports made while offline are not saved.
 - **Settings** is the old Masters page. Menu names: Overview, Orders, Production planning, Shop floor, Quality, Stores and despatch, Performance and costing, People, Settings.
 - **Demo data:** loading sample data now also fills suppliers, purchase orders, spares, breakdowns, planned services, calls for help, five days of roster and attendance, skills, quotes, yarn waste and issues, checklist entries, goods-in inspections, shift notes, huddle actions, a factory holiday, a stock count and four order requests in the inbox, on top of 30 finished and 21 open orders. Clear sample data removes all of it. Not filled: holds (the quality sample adds one only when a packed unit exists), scans, backups, report schedules and user scopes.

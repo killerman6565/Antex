@@ -57,7 +57,7 @@ export function getPool(): Pool {
   }
   return pool;
 }
-function needUrl() { if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set"); }
+function needUrl() { if (!process.env.DATABASE_URL) throw new Error("No database is connected. In Replit open Tools, then Database, add PostgreSQL, and restart the app."); }
 
 // A second, small pool whose connections refuse every write (the server setting default_transaction_read_only). Code run inside readOnly() sends its queries through it, so the
 // AI endpoint cannot change data even if a report were wrong.

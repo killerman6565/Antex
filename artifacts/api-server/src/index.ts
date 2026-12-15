@@ -77,6 +77,8 @@ app.listen(port, (err) => {
         catch (err) { logger.error({ err, task: key }, "Start-up task failed"); }
       };
       await t("ax-seed-masters", async () => (await import("./ax/seed")).seedMasters());
+      // A demo (sign-in off) or AX_AUTO_SAMPLE=1 fills itself with labelled sample data once, on an empty system. Clear sample data removes it and it is not loaded again.
+      if (process.env.AX_AUTO_SAMPLE === "1" || (process.env.AX_AUTO_SAMPLE !== "0" && (await import("./lib/demo")).DEMO_MODE)) await t("ax-sample-auto", async () => { const q = await import("./lib/pg"); const n = Number((await q.query("SELECT count(*)::int AS n FROM ax_orders"))[0].n); return n ? "skipped, orders exist" : (await import("./ax/sample")).loadSample(); });
       await t("backfill-masters", async () => (await import("./ref/resolve")).backfillMasters());
       await t("critical-path-seed", async () => (await import("./om/cpSync")).seedCriticalPath());
       await t("ledger-backfill", async () => (await import("./stock/ledger")).backfillLedger());

@@ -18,7 +18,7 @@ export default function ScanBox({ className = "" }: { className?: string }) {
     <div className={"relative " + className}>
       <label className="sr-only" htmlFor="ax-scanbox">Scan or type a code to open it</label>
       <input id="ax-scanbox" ref={ref} value={v} readOnly={busy} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void run(); }} placeholder="Scan a label or code" autoComplete="off"
-        className="w-44 rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-primary focus:outline-none" />
+        className="w-44 rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm focus:border-primary focus:outline-none" />
       {msg ? <div role="status" className="absolute right-0 top-full z-40 mt-1 w-72 rounded border border-gray-300 bg-white p-2 text-xs shadow">{msg}</div> : null}
     </div>
   );

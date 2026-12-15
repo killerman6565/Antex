@@ -51,6 +51,7 @@ Two lines, the same code starting with the same seven characters.
 ## 3. Make the Replit app (first time only)
 
 1. In Replit, create an app from `github.com/killerman6565/Antex` and add a PostgreSQL database (Tools, Database).
+   If the Today page says "No database is connected", the database was not added: open Tools, Database, add PostgreSQL, then Stop and Run the app. Replit then sets `DATABASE_URL` for you.
 2. In Secrets (the padlock), add the variables below. Without `DEMO_MODE=0` and `VITE_DEMO_MODE=0` the app is open to anyone and everyone is an administrator.
 
 | Variable | Value | Where |
@@ -60,6 +61,7 @@ Two lines, the same code starting with the same seven characters.
 | `VITE_CLERK_PUBLISHABLE_KEY` | The same publishable key | Web build |
 | `DEMO_MODE` | `0` | Server |
 | `VITE_DEMO_MODE` | `0` | Web build |
+| `AX_AUTO_SAMPLE` | Demo only. A demo (sign-in off) loads labelled sample data once, on first start, when there are no orders. `0` stops that. `1` forces it. Leave unset for the real system | Server |
 | `AX_INBOX_KEY` | A long random string. Optional: only when a mailbox forwarding rule will post to `/api/ax/inbox/ingest` | Server |
 | `AX_BACKUP_DIR` | A folder for nightly backups. Default is `./backups` next to the server. Optional | Server |
 | `AX_BACKUP_OFF` | `1` only to switch the nightly backup off. Normally unset | Server |

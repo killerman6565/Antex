@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { Link, Route, Switch, Redirect } from "wouter";
+import { Link, Route, Switch, Redirect, useLocation } from "wouter";
+import { GROUPS } from "./platform/navData";
 import { usePermissions, AdminOnly } from "@/lib/permissions";
 import { PageBoundary } from "@/components/error-boundary";
 import { PageHead } from "@/components/erp";
@@ -7,7 +8,7 @@ import { BRAND_NAME } from "@/lib/brand";
 import NotFound from "@/pages/not-found";
 import { WeeklyBackup } from "./backup";
 import { ModeProvider, ModeToggle } from "./mode";
-import { TopNav, BottomBar, MoreSheet, useBadges } from "./platform/Nav";
+import { SideNav, BottomBar, MoreSheet, useBadges } from "./platform/Nav";
 import { Finder } from "./platform/Finder";
 import { HelpButton } from "./platform/HelpPanel";
 import { BackupCard } from "./platform/BackupCard";
@@ -50,28 +51,35 @@ const Loading = () => <div className="p-6 text-sm text-gray-500" role="status">L
 
 function Shell({ children }: { children: ReactNode }) {
   const { isAdmin } = usePermissions(); const badges = useBadges();
+  const [loc] = useLocation(); const label = (GROUPS.flatMap((g) => g.items).find((i) => i.match.test(loc)) || { label: BRAND_NAME }).label;
   const [more, setMore] = useState(false); const [finding, setFinding] = useState(false);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setFinding((f) => !f); } };
     document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
   }, []);
   return (
-    <div className="min-h-screen overflow-x-clip bg-gray-50 text-gray-900">
+    <div className="flex min-h-screen overflow-x-clip text-gray-900" style={{ background: "var(--canvas, #f7f8f6)" }}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:p-2">Skip to the page</a>
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white print:hidden">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-          <Link href="/" className="mr-1 flex min-h-[44px] items-center gap-2 whitespace-nowrap" aria-label={BRAND_NAME + " home"}><span className="text-xl font-bold tracking-tight text-primary">{BRAND_NAME}</span><span className="hidden text-xs text-gray-500 xl:inline">Production</span></Link>
-          <TopNav isAdmin={isAdmin} badges={badges} />
-          <span className="flex-1 md:hidden" />
-          <Slot C={ScanBox} className="hidden md:block" />
-          <Slot C={CallsBell} />
-          <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100"><span aria-hidden>&#128269;</span><span className="hidden sm:inline md:hidden xl:inline">Find</span><kbd className="ml-1 hidden rounded border border-gray-300 px-1 text-xs text-gray-600 xl:inline">Ctrl K</kbd></button>
-          <HelpButton />
-          <span className="hidden md:inline"><ModeToggle /></span>
-        </div>
-      </header>
-      <main id="main" className="mx-auto min-w-0 max-w-[1500px] p-3 pb-24 sm:p-4 md:pb-4"><PageBoundary>{children}</PageBoundary></main>
-      <footer className="mx-auto max-w-[1500px] px-4 pb-24 text-xs text-gray-600 md:pb-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Masters. <WeeklyBackup /></footer>
+      <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col self-start overflow-y-auto border-r bg-white md:flex print:hidden" style={{ borderColor: "rgba(12,21,16,0.08)" }}>
+        <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><span className="text-xl font-bold tracking-tight text-primary">{BRAND_NAME}</span><span className="text-[11px] text-gray-600">production</span></Link>
+        <SideNav isAdmin={isAdmin} badges={badges} />
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 print:hidden" style={{ background: "#006600" }}>
+          <div className="flex min-h-[48px] flex-wrap items-center gap-2 px-3 py-1.5 md:px-6">
+            <Link href="/" className="flex min-h-[44px] items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}>{BRAND_NAME}</Link>
+            <span className="hidden text-[14px] font-semibold text-white md:inline">{label}</span>
+            <span className="flex-1" />
+            <Slot C={ScanBox} className="hidden md:block" />
+            <Slot C={CallsBell} />
+            <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-white/30 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100">Find<kbd className="hidden text-xs text-gray-500 lg:inline">Ctrl K</kbd></button>
+            <HelpButton />
+            <span className="hidden md:inline"><ModeToggle /></span>
+          </div>
+        </header>
+        <main id="main" className="min-w-0 flex-1 p-3 pb-24 sm:p-4 md:p-6 md:pb-6"><PageBoundary>{children}</PageBoundary></main>
+        <footer className="px-4 pb-24 text-xs text-gray-600 md:pb-6 md:px-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Masters. <WeeklyBackup /></footer>
+      </div>
       <BottomBar badges={badges} onMore={() => setMore(true)} />
       <MoreSheet open={more} onClose={() => setMore(false)} isAdmin={isAdmin} badges={badges} onFind={() => setFinding(true)} extra={<Slot C={ScanBox} />} />
       <Finder open={finding} onClose={() => setFinding(false)} />

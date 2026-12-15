@@ -20,8 +20,9 @@ const REJ = ["Wrong width", "Broken ends", "Stains", "Uneven edge", "Joins", "We
 
 router.get("/status", admin, async (_req, res) => { try { const s = await settings(); res.json({ loaded: !!s.sampleLoaded, at: s.sampleLoaded || null, orders: Number((await query("SELECT count(*)::int AS n FROM ax_orders WHERE created_by = 'sample'"))[0].n) }); } catch (e) { fail(res, e); } });
 
-router.post("/load", admin, async (_req, res) => {
-  try {
+/** Loads the labelled sample data. The Load button and, in a demo, the first start-up both use this. */
+export async function loadSample(): Promise<Record<string, number>> {
+  {
     if ((await settings()).sampleLoaded) throw bad("Sample data is already loaded. Clear it first.");
     if (!(await mastersLoaded())) await seedMasters();
     const R = rng(20261212); const pick = <T,>(a: T[]): T => a[Math.floor(R() * a.length)]; const between = (a: number, b: number) => a + R() * (b - a);
@@ -98,8 +99,12 @@ router.post("/load", admin, async (_req, res) => {
       await setSetting("sampleLoaded", new Date().toISOString());
     });
     for (const d of ["weaving", "knitting", "braiding", "school", "decor"]) await recalcDept(d);
-    res.status(201).json({ ok: true, ...out, note: "Sample data loaded. Every sample row is marked, and Clear sample data removes it." });
-  } catch (e) { fail(res, e); }
+    return out;
+  }
+}
+
+router.post("/load", admin, async (_req, res) => {
+  try { const out = await loadSample(); res.status(201).json({ ok: true, ...out, note: "Sample data loaded. Every sample row is marked, and Clear sample data removes it." }); } catch (e) { fail(res, e); }
 });
 
 router.post("/clear", admin, async (_req, res) => {

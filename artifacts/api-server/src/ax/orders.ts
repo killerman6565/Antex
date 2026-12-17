@@ -151,6 +151,14 @@ router.get("/last", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// The products a customer orders most, so the clerk can add them with one tap. shortcut: counts every line ever, no recency weighting, fine until a customer has years of history.
+router.get("/usual", view, async (req, res) => {
+  try {
+    const name = text(req.query.customer, 120); if (!name) throw bad("Choose a customer.");
+    res.json(await query("SELECT l.product_code AS \"productCode\", max(l.product_name) AS \"productName\", max(l.dept) AS dept, count(*)::int AS orders, round(avg(l.qty))::float AS \"typicalQty\" FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE o.customer = $1 AND o.status <> 'cancelled' AND NOT l.cancelled GROUP BY l.product_code ORDER BY count(*) DESC, max(o.created_at) DESC LIMIT 8", [name]));
+  } catch (e) { fail(res, e); }
+});
+
 // A pasted email or Excel block becomes a draft order to confirm: product codes are recognised, quantities read, a PO and a due date looked for.
 // It never creates anything: the order clerk checks the draft and saves it (and nothing here reads a mailbox; see docs/ANTEX_APP.md).
 export async function parseOrderText(raw: string) {

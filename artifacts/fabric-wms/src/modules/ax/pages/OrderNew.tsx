@@ -59,6 +59,7 @@ export default function OrderNew(_p: any) {
   const source = useRef<"back_office" | "pasted">("back_office");
   const { mode } = useMode(); const adv = mode === "advanced";
   const inboxId = useRef<number>(Number(new URLSearchParams(window.location.search).get("inbox")) || 0);
+  const { deptName } = useLookups(); const [last, setLast] = useState<{ no: string; createdAt: string } | null>(null); const [usual, setUsual] = useState<{ productCode: string; productName: string; dept: string; orders: number; typicalQty: number }[]>([]); const [usualOpen, setUsualOpen] = useState(false);
   const [inboxNote, setInboxNote] = useState(""); const [files, setFiles] = useState<File[]>([]); const [aliases, setAliases] = useState<Alias[]>([]); const [newAlias, setNewAlias] = useState("");
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const focusLine = (key: number) => setTimeout(() => (document.querySelector('[data-line="' + key + '"][data-role="product"]') as HTMLElement | null)?.focus(), 30);
@@ -69,6 +70,16 @@ export default function OrderNew(_p: any) {
     return () => { live = false; clearTimeout(t); };
   }, [customer, custOpen, stock]);
 
+  // what this customer ordered last and most often: shown under the name and behind the Usual products button
+  useEffect(() => {
+    setLast(null); setUsual([]); const c = customer.trim(); if (stock || !c) return; let live = true;
+    const t = setTimeout(() => {
+      axApi<{ order: { no: string; createdAt: string } | null }>("/orders/last?customer=" + encodeURIComponent(c)).then((r) => { if (live) setLast(r.order); }).catch(() => {});
+      axApi<typeof usual>("/orders/usual?customer=" + encodeURIComponent(c)).then((r) => { if (live) setUsual(r); }).catch(() => {});
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [customer, stock]);
+  const addUsual = async (u: (typeof usual)[number]) => { const p = await loadProduct(u.productCode); const l: Line = { ...blank(), code: u.productCode, product: p, qty: u.typicalQty ? String(u.typicalQty) : "" }; setLines((ls) => (ls.length === 1 && !ls[0].code && !ls[0].qty ? [l] : [...ls, l])); };
   const addLine = () => { const l = blank(); setLines((ls) => [...ls, l]); focusLine(l.key); };
   const removeLine = (key: number) => setLines((ls) => (ls.length > 1 ? ls.filter((l) => l.key !== key) : [blank()]));
   const loadProduct = async (code: string): Promise<Product | null> => { try { const r = await axApi<{ rows: Product[] }>("/products?limit=5&q=" + encodeURIComponent(code)); return r.rows.find((p) => p.code.toUpperCase() === code.toUpperCase()) || null; } catch { return null; } };
@@ -140,9 +151,11 @@ export default function OrderNew(_p: any) {
     } catch (e: any) { setErr(e.message); setBusy(false); }
   };
 
+  const used = lines.filter((l) => l.product && Number(l.qty) > 0); const perDept = new Map<string, number>(); for (const l of used) perDept.set(l.product!.dept, (perDept.get(l.product!.dept) || 0) + 1);
+  const summary = used.length ? used.length + (used.length === 1 ? " line: " : " lines: ") + [...perDept].map(([d, n]) => n + " to " + deptName(d)).join(", ") + ". Total " + fmtNum(used.reduce((t, l) => t + Number(l.qty), 0)) + " m." : "Add a product and its metres.";
   return (
     <div className="p-4 pb-24">
-      <PageHead title="New order" sub="Pick the customer, add the products and metres, save. Press Enter in the metres box to add the next line.">
+      <PageHead title="New order" sub="Pick the customer, add the products and metres, then send it to the departments. Press Enter in the metres box to add the next line.">
         <Btn kind="plain" onClick={() => go("/orders")}>Back to orders</Btn>
       </PageHead>
       <Notice>{err}</Notice><Notice kind="ok">{info}</Notice>
@@ -154,43 +167,50 @@ export default function OrderNew(_p: any) {
                 onChange={(e) => { setCustomer(e.target.value); setCustOpen(true); }} onFocus={() => setCustOpen(true)} onBlur={() => setTimeout(() => setCustOpen(false), 150)} />
             </Field>
             {custOpen && !stock && custOpts.length > 0 && <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-gray-300 bg-white shadow-lg" role="listbox">{custOpts.map((n) => <li key={n} role="option" aria-selected={n === customer} className="cursor-pointer px-2 py-1.5 text-sm hover:bg-gray-100" onMouseDown={(e) => { e.preventDefault(); setCustomer(n); setCustOpen(false); }}>{n}</li>)}</ul>}
-            {!stock && customer.trim() && custOpts.length === 0 && custOpen === false && <p className="mt-0.5 text-xs text-gray-500">If this name is not on the list it is saved as a new customer.</p>}
+            {!stock && last && <p className="mt-0.5 text-xs text-gray-600">Last order {last.no}, {new Date(last.createdAt).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}</p>}
+            {!stock && customer.trim() && custOpts.length === 0 && custOpen === false && !last && <p className="mt-0.5 text-xs text-gray-500">If this name is not on the list it is saved as a new customer.</p>}
           </div>
           <Field label="Customer PO number"><input className={inputCls} value={po} onChange={(e) => setPo(e.target.value)} /></Field>
           <Field label="Due date"><input type="date" className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> Stock order (make to stock, no customer)</label>
-          <Btn kind="plain" disabled={stock || !customer.trim()} onClick={repeatLast}>Repeat last order for this customer</Btn>
-          <Btn kind="plain" onClick={() => setPasteOpen((x) => !x)}>Paste an email</Btn>
+          <Btn kind="plain" disabled={stock || !customer.trim()} onClick={repeatLast}>Repeat last order</Btn>
+          <Btn kind="plain" onClick={() => setPasteOpen((x) => !x)}>Paste from email or Excel</Btn>
+          <Btn kind="plain" disabled={stock || !usual.length} onClick={() => setUsualOpen((x) => !x)}>Customer's usual products{usual.length ? " (" + usual.length + ")" : ""}</Btn>
         </div>
         {pasteOpen && (
           <div className="mt-3">
-            <Field label="Paste the email or the order lines here"><textarea className={inputCls + " h-32 font-mono"} value={paste} onChange={(e) => setPaste(e.target.value)} /></Field>
+            <Field label="Paste the email, or copy the cells from Excel, here"><textarea className={inputCls + " h-32 font-mono"} value={paste} onChange={(e) => setPaste(e.target.value)} /></Field>
             <Btn className="mt-2" disabled={busy || !paste.trim()} onClick={parse}>{busy ? "Reading..." : "Fill the form from this text"}</Btn>
             <span className="ml-3 text-xs text-gray-500">Nothing is saved until you press Save order.</span>
           </div>
         )}
+        {usualOpen && usual.length > 0 && <div className="mt-3 flex flex-wrap gap-2" aria-label="Usual products">{usual.map((u) => <button key={u.productCode} type="button" onClick={() => void addUsual(u)} className="rounded-full border border-green-700 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-green-50"><b>{u.productCode}</b> {u.productName}<span className="ml-1 text-xs text-gray-500">{u.orders}x, usually {fmtNum(u.typicalQty)} m</span></button>)}</div>}
         {inboxNote && <p className="mt-2 rounded bg-blue-50 p-2 text-sm text-blue-900">{inboxNote}</p>}
         {parsedNote && <p className="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900">{parsedNote}</p>}
       </Card>
 
       <Card title="Lines">
+        <div className="hidden grid-cols-[1.5rem_minmax(11rem,1.3fr)_1.5fr_8rem_9rem_7rem_auto] gap-2 px-2 pb-1 text-xs font-semibold text-gray-600 lg:grid"><span /><span>Product</span><span>Description</span><span>Metres</span><span>Packaging</span><span>Department</span><span className="w-[5.5rem]" /></div>
         <div className="space-y-3">
           {lines.map((l, n) => (
             <div key={l.key} className={"rounded border p-2 " + (bad.has(l.key) ? "border-red-400 bg-red-50" : "border-gray-200")}>
-              <div className="grid items-end gap-2 md:grid-cols-[1.5rem_1fr_9rem_12rem_auto]">
+              <div className="grid items-center gap-2 lg:grid-cols-[1.5rem_minmax(11rem,1.3fr)_1.5fr_8rem_9rem_7rem_auto]">
                 <div className="pb-2 text-sm text-gray-500">{n + 1}</div>
-                <Field label="Product"><ProductBox customer={adv && !stock ? customer.trim() : undefined} id={l.key} code={l.code} product={l.product} autoFocus={n === 0} onCode={(s) => set(l.key, { code: s, product: null })} onPick={(p) => { set(l.key, { product: p, code: p.code, candidates: undefined, hint: "" }); setTimeout(() => (document.querySelector('[data-line="' + l.key + '"][data-role="qty"]') as HTMLElement | null)?.focus(), 30); }} /></Field>
-                <Field label={"Quantity (" + (l.product?.unit || "m") + ")"}>
+                <div aria-label="Product"><ProductBox customer={adv && !stock ? customer.trim() : undefined} id={l.key} code={l.code} product={l.product} autoFocus={n === 0} onCode={(s) => set(l.key, { code: s, product: null })} onPick={(p) => { set(l.key, { product: p, code: p.code, candidates: undefined, hint: "" }); setTimeout(() => (document.querySelector('[data-line="' + l.key + '"][data-role="qty"]') as HTMLElement | null)?.focus(), 30); }} /></div>
+                <div className="truncate text-sm text-gray-800">{l.product?.name || <span className="text-gray-400">Pick a product</span>}</div>
+                <div>
                   <input data-line={l.key} data-role="qty" type="number" min="0" step="any" inputMode="decimal" className={inputCls} value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} />
-                </Field>
-                <Field label="Note (optional)"><input className={inputCls} value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} /></Field>
-                <Btn kind="plain" className="mb-0.5" onClick={() => removeLine(l.key)} aria-label={"Remove line " + (n + 1)}>Remove</Btn>
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} aria-label={"Quantity (" + (l.product?.unit || "m") + ")"} />
+                </div>
+                <div className="truncate text-sm text-gray-700">{l.product?.packaging || ""}</div>
+                <div>{l.product ? <span className="inline-block rounded-md bg-green-100 px-2 py-1 text-xs font-semibold text-green-900">{deptName(l.product.dept)}</span> : null}</div>
+                <Btn kind="plain" onClick={() => removeLine(l.key)} aria-label={"Remove line " + (n + 1)}>Remove</Btn>
               </div>
               {l.hint && <p className="mt-1 text-xs text-amber-800">{l.hint}</p>}
               {l.candidates && l.candidates.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs">Did you mean: {l.candidates.map((c) => <button key={c.code} type="button" className="rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50" onClick={() => set(l.key, { product: c, code: c.code, candidates: undefined, hint: "" })}>{c.code} {c.name}</button>)}</div>}
+              <Advanced><input className={inputCls + " mt-2"} placeholder="Note for this line (optional)" aria-label="Note for this line" value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} /></Advanced>
               <QuoteLine line={l} />
               <Advanced><div className="mt-2 grid items-end gap-2 sm:grid-cols-[14rem_auto]"><Field label="Run together with other lines (group tag, optional)"><input className={inputCls} maxLength={30} value={l.group} placeholder="e.g. SETUP-A" onChange={(e) => set(l.key, { group: e.target.value })} /></Field>{customer.trim() && l.product ? <span className="mb-2 text-xs text-gray-500">Customer codes on file for {l.product.code}: {aliases.filter((a) => a.productCode === l.product!.code).map((a) => a.alias).join(", ") || "none"}</span> : null}</div></Advanced>
             </div>
@@ -214,9 +234,10 @@ export default function OrderNew(_p: any) {
       </Advanced>
       <Card className="mt-3"><Field label="Order note (optional)"><textarea className={inputCls + " h-16"} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} /></Field></Card>
 
-      <div className="fixed inset-x-0 bottom-0 z-10 flex justify-end gap-2 border-t border-gray-200 bg-white p-3">
+      <div className="fixed inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white p-3">
+        <p className="mr-auto text-sm font-medium text-gray-800" data-testid="order-summary">{summary}</p>
         <Btn kind="plain" onClick={() => go("/orders")}>Cancel</Btn>
-        <Btn disabled={busy} onClick={save}>{busy ? "Saving..." : "Save order"}</Btn>
+        <Btn disabled={busy} onClick={save}>{busy ? "Saving..." : "Send to departments"}</Btn>
       </div>
     </div>
   );

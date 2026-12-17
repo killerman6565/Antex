@@ -120,3 +120,6 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 
 ## Tablet look (18 Dec 2026)
 The production tablet follows the proposal screens: a green bar (ANTEX badge, screen name, Who are you?, department, language), a My machines list (code, order, status chip, metres today, scan to switch), a machine home (status card with heads running and metres today, four colour tiles Start job / Stop machine / Break down / Book metres, then Set-up sheet, Heads, Rejects, Waste, Checks, Finish job, Call someone, Machine board), icon tiles on the stop screen, per-head metres steppers ("Save hour") and a key/value set-up sheet with Sign off. The left menu has icons again. `metresToday` comes from `GET /floor/machines`. Book metres steps are 5 m; a typed total is under "Type a total or counter reading".
+
+## New order screen (18 Dec 2026)
+Follows the proposal appendix: the customer shows "Last order ..." under the name, buttons Repeat last order, Paste from email or Excel and Customer's usual products (the eight products they order most, one tap adds a line with their usual metres, `GET /orders/usual`), a lines table (Product, Description, Metres, Packaging, Department chip), and a footer such as "3 lines: 1 to Weaving, 2 to Braiding. Total 6 867 m." with Send to departments.

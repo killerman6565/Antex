@@ -3,6 +3,7 @@ import { Redirect } from "wouter";
 import { PageHead } from "@/components/erp";
 import { DeptButtons, useLookups } from "../shared";
 import { RangePicker, TabBar, rangeFor, type Range } from "../reports/kit";
+import { ProposalCharts } from "../reports/Charts";
 import { REPORTS } from "../reports/views";
 import { useMode } from "../mode";
 
@@ -26,6 +27,7 @@ export default function Reports({ tab }: { tab?: string }) {
           {(["chart", "table"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"rounded-md border px-3 py-1.5 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{v === "chart" ? "Chart" : "Table"}</button>)}
         </div>}
       </div>}
+      <ProposalCharts from={range.from} to={range.to} dept={dept} />
       <rep.View key={rep.key} from={range.from} to={range.to} dept={dept} view={view} deptName={deptName} machineDept={machineDept} />
     </div>
   );

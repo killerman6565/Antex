@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Package, Layers } from "lucide-react";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
@@ -10,6 +11,11 @@ import type { Unit } from "../types";
 type CustRow = { customer: string; boxes: number; loose: number; units: number; metres: number | null; value: number | null; unpricedM: number | null; oldest: string | null };
 type ProdRow = { code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
 type Summary = { slowDays: number; byCustomer: CustRow[]; byProduct: ProdRow[]; totals: { boxes: number; units: number; metres: number; value: number; belowMin: number; slow: number } };
+
+type CoverRow = { code: string; name: string; kind: string; onHand: number; coverDays: number | null; state: string };
+const COVER_CHIP: Record<string, [string, string]> = { ok: ["OK", "bg-green-100 text-green-800"], on_order: ["OK", "bg-green-100 text-green-800"], no_use: ["No use", "bg-gray-100 text-gray-600"], soon: ["Order soon", "bg-amber-100 text-amber-800"], order_now: ["Low", "bg-red-100 text-red-800"], out: ["Low", "bg-red-100 text-red-800"] };
+const card = "rounded-xl border border-gray-200 bg-white p-4 shadow-sm";
+const th = "p-2 text-xs font-semibold text-gray-500";
 
 const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Dispatched" };
 const STATUS_CLS: Record<string, string> = { stock: "bg-green-100 text-green-800", allocated: "bg-blue-100 text-blue-800", dispatched: "bg-gray-200 text-gray-700" };
@@ -32,7 +38,9 @@ export default function Stock(_p: any) {
   const sum = useLoad<Summary>(() => axApi("/finished/summary"), []);
   // shortcut: the list holds the newest 500 boxes and loose pieces; the tiles above come from the whole stock
   const list = useLoad<Unit[]>(() => axApi("/units?limit=500&status=" + status + "&q=" + encodeURIComponent(qd)), [status, qd]);
-  const reloadAll = () => { sum.reload(); list.reload(); };
+  const cover = useLoad<{ rows: CoverRow[] }>(() => axApi("/materials/cover"), []);
+  const yarn = (cover.data?.rows || []).filter((r) => r.kind === "yarn");
+  const reloadAll = () => { sum.reload(); list.reload(); cover.reload(); };
   const slowDays = sum.data?.slowDays || Number(lookups?.settings.slowDays) || 60;
   const price = useMemo(() => new Map((sum.data?.byProduct || []).map((p) => [p.code, p.price])), [sum.data]);
   const valueOf = (u: Unit) => { const p = price.get(u.productCode); return p ? u.metres * p : null; };
@@ -67,8 +75,37 @@ export default function Stock(_p: any) {
       <PageHead title="Finished stock" sub="Everything packed and labelled that has not left the factory.">
         <Btn kind="plain" className="min-h-[44px]" onClick={reloadAll}>Refresh</Btn>
       </PageHead>
-      <Notice>{sum.err || list.err}</Notice>
+      <Notice>{sum.err || list.err || cover.err}</Notice>
 
+      <div className="mb-5 grid gap-4 lg:grid-cols-2">
+        <section className={card}>
+          <h2 className="flex items-center gap-2 text-lg font-bold"><Package size={20} />Finished goods by customer</h2>
+          <p className="mb-2 text-xs text-gray-500">Boxes and pieces in the store now</p>
+          <table className="w-full text-sm">
+            <thead><tr className="border-b-2 border-gray-200 text-left"><th className={th}>Customer</th><th className={th + " text-right"}>Boxes</th><th className={th + " text-right"}>Metres</th><th className={th + " text-right"}>Value</th></tr></thead>
+            <tbody>
+              {(sum.data?.byCustomer || []).map((c) => <tr key={c.customer} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setCustomer, c.customer)}><td className="p-2 font-semibold">{c.customer}</td><td className="p-2 text-right">{fmtNum(c.boxes)}</td><td className="p-2 text-right">{fmtM(c.metres)}</td><td className="p-2 text-right">{fmtRand(c.value)}</td></tr>)}
+              {sum.data && !sum.data.byCustomer.length ? <tr><td className="p-2 text-gray-500" colSpan={4}>No finished stock.</td></tr> : null}
+              {t ? <tr className="border-t-2 border-gray-200 font-bold"><td className="p-2">Total</td><td className="p-2 text-right">{fmtNum(t.boxes)}</td><td className="p-2 text-right">{fmtM(t.metres)}</td><td className="p-2 text-right">{fmtRand(t.value)}</td></tr> : null}
+            </tbody>
+          </table>
+        </section>
+        <section className={card}>
+          <h2 className="flex items-center gap-2 text-lg font-bold"><Layers size={20} />Yarn on hand</h2>
+          <p className="mb-2 text-xs text-gray-500">Cover is days at the current rate of use</p>
+          <div className="max-h-80 overflow-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b-2 border-gray-200 text-left"><th className={th}>Material</th><th className={th + " text-right"}>kg</th><th className={th + " text-right"}>Cover</th><th className={th}>Status</th></tr></thead>
+              <tbody>
+                {yarn.map((r) => { const [word, cls] = COVER_CHIP[r.state] || COVER_CHIP.ok; return <tr key={r.code} className="border-t border-gray-100"><td className="p-2 font-semibold">{r.name}</td><td className="p-2 text-right">{fmtNum(r.onHand)}</td><td className="p-2 text-right">{r.coverDays === null ? "n/a" : (r.coverDays > 365 ? "Over 365" : Math.round(r.coverDays)) + " days"}</td><td className="p-2"><span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + cls}>{word}</span></td></tr>; })}
+                {cover.data && !yarn.length ? <tr><td className="p-2 text-gray-500" colSpan={4}>No yarn on hand.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <Advanced>
       <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-5">
         <Stat label="Boxes" value={t ? fmtNum(t.boxes) : "..."} />
         <Stat label="Pieces" value={t ? fmtNum(t.units) : "..."} />
@@ -97,6 +134,7 @@ export default function Stock(_p: any) {
           </Table>
         )}
       </div>
+      </Advanced>
 
       <div id="stock-list" className="scroll-mt-4">
         <div className="mb-2 rounded-xl border border-gray-200 bg-white shadow-sm p-3">

@@ -8,6 +8,9 @@ import { CountDialog, IssueDialog, ReceiveDialog, ReturnDialog, type Lot } from 
 import { printLotLabels } from "../materials/label";
 import { CoverTab, RecipesTab } from "../materials/planning";
 import { Advanced, useMode } from "../mode";
+import { IssuePanel } from "../materials/IssuePanel";
+import { Big } from "../floor/ui";
+import { PackagePlus } from "lucide-react";
 
 // Raw materials: what is on hand against what planned jobs need, by lot, with receive, issue, return and count. Detail page at /materials/<code>.
 const td = "p-2"; const tdn = "whitespace-nowrap p-2 text-right tabular-nums";
@@ -232,6 +235,18 @@ export default function Materials({ code }: { code?: string }) {
   return (
     <div>
       <PageHead title="Raw materials" sub="Yarn, spandex, rubber and thread in kilograms, by lot. Allocated is what planned jobs still need." />
+      <div className="mb-5 grid gap-4 xl:grid-cols-2">
+        <section aria-label="Receive yarn" className="rounded-2xl border-2 border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="flex items-center gap-2 text-2xl font-black"><PackagePlus size={26} aria-hidden />Receive yarn</h2>
+          <p className="mb-3 mt-1 text-sm text-gray-600">Book a delivery in by lot and weight. Choose the material, enter the lot and kg, then print a label for each cone or beam.</p>
+          <Big kind="primary" icon="+" className="w-full" onClick={() => setReceive(true)}>Receive yarn and print lot labels</Big>
+          <p className="mt-3 text-xs text-gray-500">The label print comes up as soon as the delivery is saved. To reprint one later, open the material and use Print label on its lot.</p>
+        </section>
+        <section aria-label="Issue to machine" className="rounded-2xl border-2 border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-2 flex items-center gap-2 text-2xl font-black"><PackagePlus size={26} aria-hidden />Issue to machine</h2>
+          <IssuePanel onDone={() => setStamp((s) => s + 1)} />
+        </section>
+      </div>
       <TabBar label="Raw materials" active={tab} onSelect={setTab} tabs={[{ key: "stock", label: "Stock" }, { key: "shortages", label: "Shortages" }, { key: "cover", label: "Cover and reorder" }, { key: "recipes", label: "Recipes" }, ...(mode === "advanced" ? [{ key: "capacity", label: "Capacity" }] : [])]} />
       {tab === "shortages" ? <Shortages /> : tab === "cover" ? <CoverTab /> : tab === "recipes" ? <RecipesTab /> : tab === "capacity" && mode === "advanced" ? <Capacity /> : <StockList key={stamp} canEdit={isAdmin} onReceive={() => setReceive(true)} />}
       {receive && <ReceiveDialog locations={lookups?.settings.locations || ["Raw store"]} labelSize={String(lookups?.settings.labelSize || "100x50")} onClose={() => setReceive(false)} onDone={() => setStamp((s) => s + 1)} />}

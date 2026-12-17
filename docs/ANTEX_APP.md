@@ -123,3 +123,12 @@ The production tablet follows the proposal screens: a green bar (ANTEX badge, sc
 
 ## New order screen (18 Dec 2026)
 Follows the proposal appendix: the customer shows "Last order ..." under the name, buttons Repeat last order, Paste from email or Excel and Customer's usual products (the eight products they order most, one tap adds a line with their usual metres, `GET /orders/usual`), a lines table (Product, Description, Metres, Packaging, Department chip), and a footer such as "3 lines: 1 to Weaving, 2 to Braiding. Total 6 867 m." with Send to departments.
+
+## Back-office screens as in the proposal (18 Dec 2026)
+- Orders: a chevron header with a count for each step (Orders open, Warping and winding, Machines, Finishing, Packing, Dispatch), a chevron route for each order and a status chip (Late n days, Tight, On time, Planned). The proposal's Set-up step is not tracked as an order step, so it is not in the header.
+- Finished stock: two cards, Finished goods by customer (boxes, metres, value, total) and Yarn on hand (kg, days of cover, OK / Order soon / Low).
+- Packing: product, packaging, metres, pieces, piece weight, target gross weight banner, Within tolerance result, Print box label and a box label preview.
+- Dispatch: scanned against to scan list, progress card, courier card, Scan box and Print delivery note tiles.
+- Raw materials: Receive yarn and Issue to machine (suggested kg against issued kg) as two task cards above the existing tabs.
+- Performance reports: efficiency by machine against 85%, lost time by reason and rejects by day (machine rejects only: set-up rejects are not recorded yet) above every report tab.
+Known gaps: no cones column or Scan lot on Receive yarn; the sample data has too little run time, so efficiency shows near 0%.

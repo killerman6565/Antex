@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { FileText, ScanLine } from "lucide-react";
+import { ActionTile, Big } from "../floor/ui";
 import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
-import { axApi, send, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
+import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
 import { Dialog } from "../packing/ui";
 import { Advanced } from "../mode";
@@ -49,7 +51,7 @@ function NewNote() {
   const [customer, setCustomer] = useState(""); const [load, setLoad] = useState<Unit[]>([]); const [mixed, setMixed] = useState(false);
   const [courier, setCourier] = useState(""); const [waybill, setWaybill] = useState(""); const [note, setNote] = useState("");
   const [scan, setScan] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Unit | null>(null);
-  const [made, setMade] = useState<Doc | null>(null); const [pq, setPq] = useState("");
+  const scanRef = useRef<HTMLInputElement>(null); const [made, setMade] = useState<Doc | null>(null); const [pq, setPq] = useState("");
   const avail = useLoad<Unit[]>(() => axApi("/units?limit=500"), []);
   const sum = useLoad<{ byProduct: { code: string; price: number | null }[] }>(() => axApi("/finished/summary"), []);
   const past = useLoad<Past[]>(() => axApi("/dispatch?limit=100"), []);
@@ -92,7 +94,7 @@ function NewNote() {
 
   return (
     <div>
-      <PageHead title="Dispatch" sub="Load boxes and pieces, make the delivery note, print it." />
+      <PageHead title="Dispatch" sub="Scan boxes onto the truck, then print the delivery note." />
       <Advanced><OrderLoad onDone={() => { avail.reload(); past.reload(); sum.reload(); }} /></Advanced>
       <Notice>{err || avail.err || past.err}</Notice>
       {made ? (
@@ -101,34 +103,42 @@ function NewNote() {
           <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px]" onClick={() => printDeliveryNote(made)}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px]" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
         </div>
       ) : null}
-      <div className="mb-6 grid gap-3 lg:grid-cols-2">
-        <div className="space-y-3">
-          <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
+      <div className="mb-6 rounded-2xl p-3" style={{ background: "#f4f6f4" }}>
+        <h2 className="text-2xl font-bold">{customer ? "Customer: " + customer : "Choose a customer or scan a box"}</h2>
+        <p className="mb-3 text-sm text-gray-600">Scan each box as it goes on the truck. {load.length} of {load.length + offer.length} scanned.</p>
+        <div className="grid gap-3 xl:grid-cols-2">
+          <div className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
             <label htmlFor="ds-cust" className="mb-1 block text-xs font-medium text-gray-500">Customer</label>
-            <select id="ds-cust" className={inputCls + " mb-3 h-11 text-base"} value={customer} disabled={load.length > 0} onChange={(e) => setCustomer(e.target.value)}>
+            <select id="ds-cust" className={inputCls + " mb-3 h-12 text-base"} value={customer} disabled={load.length > 0} onChange={(e) => setCustomer(e.target.value)}>
               <option value="">Choose a customer (or scan a label)</option>{customers.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
             </select>
-            <label htmlFor="ds-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan or type a label</label>
-            <div className="flex gap-2"><input id="ds-scan" className={inputCls + " h-12 text-lg"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[48px]" onClick={() => void doScan()}>Add</Btn></div>
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
-            <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Ready to go{customer ? " for " + customer : ""}</h2>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Add all {offer.length}</Btn> : null}</div>
+            <div className="mb-1 flex items-center justify-between"><span className="text-xs font-medium text-gray-500">Boxes and pieces</span>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Scan all {offer.length}</Btn> : null}</div>
             {!avail.data ? <p className="text-sm text-gray-500">Loading...</p> : null}
-            <ul className="max-h-80 space-y-1 overflow-auto">
-              {offer.map((u) => <li key={u.id}><button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => add(u)}><span><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null} &middot; {u.productCode}</span><span className="text-right text-sm text-gray-600">{customer ? "" : u.customer + " · "}{u.orderNo} &middot; {fmtM(u.metres)}</span></button></li>)}
-              {avail.data && !offer.length ? <li className="text-sm text-gray-500">Nothing in stock{customer ? " for this customer" : ""}.</li> : null}
+            <ul className="max-h-96 overflow-auto">
+              {load.map((u) => <li key={u.id} className="flex min-h-[52px] items-center gap-3 border-t border-gray-100 px-1"><span className="flex-1"><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}<span className="ml-2 text-sm text-gray-600">{u.productCode}</span>{u.status === "stock" ? <span className="ml-1 text-xs text-amber-700">(not allocated)</span> : null}</span><span className="whitespace-nowrap tabular-nums">{fmtM(u.metres)}</span><span aria-label="Scanned" className="text-xl font-bold" style={{ color: "#2d7d32" }}>&#10003;</span><button type="button" className="min-h-[44px] rounded border border-gray-300 px-3 text-sm" aria-label={"Take " + u.label + " off the load"} onClick={() => remove(u)}>Remove</button></li>)}
+              {offer.map((u) => <li key={u.id} className="border-t border-gray-100"><button type="button" className="flex min-h-[52px] w-full items-center gap-3 px-1 text-left text-gray-500 hover:bg-gray-50" onClick={() => add(u)}><span className="flex-1"><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}<span className="ml-2 text-sm">{u.productCode}{customer ? "" : " · " + u.customer} &middot; {u.orderNo}</span></span><span className="whitespace-nowrap tabular-nums">{fmtM(u.metres)}</span><span className="rounded-full bg-gray-200 px-3 py-1 text-xs font-bold text-gray-700">to scan</span></button></li>)}
+              {avail.data && !load.length && !offer.length ? <li className="py-2 text-sm text-gray-500">Nothing in stock{customer ? " for this customer" : ""}.</li> : null}
             </ul>
           </div>
-        </div>
-        <div className="space-y-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat label="Boxes" value={t.boxes} sub={t.loose + " loose"} /><Stat label="Metres" value={fmtM(t.m)} /><Stat label="Weight" value={weightText(t.g) || "0 g"} sub={t.est ? "est. for unweighed" : undefined} /><Stat label="Value" value={fmtRand(t.v)} /></div>
-          {t.orders.length > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load covers {t.orders.length} orders: {t.orders.join(", ")}.</div> : null}
-          {mixed ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load has items for more than one customer. One note will list them all.</div> : null}
-          {!load.length ? <p className="text-sm text-gray-500">Nothing loaded yet. Scan a label or tap an item on the left.</p> : null}
-          <ul className="max-h-64 space-y-1 overflow-auto">{load.map((u) => <li key={u.id} className="flex min-h-[44px] items-center justify-between gap-2 rounded border border-gray-200 px-3"><span><b className="font-mono">{u.label}</b> &middot; {u.productCode} &middot; {fmtM(u.metres)}{u.status === "stock" ? <span className="ml-1 text-xs text-amber-700">(not allocated)</span> : null}</span><button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm" aria-label={"Take " + u.label + " off the load"} onClick={() => remove(u)}>Remove</button></li>)}</ul>
-          <div className="grid gap-2 sm:grid-cols-2"><div><label htmlFor="ds-courier" className="mb-0.5 block text-xs text-gray-500">Courier</label><input id="ds-courier" className={inputCls + " h-10"} value={courier} onChange={(e) => setCourier(e.target.value)} /></div><div><label htmlFor="ds-way" className="mb-0.5 block text-xs text-gray-500">Waybill</label><input id="ds-way" className={inputCls + " h-10"} value={waybill} onChange={(e) => setWaybill(e.target.value)} /></div></div>
-          <div><label htmlFor="ds-note" className="mb-0.5 block text-xs text-gray-500">Note</label><input id="ds-note" className={inputCls + " h-10"} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-          <Btn className="h-14 w-full text-lg" disabled={busy || !load.length} onClick={create}>{busy ? "Making the note..." : "Make delivery note and print"}</Btn>
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <div className="text-xs text-gray-500">Scanned</div>
+              <div className="text-5xl font-black tabular-nums">{fmtM(t.m)} <span className="text-base font-bold text-gray-600">of {fmtM(t.m + offer.reduce((s, u) => s + u.metres, 0))}</span></div>
+              <div className="mt-1 text-sm text-gray-600">{t.boxes} boxes, {t.loose} loose{t.g ? " · " + weightText(t.g) + (t.est ? " (est.)" : "") : ""}</div>
+              <Advanced><div className="text-sm text-gray-600">Value {fmtRand(t.v)}</div></Advanced>
+            </div>
+            {t.orders.length > 1 ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load covers {t.orders.length} orders: {t.orders.join(", ")}.</div> : null}
+            {mixed ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This load has items for more than one customer. One note will list them all.</div> : null}
+            <div className="rounded-2xl border-2 bg-white p-3" style={{ borderColor: "#2d7d32" }}>
+              <div className="grid gap-2 sm:grid-cols-2"><div><label htmlFor="ds-courier" className="mb-0.5 block text-xs text-gray-500">Courier</label><input id="ds-courier" className={inputCls + " h-11 font-semibold"} value={courier} onChange={(e) => setCourier(e.target.value)} /></div><div><label htmlFor="ds-way" className="mb-0.5 block text-xs text-gray-500">Waybill</label><input id="ds-way" className={inputCls + " h-11 font-semibold"} placeholder="To be entered" value={waybill} onChange={(e) => setWaybill(e.target.value)} /></div></div>
+              <label htmlFor="ds-note" className="mb-0.5 mt-2 block text-xs text-gray-500">Note</label><input id="ds-note" className={inputCls + " h-11"} value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+            <div className="flex gap-2"><input id="ds-scan" ref={scanRef} aria-label="Scan or type a label" className={inputCls + " h-14 text-lg"} placeholder="Scan or type a label, e.g. AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Big kind="primary" className="min-h-[56px]" onClick={() => void doScan()}>Add</Big></div>
+            <div className="grid grid-cols-2 gap-3">
+              <ActionTile icon={ScanLine} title="Scan box" sub="Scan or type a label" onClick={() => scanRef.current?.focus()} />
+              <ActionTile tone="green" icon={FileText} title={busy ? "Making the note..." : "Print delivery note"} disabled={busy || !load.length} onClick={create} />
+            </div>
+          </div>
         </div>
       </div>
 

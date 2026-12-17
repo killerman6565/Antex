@@ -13,6 +13,8 @@ type Reason = { kind: string; dept: string; name: string };
 
 const big = "h-14 rounded-lg px-4 text-lg font-semibold disabled:opacity-50";
 const primary = big + " bg-primary text-primary-foreground hover:opacity-90";
+const row = "flex min-h-[52px] items-center gap-3 rounded-xl border border-gray-300 bg-white px-3 py-1";
+const lab = "w-28 shrink-0 text-sm text-gray-600";
 const plain = big + " border-2 border-gray-300 bg-white text-gray-800 hover:bg-gray-50";
 
 export default function Packing(_p: any) {
@@ -118,28 +120,22 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m, gpm, pkKey, gross]);
 
-  const doPack = async (flags: Record<string, boolean> = {}) => {
+  const doPack = async (flags: Record<string, boolean> = {}, printNow = auto) => {
     setBusy(true); setErr(""); setAsk(null);
     try {
       const r = await axApi<{ units: Unit[] }>("/packing/units", send("POST", { lineId: line.lineId, packaging: pkKey, metres: m, copies, grossG: gross ? Number(gross) : undefined, pieceWeightGpm: gpmOv ?? undefined, ...flags }));
       setDone(r.units); setGross(""); reload();
-      if (auto) print(r.units);
+      if (printNow) print(r.units);
     } catch (e: any) {
       if (e.body?.needsConfirm) setAsk({ message: e.message, flags: { ...flags, ...(e.body.check ? { confirm: true } : { force: true }) } });
       else setErr(e.message || "Could not pack");
     } finally { setBusy(false); }
   };
-  const status = calc?.check?.status;
+  const status = calc?.check?.status; const lastPrint = useRef(auto);
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-5xl">
       <button type="button" className={plain + " mb-3 h-12 text-base"} onClick={back}>&larr; Choose another line</button>
-      <div className="mb-3 rounded-lg border-2 border-gray-200 bg-white p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><div className="text-lg font-semibold">{line.customer}</div><div className="text-sm text-gray-600">{line.orderNo} &middot; {line.productCode}</div><div className="text-sm text-gray-500">{line.productName}</div></div>
-          <div className="text-right"><div className="text-3xl font-bold text-primary" aria-live="polite">{fmtM(line.availableM)}</div><div className="text-sm text-gray-600">left to pack of {fmtM(line.madeM)} made</div></div>
-        </div>
-      </div>
       {done ? (
         <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">
           <div className="font-semibold text-green-900">Packed {done.length} {done.length === 1 ? "piece" : "pieces"}: {done.map((u) => u.label).join(", ")}</div>
@@ -147,43 +143,51 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
         </div>
       ) : null}
       <Notice>{err}</Notice>
-      <div className="mb-3 grid gap-3 md:grid-cols-2">
-        <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
-          <div><div className="mb-1 text-sm font-medium text-gray-600">Packed as</div>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Packaging">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pkKey} className={p.key === pkKey ? primary : plain} onClick={() => { setPkKey(p.key); setMetres(startM(p)); }}>{p.name}</button>)}</div></div>
-          <div><label className="mb-1 block text-sm font-medium text-gray-600" htmlFor="pk-metres">Metres in each piece</label><input id="pk-metres" inputMode="decimal" className="h-14 w-full rounded-lg border-2 border-gray-300 px-3 text-right text-2xl font-semibold focus:border-primary focus:outline-none" value={metres} onChange={(e) => setMetres(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
-          <div><div className="mb-1 text-sm font-medium text-gray-600">How many pieces</div>
-            <div className="flex items-center gap-2"><button type="button" aria-label="One fewer piece" className={plain + " w-16"} onClick={() => setCopies(Math.max(1, copies - 1))}>&minus;</button><div className="w-20 text-center text-3xl font-bold" aria-live="polite">{copies}</div><button type="button" aria-label="One more piece" className={plain + " w-16"} onClick={() => setCopies(Math.min(200, copies + 1))}>+</button>
-              <button type="button" className={plain + " flex-1 text-base"} onClick={() => setCopies(Math.max(1, Math.min(200, Math.floor(line.availableM / (m || 1)))))}>All left</button></div></div>
-          <div className="text-sm">This packs <b>{fmtM(total, total % 1 ? 1 : 0)}</b>.</div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1"><span className="rounded-md px-2 py-0.5 text-lg font-black text-white" style={{ background: "#2d7d32" }}>ANTEX</span><span className="flex-1 font-semibold" style={{ color: "#1b5e20" }}>Packing</span><span className="text-right text-sm text-gray-600"><b className="text-lg text-primary" aria-live="polite">{fmtM(line.availableM)}</b> left to pack</span></div>
+          <div className={row}><span className={lab}>Product</span><span className="font-semibold">{line.productCode}<span className="ml-2 text-sm font-normal text-gray-600">{line.customer} &middot; {line.orderNo}</span></span></div>
+          <div className={row + " flex-wrap"}><span className={lab}>Packaging</span>
+            <div className="flex flex-1 flex-wrap gap-2" role="group" aria-label="Packaging">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pkKey} className={"min-h-[44px] rounded-lg px-3 text-base font-semibold " + (p.key === pkKey ? "bg-primary text-primary-foreground" : "border-2 border-gray-300 bg-white text-gray-800")} onClick={() => { setPkKey(p.key); setMetres(startM(p)); }}>{p.name}{p.key === pkKey ? ", tare " + fmtNum(p.tareG / 1000, 3) + " kg" : ""}</button>)}</div></div>
+          <div className={row}><label className={lab} htmlFor="pk-metres">Metres</label><input id="pk-metres" inputMode="decimal" className="h-11 w-32 rounded-lg border-2 border-gray-300 px-3 text-right text-xl font-semibold focus:border-primary focus:outline-none" value={metres} onChange={(e) => setMetres(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+          <div className={row}><span className={lab}>Pieces</span><div className="flex flex-1 flex-wrap items-center gap-2"><button type="button" aria-label="One fewer piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.max(1, copies - 1))}>&minus;</button><div className="w-10 text-center text-xl font-bold" aria-live="polite">{copies}</div><button type="button" aria-label="One more piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.min(200, copies + 1))}>+</button><button type="button" className={plain + " h-11 text-base"} onClick={() => setCopies(Math.max(1, Math.min(200, Math.floor(line.availableM / (m || 1)))))}>All left</button><span className="text-sm">packs <b>{fmtM(total, total % 1 ? 1 : 0)}</b></span></div></div>
+          <div className={row}><span className={lab}>Piece weight</span><span className="font-semibold">{gpm ? fmtNum(gpm, 1) + " g per metre" : "Not set"}</span></div>
           {over ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">That is more than the {fmtM(line.availableM)} made and not yet packed. You will be asked to confirm.</div> : null}
           {!gpm ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This product has no weight per metre yet, so the scale check is off. You can still pack by metres.</div> : null}
-        </div>
-        <div className="space-y-3 rounded-lg border-2 border-gray-200 bg-white p-3">
-          {mode === "advanced" ? <div className="rounded border border-gray-200 p-2">
+          {gpm && calc?.targetGrossG ? <div className="rounded-xl bg-green-100 py-3 text-center text-2xl font-bold" style={{ color: "#1b5e20" }} role="status">Target gross weight: {weightText(calc.targetGrossG)}<div className="text-sm font-normal text-green-900">Between {fmtNum(calc.check?.lowG ?? calc.targetGrossG - calc.toleranceG, 0)} and {fmtNum(calc.check?.highG ?? calc.targetGrossG + calc.toleranceG, 0)} g</div></div> : null}
+          {mode === "advanced" ? <div className="rounded-lg border border-gray-200 p-2">
             <label htmlFor="pk-run" className="mb-1 block text-sm font-medium text-gray-600">Scan the run label to fill in the weight check</label>
             <div className="flex gap-2"><input id="pk-run" className={inputCls + " h-12 text-base"} placeholder="Scan the run label" value={runScan} onChange={(e) => setRunScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") readRun(); }} /><button type="button" className={plain + " h-12 text-base"} onClick={readRun}>Read</button></div>
             {runMsg ? <p className="mt-1 text-xs text-gray-700" role="status">{runMsg}</p> : null}
             <button type="button" className={plain + " mt-2 h-12 text-base"} disabled={!gpm || !pk || m <= 0} onClick={() => { const ok = printRunLabel({ lineId: line.lineId, productCode: line.productCode, productName: line.productName, customer: line.customer, orderNo: line.orderNo, pieceWeightGpm: gpm!, tareG: pk!.tareG, tolerancePct: tolPct, metresPerPiece: m, packaging: pkKey }, asLabelSize(lookups?.settings.labelSize)); setRunMsg(ok ? "Run label sent to print." : "The run label did not print."); }}>Print run label</button>
           </div> : null}
+          <div className={row + " flex-wrap"}><span className={lab}>Weighed</span><span className="flex-1 text-xl font-bold tabular-nums">{gross ? fmtNum(Number(gross) / 1000, 3) + " kg" : "Not weighed"}</span>
+            {status === "ok" ? <span className="font-bold text-green-800" role="status">Within tolerance</span> : status === "low" || status === "high" ? <span className="font-bold text-red-700" role="status">Too {status === "low" ? "light" : "heavy"} by {fmtNum(Math.abs(calc!.check!.diffG), 0)} g</span> : null}</div>
           <NumPad label="Gross weight on the scale" unit="g" value={gross} onChange={setGross} />
-          {gpm && calc?.targetGrossG ? (
-            <div className={"rounded-lg border-2 p-3 " + (status === "ok" ? "border-green-600 bg-green-50 text-green-900" : status === "low" || status === "high" ? "border-red-600 bg-red-50 text-red-900" : "border-gray-300 bg-gray-50 text-gray-800")} role="status" aria-live="polite">
-              <div className="text-sm">Should weigh about <b>{weightText(calc.targetGrossG)}</b> (between {fmtNum(calc.check?.lowG ?? calc.targetGrossG - calc.toleranceG, 0)} and {fmtNum(calc.check?.highG ?? calc.targetGrossG + calc.toleranceG, 0)} g){pk ? ", with " + pk.name.toLowerCase() + " " + pk.tareG + " g" : ""}.</div>
-              {status === "ok" ? <div className="text-xl font-bold">&#10003; Weight is right</div> : status === "low" ? <div className="text-xl font-bold">&#10007; Too light by {fmtNum(Math.abs(calc.check!.diffG), 0)} g</div> : status === "high" ? <div className="text-xl font-bold">&#10007; Too heavy by {fmtNum(Math.abs(calc.check!.diffG), 0)} g</div> : <div className="text-sm">Weigh the piece to check it.</div>}
-              {copies > 1 && gross ? <div className="text-xs">This weight is used for every piece in this pack.</div> : null}
-            </div>
-          ) : null}
+          {copies > 1 && gross ? <div className="text-xs">This weight is used for every piece in this pack.</div> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={primary + " text-xl"} disabled={busy || m <= 0 || !pkKey} onClick={() => { lastPrint.current = true; void doPack({}, true); }}>{busy ? "Packing..." : "Print box label"}</button>
+            <button type="button" className="h-14 rounded-lg border-2 border-sky-600 bg-sky-50 px-4 text-lg font-semibold text-sky-950 disabled:opacity-50" disabled={busy || m <= 0 || !pkKey} onClick={() => { lastPrint.current = false; void doPack({}, false); }}>Scan to stock</button>
+          </div>
+          <button type="button" className={plain + " w-full"} onClick={() => setRej(true)}>Reject at packing</button>
         </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={primary + " flex-1 text-xl"} disabled={busy || m <= 0 || !pkKey} onClick={() => doPack()}>{busy ? "Packing..." : "Pack " + copies + (copies === 1 ? " piece" : " pieces")}</button>
-        <button type="button" className={plain} onClick={() => setRej(true)}>Reject at packing</button>
+        <div className="self-start">
+          <div className="mx-auto aspect-[2/3] w-full max-w-[260px] rounded border border-gray-800 bg-white p-3 text-[11px] leading-tight" aria-label="Box label preview">
+            <div className="flex justify-between"><span>{line.dept}</span><span>{todaySA()}</span></div>
+            <div className="mt-2 text-xl font-black italic">ANTEX CC</div>
+            <div className="mt-1 text-lg font-black">{line.productCode}</div><div className="text-gray-600">{line.productName}</div>
+            <div className="mt-3 flex items-baseline gap-2"><span className="font-bold">Qty (m):</span><span className="text-3xl font-black">{fmtNum(m, m % 1 ? 1 : 0)}</span></div>
+            <div className="mt-2">Gross weight: <b>{gross ? fmtNum(Number(gross) / 1000, 4) : calc?.targetGrossG ? fmtNum(calc.targetGrossG / 1000, 4) : "-"}</b></div>
+            <div className="mt-2 border-t border-gray-300 pt-1">Order <b>{line.orderNo}</b><br />Customer <b>{line.customer}</b><br />P/Wght <b>{gpm ?? "-"}</b> &middot; Tare <b>{pk ? fmtNum(pk.tareG / 1000, 4) : "-"}</b></div>
+            <div className="mt-3 h-16 bg-[repeating-linear-gradient(90deg,#111_0_2px,#fff_2px_4px,#111_4px_5px,#fff_5px_8px)]" aria-hidden />
+          </div>
+          <p className="mt-1 text-center text-xs text-gray-500">Preview of the {asLabelSize(lookups?.settings.labelSize).replace("x", " x ")} mm label</p>
+        </div>
       </div>
       {ask ? (
         <Dialog title="Check before packing" onClose={() => setAsk(null)}>
           <p className="mb-4 text-base">{ask.message}</p>
-          <div className="grid grid-cols-2 gap-2"><button type="button" className={primary} onClick={() => setAsk(null)}>{ask.flags.confirm ? "Weigh again" : "Go back"}</button><button type="button" className={plain} disabled={busy} onClick={() => doPack(ask.flags)}>Pack anyway</button></div>
+          <div className="grid grid-cols-2 gap-2"><button type="button" className={primary} onClick={() => setAsk(null)}>{ask.flags.confirm ? "Weigh again" : "Go back"}</button><button type="button" className={plain} disabled={busy} onClick={() => doPack(ask.flags, lastPrint.current)}>Pack anyway</button></div>
         </Dialog>
       ) : null}
       {rej ? <RejectDialog line={line} reasons={reasons} onClose={() => setRej(false)} onDone={() => { setRej(false); reload(); }} /> : null}

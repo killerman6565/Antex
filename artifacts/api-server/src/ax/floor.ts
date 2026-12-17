@@ -56,11 +56,12 @@ export async function tiles(dept: string, machine = ""): Promise<any[]> {
   if (!mach.length) return [];
   const codes = mach.map((m: any) => m.code);
   const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
-  const [jobs, stops, runs, bds] = await Promise.all([
+  const [jobs, stops, runs, bds, today] = await Promise.all([
     query("SELECT " + JOBCOLS + " FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.machine = ANY($1::text[]) AND j.status IN ('planned','ready','running','stopped','draft') ORDER BY j.seq", [codes]),
     query("SELECT id, machine, scope, lane, reason, off_standard AS \"offStandard\", operator, started_at AS \"startedAt\", job_id AS \"jobId\" FROM ax_stops WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
     query("SELECT r.job_id AS \"jobId\", r.machine, r.operator, r.started_at AS \"startedAt\" FROM ax_runs r WHERE r.machine = ANY($1::text[]) AND r.ended_at IS NULL", [codes]),
     query("SELECT id, machine, failure_mode AS \"failureMode\", started_at AS \"startedAt\" FROM ax_breakdowns WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
+    query("SELECT machine, coalesce(sum(metres), 0)::float AS m FROM ax_output WHERE kind = $2 AND machine = ANY($1::text[]) AND at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg') GROUP BY machine", [codes, "metres"]),
   ]);
   return mach.map((m: any) => {
     const mj = jobs.filter((j: any) => j.machine === m.code), ms = stops.filter((s: any) => s.machine === m.code), mr = runs.filter((r: any) => r.machine === m.code);
@@ -70,7 +71,7 @@ export async function tiles(dept: string, machine = ""): Promise<any[]> {
     // the same risk word the TV uses (server side, from planned finish and due date), so the tablet colour and the TV agree
     const cur = running.find((j: any) => j.status === "running") || running[0];
     const risk = cur ? planStatus(cur.plannedEnd ? new Date(cur.plannedEnd) : null, cur.due ? String(cur.due).slice(0, 10) : cur.orderDue ? String(cur.orderDue).slice(0, 10) : null, pack, buf) : "no_date";
-    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
+    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, metresToday: Math.round(Number((today.find((x: any) => x.machine === m.code) || {}).m || 0)), running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
   });
 }
 router.get("/machines", view, async (req, res) => { try { res.json(await tiles(text(req.query.dept, 30))); } catch (e) { fail(res, e); } });

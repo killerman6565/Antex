@@ -1,13 +1,14 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import type { TFn, TLang } from "./tabletText";
+import { type LucideIcon } from "lucide-react";
+import { TLANGS, type TFn, type TLang } from "./tabletText";
 
 // Building blocks for the tablet: big touch targets (at least 56 px), colour plus icon plus one short word, nothing small.
 export type Operator = { clock: string; name: string; label: string; lang: TLang };
 export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
 export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
-export type Tile = { code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
+export type Tile = { metresToday?: number; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
 
-export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang }>(null as any);
+export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang; setLang?: (l: TLang) => void }>(null as any);
 export const useTab = () => useContext(Ctx);
 
 export type Tone = "green" | "amber" | "red" | "grey";
@@ -64,3 +65,30 @@ export function ViewHead({ title, onBack }: { title: string; onBack: () => void 
 }
 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) { return <div className={"rounded-2xl border-2 border-gray-300 bg-white p-4 " + className}>{children}</div>; }
+
+/** The green bar of every tablet screen, as in the proposal: the Antex badge, the screen name and three pills (who is signed in, the department, the language). */
+export function TabHeader({ title, onBack, dept, onWho, right }: { title: string; onBack?: () => void; dept?: string; onWho?: () => void; right?: ReactNode }) {
+  const { lang, setLang } = useTab(); const pill = "min-h-[40px] shrink-0 rounded-full bg-white/20 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-white";
+  const next = () => { if (setLang) setLang(TLANGS[(TLANGS.findIndex((l) => l.code === lang) + 1) % TLANGS.length].code); };
+  return (
+    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-white" style={{ background: "#2d7d32" }}>
+      {onBack && <button type="button" onClick={onBack} aria-label="Back" className={pill}>{"<"}</button>}
+      <span className="rounded-md bg-white px-2 py-0.5 text-xl font-black tracking-tight" style={{ color: "#1b5e20" }}>ANTEX</span>
+      <h1 className="min-w-0 flex-1 truncate text-xl font-bold">{title}</h1>
+      {right}
+      {onWho && <button type="button" onClick={onWho} className={pill}>Who are you?</button>}
+      {dept && <span className={pill + " flex items-center"}>{dept}</span>}
+      {setLang && <button type="button" onClick={next} aria-label="Language" className={pill}>{TLANGS.find((l) => l.code === lang)?.native || "English"}</button>}
+    </header>
+  );
+}
+
+const TILE_TONE = { green: "border-green-700 bg-green-600 text-white", amber: "border-amber-400 bg-amber-100 text-amber-950", red: "border-red-700 bg-red-600 text-white", blue: "border-sky-600 bg-sky-50 text-sky-950", plain: "border-gray-200 bg-white text-gray-900" };
+/** A large square button with an icon, a title and one line of help: the building block of the tablet home and the stop screen. */
+export function ActionTile({ tone = "plain", icon: Icon, title, sub, selected, className = "", ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: keyof typeof TILE_TONE; icon: LucideIcon; title: string; sub?: string; selected?: boolean }) {
+  return (
+    <button type="button" {...p} className={"flex min-h-[112px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-2 py-3 text-center focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-[0.98] disabled:opacity-40 " + (selected ? "border-amber-500 bg-amber-100 text-amber-950 ring-2 ring-amber-400 " : TILE_TONE[tone] + " ") + className}>
+      <Icon size={34} strokeWidth={1.8} aria-hidden /><span className="text-xl font-bold leading-tight">{title}</span>{sub && <span className="text-sm font-normal leading-tight opacity-80">{sub}</span>}
+    </button>
+  );
+}

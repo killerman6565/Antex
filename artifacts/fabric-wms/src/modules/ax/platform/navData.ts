@@ -24,7 +24,7 @@ export const GROUPS: NavGroup[] = [
     { to: "/materials", label: "Raw materials", match: /^\/materials/, words: "yarn spandex rubber thread kg receive issue" },
     { to: "/purchasing", label: "Purchasing", match: /^\/purchasing/, words: "buy supplier purchase order reorder" },
     { to: "/dispatch", label: "Dispatch", match: /^\/dispatch/, words: "delivery note courier waybill ship" }] },
-  { key: "money", label: "Performance and costing", items: [
+  { key: "money", label: "Performance", items: [
     { to: "/costing", label: "Costing", match: /^\/costing/, words: "cost minute rate price margin" },
     { to: "/reports", label: "Reports", match: /^\/reports/, words: "uptime lost time rejects overproduction report" }] },
   { key: "people", label: "People", items: [

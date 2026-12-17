@@ -155,7 +155,7 @@ function runLabelHtml(r: RunLabel, size: LabelSize): string {
   const code = qr(runLabelPayload(r));
   // 50 x 25 mm: no room for the long form, so the order and code, the weight, the tolerance line and a QR of 13 mm
   if (size === "50x25") return `<div class="lbl s"><div class="pn">RUN ${esc(r.orderNo)} ${esc(r.productCode)}</div><div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="bq"><div class="bw"><div class="wt">Tare ${num(r.tareG)} g &middot; +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m</div></div>${code}</div></div>`;
-  return `<div class="lbl ${size === "100x150" ? "t" : size === "50x25" ? "s" : "w"}"><div class="hd"><span class="lg">RUN LABEL</span><span class="dt">${esc(r.orderNo)}</span></div>
+  return `<div class="lbl ${size === "100x150" ? "t" : "w"}"><div class="hd"><span class="lg">RUN LABEL</span><span class="dt">${esc(r.orderNo)}</span></div>
 <div class="pn">${esc(r.productCode)} ${esc(r.productName)}</div><div class="cu">${esc(r.customer)}</div>
 <div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="wt">Tare ${num(r.tareG)} g &middot; tolerance +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m a piece</div>
 <div class="bq"><div class="bw"><div class="no">Scan at packing to fill in the weight check</div></div>${code}</div></div>`;

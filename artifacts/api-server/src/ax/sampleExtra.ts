@@ -29,9 +29,12 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   const personFor = (dept: string) => { const l = people.filter((p) => p.dept === dept); return pick(l.length ? l : people); };
   const workdays: string[] = []; for (let d = 0; workdays.length < 5; d++) { const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow !== 0 && dow !== 6) workdays.push(day); }
 
+  const rot: Record<string, number> = {};
   // the people running the sample jobs: real names on the tablet's My machines, and today's machine assignments
   for (const r of await q("SELECT r.id, r.machine, j.dept, (r.ended_at IS NULL) AS live FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.operator = 'sample'")) {
-    const p = personFor(r.dept); await q("UPDATE ax_runs SET operator = $2 WHERE id = $1", [r.id, p.clock + " " + p.name]);
+    // shortcut: three operators for each department share its running machines, so the tablet shows one person with several machines
+    const pool = people.filter((x) => x.dept === r.dept).slice(0, 3); const p = (pool.length ? pool : people)[(rot[r.dept] = (rot[r.dept] || 0) + 1) % (pool.length || people.length)];
+    await q("UPDATE ax_runs SET operator = $2 WHERE id = $1", [r.id, p.clock + " " + p.name]);
     if (r.live) await q("INSERT INTO ax_assignments (day, shift, machine, operator, by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [today, p.shift || "Day A", r.machine, p.clock, MARK]);
   }
 

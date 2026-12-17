@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { axApi, send, fmtM, usePoll, useLookups } from "../shared";
 import { TLANGS, makeT, toTLang, type TLang } from "../floor/tabletText";
-import { Banner, Big, Ctx, NumPad, TONE, mmss, tileTone, useAct, useTab, type Operator, type Tile } from "../floor/ui";
+import { Banner, Big, Ctx, NumPad, TabHeader, TONE, mmss, tileTone, useAct, useTab, type Operator, type Tile } from "../floor/ui";
+import { ScanLine } from "lucide-react";
 import MachineScreen from "../floor/Machine";
 import OfflineBanner from "../floor/OfflineBanner";
 import CallButton from "../care/CallButton";
@@ -33,7 +34,7 @@ export default function Tablet({ dept: deptProp }: { dept: string }) {
   return (
     <div className="min-h-screen bg-gray-100 text-gray-900" lang={lang}>
       {/* op is empty only on the sign-in screen, which does not read it */}
-      <Ctx.Provider value={{ t, op: op as Operator, lang }}>
+      <Ctx.Provider value={{ t, op: op as Operator, lang, setLang: pickLang }}>
         {!op ? <SignIn t={t} lang={lang} pickLang={pickLang} recent={recent} onIn={signedIn} /> : <Session dept={deptProp} signOut={signOut} />}
       </Ctx.Provider>
     </div>
@@ -45,7 +46,8 @@ type Step = "clock" | "pin" | "newpin" | "confirm";
 const KNOWN_API: string[] = ["That PIN is not right.", "That clock number is not on the list. Ask your supervisor."];
 function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pickLang: (l: TLang) => void; recent: Recent[]; onIn: (o: Operator) => void }) {
   const { data: people, err: loadErr } = usePoll<Person[]>(() => axApi("/floor/people"), 120_000);
-  const [step, setStep] = useState<Step>("clock"); const [clock, setClock] = useState(""); const [pin, setPin] = useState(""); const [first, setFirst] = useState(""); const [msg, setMsg] = useState(""); const touched = useRef(false);
+  const [step, setStep] = useState<Step>("clock"); const [clock, setClock] = useState(""); const [pin, setPin] = useState(""); const [first, setFirst] = useState(""); const [msg, setMsg] = useState(""); const touched = useRef(false); const lang0 = useRef(lang);
+  useEffect(() => { if (lang !== lang0.current) touched.current = true; }, [lang]); // a language chosen on this screen is the person's choice
   const a = useAct(); const who = people?.find((p) => p.clock === clock);
   const apiMsg = (m: string) => (KNOWN_API.includes(m) ? t(m) : m);
   const reset = () => { setStep("clock"); setClock(""); setPin(""); setFirst(""); setMsg(""); a.setErr(""); };
@@ -71,9 +73,10 @@ function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pick
   const title = step === "clock" ? t("Enter your clock number") : step === "pin" ? t("Your PIN") : step === "newpin" ? t("Choose a PIN of 4 numbers") : t("Type the PIN again");
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[900px] flex-col p-4">
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={t("Language")}>{TLANGS.map((l) => <Big key={l.code} kind={lang === l.code ? "blue" : "plain"} aria-pressed={lang === l.code} onClick={() => { touched.current = true; pickLang(l.code); }} className="!text-lg">{l.native}</Big>)}</div>
-      <h1 className="mb-1 text-center text-3xl font-bold">{step !== "clock" && who ? t("Hello {}", who.name) : "Antex"}</h1>
+    <div className="min-h-screen">
+    <TabHeader title={t("Production tablet")} right={null} />
+    <div className="mx-auto flex max-w-[900px] flex-col p-4">
+      <h1 className="mb-1 text-center text-3xl font-bold">{step !== "clock" && who ? t("Hello {}", who.name) : t("Sign in")}</h1>
       <div className="mb-3 text-center text-2xl">{title}</div>
       <Banner err={a.err && !msg ? a.err : ""} />
       {(msg || loadErr) && <div role="alert" className="mb-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-center text-xl font-bold text-red-900">⚠ {msg || loadErr}</div>}
@@ -93,6 +96,7 @@ function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pick
           </>
         )}
       </div>
+    </div>
     </div>
   );
 }
@@ -129,46 +133,44 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
   const goHome = () => { setOpen(null); setAll(false); setAdding(false); window.scrollTo({ top: 0 }); window.history.replaceState(null, "", window.location.pathname); };
 
   return (
-    <div className="pb-24">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b-2 border-gray-300 bg-white px-3 py-2">
-        <div className="min-w-0 flex-1 basis-40 break-words text-2xl font-bold">{t("Hello {}", op.name)}</div>
-        <div className="flex gap-2"><CallButton machine={open || ""} /><Big icon="⇄" onClick={signOut} className="!min-h-[56px] !py-1 !text-lg">{t("Switch operator")}</Big></div>
-      </div>
+    <div className="pb-28">
+      <TabHeader title={open ? open + " " + (lookups?.departments.find((d) => d.key === (tiles || []).find((x) => x.code === open)?.dept)?.name || "").toLowerCase() : t("My machines")} onBack={open ? goHome : undefined} onWho={signOut} dept={open ? undefined : lookups?.departments.find((d) => d.key === dept)?.name} right={open ? null : <CallButton machine="" />} />
       <OfflineBanner />
       {open ? <MachineScreen code={open} lookups={lookups || null} onHome={goHome} /> : (
-        <div className="p-3">
-          <div className="mb-3 flex flex-wrap gap-2">
-            <Big kind={!all ? "blue" : "plain"} onClick={() => setAll(false)} className="!text-lg">{t("My machines")}</Big>
-            <Big kind={all ? "blue" : "plain"} onClick={() => setAll(true)} className="!text-lg">{t("All machines")}</Big>
-            <Big kind="primary" icon="＋" onClick={() => setAdding(true)} className="!text-lg">{t("Add a machine")}</Big>
-          </div>
-          {!deptProp && lookups && <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Department"><Big kind={dept === "" ? "blue" : "plain"} onClick={() => pickDept("")} className="!min-h-[56px] !text-lg">{t("All departments")}</Big>{lookups.departments.map((d) => <Big key={d.key} kind={dept === d.key ? "blue" : "plain"} onClick={() => pickDept(d.key)} className="!min-h-[56px] !text-lg">{t(d.name)}</Big>)}</div>}
+        <div className="mx-auto max-w-[900px] p-3">
+          <p className="mb-3 text-lg text-gray-700">{t("Signed in with clock number {}. Tap a machine to work on it.", op.clock)}</p>
           <Banner err={err} />
           {!tiles && !err && <div className="p-6 text-2xl">{t("Loading...")}</div>}
-          {tiles && !shown.length && <div className="p-6 text-2xl text-gray-600">{t("No machines yet. Tap Add a machine.")}</div>}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.map((x) => <TileCard key={x.code} tile={x} now={now} onOpen={() => setOpen(x.code)} />)}</div>
+          {tiles && !shown.length && <div className="p-6 text-2xl text-gray-600">{all ? t("No machines yet. Tap Add a machine.") : t("No machines have been given to you yet. Scan a machine label, or tap All machines.")}</div>}
+          <div className="space-y-3">{shown.map((x) => <MachineCard key={x.code} tile={x} now={now} onOpen={() => setOpen(x.code)} />)}</div>
+          <button type="button" onClick={() => setAdding(true)} className="mt-3 flex min-h-[72px] w-full items-center justify-center gap-3 rounded-2xl border-2 border-sky-600 bg-white text-2xl font-bold text-sky-800 focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-600"><ScanLine size={30} aria-hidden />{t("Scan the machine label to switch")}</button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Big kind={!all ? "blue" : "plain"} onClick={() => setAll(false)} className="!min-h-[56px] !text-lg">{t("My machines")}</Big>
+            <Big kind={all ? "blue" : "plain"} onClick={() => setAll(true)} className="!min-h-[56px] !text-lg">{t("All machines")}</Big>
+            {!deptProp && lookups && <><Big kind={dept === "" ? "blue" : "plain"} onClick={() => pickDept("")} className="!min-h-[56px] !text-lg">{t("All departments")}</Big>{lookups.departments.map((d) => <Big key={d.key} kind={dept === d.key ? "blue" : "plain"} onClick={() => pickDept(d.key)} className="!min-h-[56px] !text-lg">{t(d.name)}</Big>)}</>}
+          </div>
         </div>
       )}
-      <BottomBar tiles={mine} open={open} now={now} onHome={goHome} onOpen={setOpen} />
+      {(open || mine.length > 1) && <BottomBar tiles={mine} open={open} now={now} onHome={goHome} onOpen={setOpen} />}
       {adding && <AddMachine tiles={tiles || []} mine={mineCodes} onChange={setMine} onClose={() => { setAdding(false); reload(); }} />}
     </div>
   );
 }
 
-function TileCard({ tile, now, onOpen }: { tile: Tile; now: number; onOpen: () => void }) {
+/** One machine in the operator's list: the code large, what it is making, its state and the metres made today. */
+function MachineCard({ tile, now, onOpen }: { tile: Tile; now: number; onOpen: () => void }) {
   const { t } = useTab(); const { tone, word } = tileTone(tile, now); const c = TONE[tone];
   const j = tile.running.find((x) => x.status === "running") || tile.running[0]; const nx = tile.next[0]; const stop = tile.stops.find((s) => s.scope === "machine") || tile.stops[0];
-  const pct = j && j.metres ? Math.min(100, Math.round((j.producedM / j.metres) * 100)) : 0;
+  const setupDue = !j && nx && !nx.setupAt; const chip = stop ? t("Stopped") + " " + mmss(now - new Date(stop.startedAt).getTime()) : setupDue ? t("Set-up due") : t(word);
+  const chipCls = stop || tone === "amber" ? "bg-amber-100 text-amber-900" : setupDue ? "bg-sky-100 text-sky-900" : tone === "red" ? "bg-red-100 text-red-900" : tone === "green" ? "bg-green-100 text-green-900" : "bg-gray-100 text-gray-700";
   return (
-    <button type="button" onClick={onOpen} className="overflow-hidden rounded-2xl border-4 bg-white text-left focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-[0.99]" style={{ borderColor: c.bg }}>
-      <div className="flex items-center justify-between px-3 py-2 text-2xl font-bold" style={{ background: c.bg, color: c.text }}><span>{tile.name}</span><span><span aria-hidden>{c.icon}</span> {t(word)}</span></div>
-      <div className="space-y-1 p-3">
-        {j ? <><div className="truncate text-xl font-bold">{j.productCode}</div><div className="truncate text-lg text-gray-700">{j.customer}</div>
-          <div className="h-5 overflow-hidden rounded bg-gray-200"><div className="h-full" style={{ width: pct + "%", background: c.bg }} /></div><div className="text-lg tabular-nums">{fmtM(j.producedM)} / {fmtM(j.metres)}</div></>
-          : <div className="text-xl text-gray-500">{t("No job")}</div>}
-        {stop && <div className="text-2xl font-bold tabular-nums text-amber-700">▲ {t(stop.reason)} · {mmss(now - new Date(stop.startedAt).getTime())}</div>}
-        {nx && <div className="truncate text-lg text-gray-600">{t("Next job")}: {nx.no} {nx.productCode}</div>}
-      </div>
+    <button type="button" onClick={onOpen} className="flex w-full items-center gap-4 rounded-2xl border-2 bg-white p-3 text-left focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-[0.99]" style={{ borderColor: stop || setupDue ? undefined : c.bg }}>
+      <span className="w-28 shrink-0 text-3xl font-black">{tile.code}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-bold">{j ? j.productCode + ", " + t("order") + " " + j.no : nx ? t("Next job ready") + ": " + nx.no + ", " + nx.productCode : t("No job")}</span>
+        <span className="block truncate text-sm text-gray-600">{j && nx ? t("Next job") + ": " + nx.no + ", " + nx.productCode : setupDue ? t("Open the set-up sheet to start") : ""}</span>
+      </span>
+      <span className="shrink-0 text-right"><span className={"inline-block rounded-md px-2 py-1 text-base font-bold " + chipCls}>{chip}</span><span className="mt-1 block text-sm text-gray-600">{fmtM(tile.metresToday || 0)} {t("today")}</span></span>
     </button>
   );
 }

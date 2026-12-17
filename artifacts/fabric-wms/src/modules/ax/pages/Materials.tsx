@@ -140,7 +140,7 @@ function Capacity() {
 // ---------------------------------------------------------------- one material
 type Detail = { code: string; name: string; kind: string; min: number | null; max: number | null; supplier: string; onHand: number; lots: Lot[]; txns: { id: number; kind: string; qty: number; by: string; at: string; note: string; machine: string; jobNo: string | null; label: string | null }[]; uses: { code: string; name: string; kgPer100m: number }[] };
 const TXN: Record<string, string> = { receive: "Received", issue: "Issued", return: "Returned", count: "Stock count" };
-type BJob = { id: number; no: string; productCode: string; customer: string; metres: number; producedM: number; status: string; machine: string; due: string | null; orderNo: string };
+type BJob = { id: number; no: string; productCode: string; customer: string; metres: number; producedM: number; status: string; machine: string; due: string | null; orderNo: string; kind?: string };
 
 function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
   const { lookups } = useLookups(); const { data, err, reload } = useLoad<Detail>(() => axApi("/materials/" + encodeURIComponent(code)), [code]);

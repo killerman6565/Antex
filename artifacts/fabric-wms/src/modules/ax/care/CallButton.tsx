@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { send } from "../shared";
-import { Big, useTab, useAct, Banner } from "../floor/ui";
+import { Phone } from "lucide-react";
+import { ActionTile, Big, useTab, useAct, Banner } from "../floor/ui";
 import { tabletApi } from "../floor/offline";
 
 // The big Call button on every tablet screen: choose who is needed, one tap. The call shows on the bell in the app and on the floor screen.
@@ -10,7 +11,7 @@ const KINDS: { key: string; word: string; icon: string; kind: "primary" | "plain
   { key: "stores", word: "Stores", icon: "▣", kind: "primary" }, { key: "quality", word: "Quality", icon: "✔", kind: "amber" }, { key: "yarn", word: "Yarn out", icon: "◎", kind: "plain" },
 ];
 
-export default function CallButton({ machine = "" }: { machine?: string }) {
+export default function CallButton({ machine = "", tile }: { machine?: string; tile?: boolean }) {
   const { t, op } = useTab(); const [open, setOpen] = useState(false); const [sent, setSent] = useState(""); const a = useAct();
   const call = (key: string, word: string) => a.run(async () => {
     const r = await tabletApi<{ queued?: boolean }>("/calls", send("POST", { kind: key, machine, operator: op.label }));
@@ -19,7 +20,7 @@ export default function CallButton({ machine = "" }: { machine?: string }) {
   });
   return (
     <>
-      <Big kind="danger" icon="☎" onClick={() => { setOpen(true); setSent(""); a.setErr(""); }} className="!min-h-[56px] !py-1 !text-lg">{t("Call")}</Big>
+      {tile ? <ActionTile icon={Phone} title={t("Call someone")} sub={t("Supervisor, stores, mechanic")} onClick={() => { setOpen(true); setSent(""); a.setErr(""); }} /> : <Big kind="danger" icon="☎" onClick={() => { setOpen(true); setSent(""); a.setErr(""); }} className="!min-h-[56px] !py-1 !text-lg">{t("Call")}</Big>}
       {open && createPortal(
         <div role="dialog" aria-modal="true" aria-label={t("Call for help")} className="fixed inset-0 z-40 overflow-y-auto bg-gray-100 p-3" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
           <div className="mx-auto max-w-[800px]">

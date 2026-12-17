@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
+import { Boxes, CalendarRange, ClipboardList, Coins, Factory, LayoutDashboard, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { axApi, usePoll } from "../shared";
 import { ModeToggle } from "../mode";
 import { GROUPS, PHONE_BAR } from "./navData";
@@ -16,6 +17,7 @@ export function useBadges(): Record<string, number> {
 const Badge = ({ n, what }: { n?: number; what: string }) => (n ? <span className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold text-white" aria-label={n + " " + what}>{n > 99 ? "99+" : n}</span> : null);
 const WHAT: Record<string, string> = { "/inbox": "new order requests", "/quality": "open holds" };
 
+const ICONS: Record<string, LucideIcon> = { today: LayoutDashboard, orders: ClipboardList, planning: CalendarRange, floor: Factory, quality: ShieldCheck, stock: Boxes, money: Coins, people: Users, masters: SlidersHorizontal };
 export const groupOf = (loc: string, isAdmin = true) => GROUPS.filter((g) => !g.admin || isAdmin).find((g) => g.items.some((i) => i.match.test(loc)));
 
 /** Desktop: the left menu of the BMA production system. One line for each module, the pages of the module sit in the tab row under the green bar. */
@@ -24,9 +26,9 @@ export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<
   const groups = GROUPS.filter((g) => !g.admin || isAdmin);
   const row = "mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-3 py-3 text-[15px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
   const on = { background: "rgba(0,102,0,0.08)", color: "#006600" }, off = { color: "var(--ink-3, #3a4a42)" };
-  const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
+  const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), Icon = ICONS[g.key] || LayoutDashboard, n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
     <Link key={g.key} href={g.items[0].to} aria-current={active ? "page" : undefined} className={row + (active ? "font-semibold" : "hover:bg-gray-50")} style={active ? on : off}>
-      <span className="min-w-0 flex-1 truncate">{g.label}</span><Badge n={n} what="waiting" />
+      <Icon size={18} strokeWidth={active ? 2 : 1.7} /><span className="min-w-0 flex-1 truncate">{g.label}</span><Badge n={n} what="waiting" />
     </Link>); };
   return (
     <nav aria-label="Main" className="px-3 pb-6 pt-3">

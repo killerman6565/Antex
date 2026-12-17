@@ -6,10 +6,12 @@ import BreakdownView, { BreakdownPanel } from "../care/BreakdownView";
 import type { Lookups } from "../types";
 import { Advanced } from "../mode";
 import { TabletChecks } from "../quality/TabletChecks";
-import { Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
+import { AlertTriangle, ClipboardList, Flag, Hand, Layers, LayoutGrid, ListChecks, MoreHorizontal, PackageMinus, PackageX, Pause, Play, Repeat, Ruler, Scale, Sparkles, Square, Trash2, Wrench, type LucideIcon } from "lucide-react";
+import CallButton from "../care/CallButton";
+import { ActionTile, Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
 
 // One machine: the job card on the left, one big button for each thing the operator does. Each action is a screen of its own so there is one task at a time.
-type View = "main" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed" | "breakdown";
+type View = "main" | "heads" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed" | "breakdown";
 const WASTE_FALLBACK = ["Beam row", "Weft", "Warping", "Bobbins", "Spandex tail", "Yarn ends"];
 const input = "min-h-[60px] w-full rounded-xl border-2 border-gray-400 px-3 text-2xl";
 
@@ -29,8 +31,9 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
   const machineStop = tile.stops.find((s) => s.scope === "machine");
 
   if (view === "start") return <Wrap><ViewHead title={t("Start the job")} onBack={props.back} /><StartView {...props} /></Wrap>;
-  if (view === "setup") return <Wrap><ViewHead title={t("Set-up")} onBack={props.back} /><SetupView {...props} /></Wrap>;
-  if (view === "output") return <Wrap><ViewHead title={t("Output")} onBack={props.back} /><OutputView {...props} /></Wrap>;
+  if (view === "setup") return <Wrap><ViewHead title={t("Set-up sheet") + ", " + tile.code} onBack={props.back} /><SetupView {...props} /></Wrap>;
+  if (view === "output") return <Wrap><ViewHead title={t("Book metres") + ", " + tile.code} onBack={props.back} /><OutputView {...props} /></Wrap>;
+  if (view === "heads") return <Wrap><ViewHead title={t("Heads")} onBack={props.back} /><StopView {...props} startHeads /></Wrap>;
   if (view === "stop") return <Wrap><ViewHead title={t("Why did it stop?")} onBack={props.back} /><StopView {...props} /></Wrap>;
   if (view === "reject") return <Wrap><ViewHead title={t("Reject or rework")} onBack={props.back} /><RejectView {...props} /></Wrap>;
   if (view === "waste") return <Wrap><ViewHead title={t("Waste")} onBack={props.back} /><WasteView {...props} /></Wrap>;
@@ -43,30 +46,37 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
       <Big kind="primary" className="mt-6 w-full" onClick={onHome}>{t("Home")}</Big></div></Wrap>
   );
 
+  const total = job?.heads || tile.heads || 1; const headStops = tile.stops.filter((s) => s.scope === "head").length; const runningHeads = machineStop || !job || job.status !== "running" ? 0 : Math.max(0, total - headStops);
+  const pct = job && job.metres ? Math.min(100, Math.round((job.producedM / job.metres) * 100)) : 0;
   return (
     <Wrap>
-      <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl p-3" style={{ background: col.bg, color: col.text }}>
-        <div className="text-3xl font-bold">{tile.name}</div><div className="text-3xl font-bold"><span aria-hidden>{col.icon}</span> {t(tone.word)}</div>
-      </div>
       {err && <Banner err={err} />}
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
-        <div className="space-y-3">
-          <JobCard job={job} next={tile.next[0]} />
-          {tile.breakdown && <BreakdownPanel tile={tile} now={now} done={reload} />}
-          {machineStop && !tile.breakdown && <StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} />}
-          {tile.stops.filter((s) => s.scope === "head").map((s) => <StopClock key={s.id} stop={s} now={now} label={t("Head {} running again", s.lane ?? 1)} reload={reload} />)}
+      <div className="mb-3 rounded-2xl border-2 border-gray-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-3xl font-black">{tile.code} {(lookups?.departments.find((d) => d.key === tile.dept)?.name || tile.dept).toLowerCase()}</div>
+            <div className="truncate text-base text-gray-600">{job ? job.productCode + ", " + t("order") + " " + job.no + " " : t("No job") + " "}{job && <span className="font-semibold" style={{ color: col.bg }}>{runningHeads} {t("of")} {total} {t("heads running")}</span>}{!job && <span className="font-semibold" style={{ color: col.bg }}>{t(tone.word)}</span>}</div>
+          </div>
+          <div className="shrink-0 text-right"><div className="text-xs font-semibold tracking-wider text-gray-500">{t("METRES TODAY").toUpperCase()}</div><div className="text-5xl font-black tabular-nums">{fmtM(tile.metresToday || 0).replace(/ ?m$/, "")}</div></div>
         </div>
-        <div className="grid grid-cols-2 gap-3 self-start">
-          <Big kind="primary" icon="▶" onClick={() => setView("start")} disabled={!!machineStop}>{t("Start")}</Big>
-          <Big kind={setupJob && !setupJob.setupAt ? "amber" : "blue"} icon="⚙" onClick={() => setView("setup")} disabled={!setupJob}>{t("Set-up")}</Big>
-          <Big kind="primary" icon="＋" onClick={() => setView("output")} disabled={!job}>{t("Output")}</Big>
-          <Big kind="danger" icon="■" onClick={() => setView("stop")} disabled={!!machineStop || !tile.running.length}>{t("Stop")}</Big>
-          <Big icon="✕" onClick={() => setView("reject")}>{t("Reject")}</Big>
-          <Big icon="⌫" onClick={() => setView("waste")}>{t("Waste")}</Big>
-          <Big icon="☑" onClick={() => setView("checks")}>{t("Checks")}</Big>
-          <Big kind="blue" icon="⚑" onClick={() => setView("finish")} disabled={!job}>{t("Finish")}</Big>
-          {!tile.breakdown && <Big kind="danger" icon="⚠" className="col-span-2" onClick={() => setView("breakdown")}>{t("Breakdown")}</Big>}
-        </div>
+        {job && <div className="mt-3"><div className="h-3 overflow-hidden rounded bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div><div className="mt-1 flex justify-between text-sm text-gray-600"><span>{fmtM(job.producedM)} / {fmtM(job.metres)}</span><span>{t("Due")} {fmtDay(job.due)}</span></div></div>}
+      </div>
+      {tile.breakdown && <div className="mb-3"><BreakdownPanel tile={tile} now={now} done={reload} /></div>}
+      {machineStop && !tile.breakdown && <div className="mb-3"><StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} /></div>}
+      {tile.stops.filter((s) => s.scope === "head").map((s) => <div key={s.id} className="mb-3"><StopClock stop={s} now={now} label={t("Head {} running again", s.lane ?? 1)} reload={reload} /></div>)}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <ActionTile tone="green" icon={Play} title={t("Start job")} sub={t("Next job from the plan")} onClick={() => setView("start")} disabled={!!machineStop} />
+        <ActionTile tone="amber" icon={Pause} title={t("Stop machine")} sub={t("Pick the reason")} onClick={() => setView("stop")} disabled={!!machineStop || !tile.running.length} />
+        <ActionTile tone="red" icon={Wrench} title={t("Break down")} sub={t("Call the mechanic")} onClick={() => setView("breakdown")} disabled={!!tile.breakdown} />
+        <ActionTile tone="blue" icon={Ruler} title={t("Book metres")} sub={t("Per head")} onClick={() => setView("output")} disabled={!job} />
+        <ActionTile icon={ClipboardList} title={t("Set-up sheet")} sub={setupJob && !setupJob.setupAt ? t("Open and sign off") : t("Signed off")} onClick={() => setView("setup")} disabled={!setupJob} />
+        <ActionTile icon={Layers} title={t("Heads")} sub={total > 1 ? runningHeads + " " + t("of") + " " + total + " " + t("running") : t("One head")} onClick={() => setView("heads")} disabled={!tile.running.length || total < 2} />
+        <ActionTile icon={Scale} title={t("Rejects")} sub={t("Weigh and record kg")} onClick={() => setView("reject")} />
+        <ActionTile icon={Trash2} title={t("Waste")} sub={t("Yarn and spandex kg")} onClick={() => setView("waste")} />
+        <ActionTile icon={ListChecks} title={t("Checks")} sub={t("Checks due now")} onClick={() => setView("checks")} />
+        <ActionTile icon={Flag} title={t("Finish job")} sub={t("Close it and go to packing")} onClick={() => setView("finish")} disabled={!job} />
+        <CallButton machine={tile.code} tile />
+        <ActionTile icon={LayoutGrid} title={t("Machine board")} sub={t("Department view")} onClick={() => { window.location.href = "/tv/" + tile.dept; }} />
       </div>
     </Wrap>
   );
@@ -165,17 +175,37 @@ function SetupView({ setupJob, back }: VP) {
       <Panel><div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xl font-semibold">{t("Sample weight (g)")}<input className={input} inputMode="decimal" value={sg} onChange={(e) => setSg(e.target.value)} /></label>
         <label className="text-xl font-semibold">{t("Sample length (m)")}<input className={input} inputMode="decimal" value={sm} onChange={(e) => setSm(e.target.value)} /></label></div></Panel>
-      <Panel><div className="grid gap-3 sm:grid-cols-2">{!card && !err && <div className="text-xl">{t("Loading...")}</div>}
-        {fields.map((f) => <label key={f.key} className="text-xl font-semibold">{t(f.label)}{f.unit ? " (" + f.unit + ")" : ""}<input className={input} inputMode={f.type === "number" ? "decimal" : "text"} value={vals[f.key] || ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} /></label>)}</div></Panel>
-      <div className="grid grid-cols-2 gap-3"><Big onClick={back}>{t("Back")}</Big><Big kind="primary" icon="✔" disabled={a.busy} onClick={save}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
+      <Panel><div className="divide-y divide-gray-100">{!card && !err && <div className="text-xl">{t("Loading...")}</div>}
+        {fields.map((f) => <label key={f.key} className="flex items-center justify-between gap-3 py-2 text-lg"><span className="text-gray-800">{t(f.label)}{f.unit ? " (" + f.unit + ")" : ""}</span><input className="min-h-[48px] w-1/2 rounded-lg border-b-2 border-gray-300 bg-transparent px-2 text-right text-xl font-bold focus:border-green-700 focus:outline-none" inputMode={f.type === "number" ? "decimal" : "text"} value={vals[f.key] || ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} /></label>)}</div></Panel>
+      <div className="grid grid-cols-2 gap-3"><Big onClick={back}>{t("Back")}</Big><Big kind="primary" icon="✔" disabled={a.busy} onClick={save}>{a.busy ? t("Saving...") : t("Sign off")}</Big></div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- output
-function OutputView({ job, done }: VP) {
-  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(""); const [total, setTotal] = useState(false); const [res, setRes] = useState<{ producedM: number; warn: string } | null>(null);
+function OutputView({ job, tile, done }: VP) {
+  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(""); const [total, setTotal] = useState(false); const [typed, setTyped] = useState(false);
+  const [per, setPer] = useState<number[]>([]); const [out, setOut] = useState<number[]>([]); const [res, setRes] = useState<{ producedM: number; warn: string } | null>(null);
   if (!job) return null;
+  const nHeads = job.heads || 1; const headStopped = tile.stops.filter((x) => x.scope === "head").map((x) => x.lane); const hour = new Date(); const hh = (d: Date) => String(d.getHours()).padStart(2, "0") + ":00";
+  const sum = per.reduce((x, y, i) => x + (out.includes(i + 1) ? 0 : y || 0), 0);
+  if (nHeads > 1 && !typed) return (
+    <div>
+      <div className="mb-3 text-lg font-semibold">{job.productCode}, {t("order")} {job.no}, {hh(new Date(hour.getTime() - 3600e3))} {t("to")} {hh(hour)}</div>
+      <Banner err={a.err} />
+      <div className="space-y-3">{Array.from({ length: nHeads }, (_, i) => i + 1).map((n) => { const off = out.includes(n) || headStopped.includes(n); return (
+        <div key={n} className="flex items-center gap-3 rounded-2xl border-2 border-gray-200 bg-white p-3"><div className="w-24 text-xl font-bold">{t("Head")} {n}</div>
+          <button type="button" aria-label="minus" disabled={off} onClick={() => setPer((p) => { const c = [...p]; c[n - 1] = Math.max(0, (c[n - 1] || 0) - 5); return c; })} className="h-14 w-14 rounded-xl border-2 border-sky-700 text-3xl font-bold text-sky-800 disabled:opacity-30">-</button>
+          <div className="flex-1 text-center text-4xl font-black tabular-nums">{off ? 0 : per[n - 1] || 0} <span className="text-lg font-normal text-gray-500">m</span></div>
+          <button type="button" aria-label="plus" disabled={off} onClick={() => setPer((p) => { const c = [...p]; c[n - 1] = (c[n - 1] || 0) + 5; return c; })} className="h-14 w-14 rounded-xl border-2 border-sky-700 text-3xl font-bold text-sky-800 disabled:opacity-30">+</button>
+          <button type="button" aria-pressed={off} disabled={headStopped.includes(n)} onClick={() => setOut((o) => (o.includes(n) ? o.filter((x) => x !== n) : [...o, n]))} className={"min-h-[44px] w-28 rounded-lg px-2 text-base font-semibold " + (off ? "bg-gray-200 text-gray-700" : "bg-green-100 text-green-900")}>{off ? t("Out of work") : t("Running")}</button></div>); })}</div>
+      {res && <div role="status" className="mt-3 rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {t("Saved")}: {fmtM(res.producedM)}</div>}
+      <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !(sum > 0)} onClick={() => a.run(async () => {
+        const r0 = await axApi<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, metres: sum, note: per.map((m, i) => "Head " + (i + 1) + " " + (out.includes(i + 1) ? 0 : m || 0)).join(", ") })); setRes(r0.queued ? { producedM: job.producedM + sum, warn: "" } : r0); setPer([]); if (!r0.warn) window.setTimeout(done, 1200);
+      })}>{a.busy ? t("Saving...") : t("Save hour")} {sum > 0 ? "(" + sum + " m)" : ""}</Big>
+      <Big className="mt-3 w-full" onClick={() => setTyped(true)}>{t("Type a total or counter reading")}</Big>
+    </div>
+  );
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div>
@@ -194,8 +224,9 @@ function OutputView({ job, done }: VP) {
 }
 
 // ---------------------------------------------------------------- stop
-function StopView({ tile, lookups, done }: VP) {
-  const { t, op } = useTab(); const a = useAct(); const [heads, setHeads] = useState(false); const [sel, setSel] = useState<number[]>([]);
+const STOP_ICON: [RegExp, LucideIcon][] = [[/break/i, Wrench], [/beam|run out/i, PackageX], [/short/i, PackageMinus], [/change/i, Repeat], [/clean/i, Sparkles], [/manage/i, Hand], [/other/i, MoreHorizontal]];
+function StopView({ tile, lookups, done, startHeads }: VP & { startHeads?: boolean }) {
+  const { t, op } = useTab(); const a = useAct(); const [heads, setHeads] = useState(!!startHeads); const [sel, setSel] = useState<number[]>([]);
   const reasons = (lookups?.reasons || []).filter((r) => r.kind === "stop" && (!r.dept || r.dept === tile.dept));
   const taken = tile.stops.filter((s) => s.scope === "head").map((s) => s.lane);
   const stop = (reasonId: number) => a.run(async () => {
@@ -210,7 +241,8 @@ function StopView({ tile, lookups, done }: VP) {
       {tile.heads > 1 && <div className="mb-3 grid grid-cols-2 gap-2"><Big kind={!heads ? "blue" : "plain"} onClick={() => setHeads(false)}>{t("Whole machine")}</Big><Big kind={heads ? "blue" : "plain"} onClick={() => setHeads(true)}>{t("Some heads")}</Big></div>}
       {heads && <div className="mb-3"><div className="mb-1 text-xl font-semibold">{t("Which heads stopped?")} ({sel.length})</div>
         <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">{Array.from({ length: tile.heads }, (_, i) => i + 1).map((n) => <Big key={n} kind={sel.includes(n) ? "amber" : "plain"} disabled={taken.includes(n)} onClick={() => setSel(sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n])} className="!text-3xl">{sel.includes(n) ? "✔ " : ""}{n}</Big>)}</div></div>}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{reasons.map((r, i) => <Big key={r.id} disabled={a.busy || (heads && !sel.length)} onClick={() => stop(r.id)} className="min-h-[84px] !text-white" style={{ background: ["#b91c1c", "#c2410c", "#a16207", "#0f766e", "#1d4ed8", "#6d28d9", "#be185d"][i % 7] }}>{t(r.name)}</Big>)}</div>
+      <div className="mb-2 text-xl font-bold text-amber-800">{t("Why did {} stop?", tile.code)}</div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{reasons.map((r) => <ActionTile key={r.id} icon={(STOP_ICON.find(([re]) => re.test(r.name)) || [0, Square])[1] as LucideIcon} title={t(r.name)} disabled={a.busy || (heads && !sel.length)} onClick={() => stop(r.id)} />)}</div>
       {!reasons.length && <div className="p-4 text-xl">{t("Loading...")}</div>}
     </div>
   );

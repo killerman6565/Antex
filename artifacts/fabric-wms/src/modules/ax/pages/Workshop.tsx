@@ -57,9 +57,9 @@ export default function Workshop() {
             <Tile tone="blue" icon={<Search size={56} strokeWidth={1.8} />} title="Find a machine" sub="Scan its label or type the code" onClick={() => setView("find")} />
           </main>
         )}
-        {view === "waiting" && <Waiting list={open} who={who} onChanged={reloadOpen} />}
+        {view === "waiting" && <Waiting list={open || undefined} who={who} onChanged={reloadOpen} />}
         {view === "report" && <Report who={who} first={prefill} onDone={back} />}
-        {view === "service" && <Services list={due} who={who} onChanged={reloadDue} />}
+        {view === "service" && <Services list={due || undefined} who={who} onChanged={reloadDue} />}
         {view === "find" && <Find onReport={(code) => { setPrefill(code); setView("report"); }} />}
         {asking && <Who onPick={(n) => { setWho(n); store.set("ax.workshop.who", n); setAsking(false); }} onClose={() => setAsking(false)} />}
       </div>

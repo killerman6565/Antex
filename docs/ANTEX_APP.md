@@ -131,4 +131,4 @@ Follows the proposal appendix: the customer shows "Last order ..." under the nam
 - Dispatch: scanned against to scan list, progress card, courier card, Scan box and Print delivery note tiles.
 - Raw materials: Receive yarn and Issue to machine (suggested kg against issued kg) as two task cards above the existing tabs.
 - Performance reports: efficiency by machine against 85%, lost time by reason and rejects by day (machine rejects only: set-up rejects are not recorded yet) above every report tab.
-Known gaps: no cones column or Scan lot on Receive yarn; the sample data has too little run time, so efficiency shows near 0%.
+Known gaps: no cones column or Scan lot on Receive yarn; the sample data now holds four weeks of run history (about 1,900 runs, with stops and rejects) so the dashboards show 70 to 85% efficiency.

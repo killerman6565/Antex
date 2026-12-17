@@ -134,6 +134,26 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   }
   out.inbox = prods.slice(0, 4).length;
 
+  // Four weeks of run history so the dashboards show real figures: one run each working day on every production machine, covering about 75 to 100 percent of the working day, with a few stops
+  // (the lost time chart) and some rejects (the rejects chart). The rows hang on finished sample jobs, so Clear sample data removes them with those jobs.
+  // shortcut: history rows are not tracked in the sampleExtra setting, they go with their jobs; they do not count towards a job's metres.
+  const hist: any[] = await q("SELECT id, order_id, line_id, product_code, dept FROM ax_jobs WHERE created_by = 'sample' AND status = 'done' AND kind = 'main'");
+  const STOP_WORDS: [string, number][] = [["Yarn break", 4], ["Mechanical breakdown", 3], ["Changeover", 3], ["Waiting for material", 2], ["No operator", 2], ["Beam change", 2], ["Quality check", 1]];
+  const bag = STOP_WORDS.flatMap(([w, n]) => Array(n).fill(w) as string[]); const REJ = ["Wavey", "Double yarn", "Missing rubber", "Dirty yarn", "Broken ends"];
+  let histRuns = 0;
+  if (hist.length) for (const m of machines) {
+    const pool = hist.filter((j) => j.dept === m.dept); const job = pick(pool.length ? pool : hist);
+    const base = between(0.74, 1.0);
+    for (let d = 0; d <= 28; d++) {
+      const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow === 0 || dow === 6) continue;
+      const day0 = new Date(day + "T00:00:00+02:00").getTime(); const start = new Date(day0 + 7 * 3600e3);
+      const f = Math.max(0.5, Math.min(1, base + between(-0.1, 0.06))); const end = new Date(Math.min(start.getTime() + f * 8.6 * 3600e3, Date.now() - 300e3)); if (end.getTime() <= start.getTime() + 600e3) continue;
+      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at, ended_at, metres, end_kind) VALUES ($1,$2,1,1,$3,$4,$5,0,'finished')", [job.id, m.code, MARK, start, end]); histRuns++;
+      for (let k = Math.floor(R() * 3); k > 0; k--) { const s0 = new Date(start.getTime() + between(30, 400) * 60e3); const len = Math.round(between(5, 40)); await q("INSERT INTO ax_stops (machine, job_id, scope, dept, reason, off_standard, operator, started_at, ended_at) VALUES ($1,$2,'machine',$3,$4,false,$5,$6,$7)", [m.code, job.id, m.dept, pick(bag), MARK, s0, new Date(s0.getTime() + len * 60e3)]); }
+      if (R() < 0.3) await q("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, kg, metres, reason, operator, at) VALUES ($1,$2,$3,$4,$5,$6,'machine',$7,0,$8,$9,$10)", [job.id, job.order_id, job.line_id, job.product_code, m.code, m.dept, Math.round(between(0.3, 4) * 10) / 10, pick(REJ), MARK, new Date(start.getTime() + between(60, 480) * 60e3)]);
+    }
+  }
+  out.historyRuns = histRuns;
   await setSetting("sampleExtra", ids);
   return out;
 }

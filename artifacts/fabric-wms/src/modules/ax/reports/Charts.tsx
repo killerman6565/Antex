@@ -14,8 +14,8 @@ const Panel = ({ title, children, note }: { title: string; children: ReactNode; 
 const t = (x: number, y: number, s: string, anchor: "start" | "middle" | "end" = "middle", size = 11, fill = INK) => <text x={x} y={y} textAnchor={anchor} fontSize={size} fill={fill} fontFamily={FONT}>{s}</text>;
 
 function Efficiency({ machines }: { machines: { machine: string; plannedMin: number; uptimePct: number }[] }) {
-  // The ten with the lowest uptime among machines that had planned time (the server sends them lowest first)
-  const rows = machines.filter((m) => m.plannedMin > 0).slice(0, 8); const W = 400, H = 220, base = 190, top = 30, n = rows.length, slot = (W - 60) / Math.max(n, 1), bw = Math.min(40, slot * 0.6);
+  // Eight machines spread evenly from the lowest to the highest uptime (the server sends them lowest first), so the chart shows both sides of the target
+  const all = machines.filter((m) => m.plannedMin > 0); const rows = all.length <= 8 ? all : Array.from({ length: 8 }, (_, i) => all[Math.round((i * (all.length - 1)) / 7)]); const W = 400, H = 220, base = 190, top = 30, n = rows.length, slot = (W - 60) / Math.max(n, 1), bw = Math.min(40, slot * 0.6);
   const y = (v: number) => base - (Math.min(v, 100) / 100) * (base - top);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Efficiency by machine against the 85 percent target">

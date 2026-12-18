@@ -1,3 +1,4 @@
+import { antexLogoSvg } from "./brand/logo";
 // Antex labels and delivery paper. One label for each unit or box; the barcode is the unique label number (AX-000123) and the QR code holds the same number.
 // Sizes: 100x50 (default, setting labelSize), 100x150 and 50x25 on a label printer, or `sheet: true` for a sheet of them on plain A4.
 // Two ways to print: "Browser print" (default: the page is sized with @page and the browser prints it) or "Zebra ZPL" (a .zpl text for a Zebra ZD230 through Zebra Browser Print or a shared printer).
@@ -60,7 +61,7 @@ function oneLabel(u: LabelUnit, size: LabelSize): string {
   const pk = (box ? "Box: " : "") + u.packaging.replace(/_/g, " ");
   const boxLine = box ? `<div class="bx">Box ${u.boxNo || "?"} of ${u.boxOf || u.boxNo || "?"}</div>` : "";
   return `<div class="lbl ${size === "100x150" ? "t" : "w"}">
-<div class="hd"><span class="lg">${COMPANY}</span><span class="dt">${dmy(u.packedAt)}${u.packer ? " &middot; " + esc(u.packer) : ""}${u.machine ? " &middot; " + esc(u.machine) : ""}</span></div>
+<div class="hd"><span class="lg">${antexLogoSvg("1.5em")}</span><span class="dt">${dmy(u.packedAt)}${u.packer ? " &middot; " + esc(u.packer) : ""}${u.machine ? " &middot; " + esc(u.machine) : ""}</span></div>
 <div class="pn">${esc(u.productName)}</div><div class="pc">${esc(u.productCode)}${esc(cust)}</div>
 <div class="cu">${esc(u.customer)} &middot; ${esc(u.orderNo)}</div>
 ${boxLine}<div class="m">${num(u.metres)} m</div>
@@ -216,7 +217,7 @@ function docTotals(d: DispatchDoc) {
 const head = (d: DispatchDoc, title: string) => {
   const bar = barSvg(d.no);
   const how = d.mode === "collection" ? "Collection" : "Delivery";
-  return `<div class="top"><div><h1>${title}</h1><div class="no">${esc(d.no)}</div></div><div style="text-align:right">${bar}<div>Date: ${dmy(d.createdAt)}</div></div></div>
+  return `<div class="top"><div>${antexLogoSvg("11mm")}<h1>${title}</h1><div class="no">${esc(d.no)}</div></div><div style="text-align:right">${bar}<div>Date: ${dmy(d.createdAt)}</div></div></div>
 <p><b>Customer:</b> ${esc(d.customer)}${d.orderNo ? " &nbsp; <b>Order:</b> " + esc(d.orderNo) : ""}<br>${d.mode ? "<b>" + how + "</b> &nbsp; " : ""}${d.address ? "<b>To:</b> " + esc(d.address) + " &nbsp; " : ""}${d.courier ? "<b>Courier:</b> " + esc(d.courier) + " &nbsp; " : ""}${d.vehicle ? "<b>Vehicle:</b> " + esc(d.vehicle) + " &nbsp; " : ""}${d.driver ? "<b>Driver:</b> " + esc(d.driver) + " &nbsp; " : ""}${d.waybill ? "<b>Waybill:</b> " + esc(d.waybill) : ""}${d.note ? "<br><b>Note:</b> " + esc(d.note) : ""}</p>`;
 };
 const sigs = (d: DispatchDoc) => d.signature ? `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div><img src="${esc(d.signature)}" style="height:40px;display:block"> Received by ${esc(d.signedBy)}${d.signedAt ? ", " + dmy(d.signedAt) : ""}</div></div>` : `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div>Received by (name, signature, date)</div></div>`;

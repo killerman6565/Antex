@@ -1,0 +1,937 @@
+[07:47:39.641] [32mINFO[39m (31192): [36mServer listening[39m
+    [35mport[39m: 8091
+[controlPanel] no legacy actuals to migrate: Failed query: INSERT INTO critical_path_actuals_v2 (order_id, step_key, actual_date, updated_at) SELECT order_id, 's' || step_no::text, actual_date, updated_at FROM critical_path_actuals ON CONFLICT DO NOTHING
+params: 
+[07:47:40.149] [32mINFO[39m (31192): [36mModule tables checked[39m
+[07:47:40.161] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "ax-seed-masters"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 10
+[07:47:40.162] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "ax-sample-auto"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.163] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "backfill-masters"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.165] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "critical-path-seed"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.166] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "ledger-backfill"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.167] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "machines-from-register"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.185] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "daily-facts-first"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:40.186] [32mINFO[39m (31192): [36mStart-up task[39m
+    [35mtask[39m: "indexes-31-682"
+    [35mresult[39m: "skipped"
+    [35mms[39m: 1
+[07:47:41.171] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 1,
+      "method": "GET",
+      "url": "/api/healthz"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 11
+[07:47:41.659] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 2,
+      "method": "POST",
+      "url": "/api/ax/admin/sample/clear"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 327
+[07:47:43.591] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 3,
+      "method": "POST",
+      "url": "/api/ax/admin/sample/load"
+    }
+    [35mres[39m: {
+      "statusCode": 201
+    }
+    [35mresponseTime[39m: 1829
+[07:47:43.733] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 4,
+      "method": "GET",
+      "url": "/api/ax/costing/margin"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 31
+[07:47:44.648] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 5,
+      "method": "GET",
+      "url": "/api/ax/calls/open"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 3
+[07:47:44.889] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 6,
+      "method": "GET",
+      "url": "/api/ax/inbox"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 11
+[07:47:44.969] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 9,
+      "method": "GET",
+      "url": "/api/ax/reports/rejects"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 36
+[07:47:44.999] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 8,
+      "method": "GET",
+      "url": "/api/ax/tv"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 67
+[07:47:45.034] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 7,
+      "method": "GET",
+      "url": "/api/ax/quality/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 155
+[07:47:45.066] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 10,
+      "method": "GET",
+      "url": "/api/ax/quality/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 25
+[07:47:45.111] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 11,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 9
+[07:47:45.128] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 12,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 24
+[07:47:45.135] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 14,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 9
+[07:47:45.137] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 13,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 31
+[07:47:45.138] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 17,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:47:45.138] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 15,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 9
+[07:47:45.155] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 16,
+      "method": "GET",
+      "url": "/api/ax/quality/checks/due"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 26
+[07:48:04.678] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 18,
+      "method": "GET",
+      "url": "/api/ax/calls/open"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 13
+[07:48:05.200] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 19,
+      "method": "GET",
+      "url": "/api/ax/orders"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 141
+[07:48:05.246] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 20,
+      "method": "GET",
+      "url": "/api/ax/shift/find"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 25
+[07:48:05.253] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 21,
+      "method": "GET",
+      "url": "/api/ax/shift/find"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.269] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 22,
+      "method": "GET",
+      "url": "/api/ax/shift/find"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 12
+[07:48:05.332] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 23,
+      "method": "GET",
+      "url": "/api/ax/shift/auto"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 59
+[07:48:05.340] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 24,
+      "method": "GET",
+      "url": "/api/ax/shift/auto"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.363] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 25,
+      "method": "POST",
+      "url": "/api/ax/shift/reports"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 12
+[07:48:05.373] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 26,
+      "method": "POST",
+      "url": "/api/ax/shift/reports"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 3
+[07:48:05.398] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 27,
+      "method": "POST",
+      "url": "/api/ax/shift/reports"
+    }
+    [35mres[39m: {
+      "statusCode": 409
+    }
+    [35mresponseTime[39m: 20
+[07:48:05.407] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 28,
+      "method": "POST",
+      "url": "/api/ax/shift/reports"
+    }
+    [35mres[39m: {
+      "statusCode": 409
+    }
+    [35mresponseTime[39m: 5
+[07:48:05.413] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 29,
+      "method": "GET",
+      "url": "/api/ax/shift/reports"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 3
+[07:48:05.816] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 30,
+      "method": "GET",
+      "url": "/api/ax/shift/huddle"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 400
+[07:48:05.828] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 31,
+      "method": "POST",
+      "url": "/api/ax/shift/actions"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.834] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 32,
+      "method": "POST",
+      "url": "/api/ax/shift/actions"
+    }
+    [35mres[39m: {
+      "statusCode": 201
+    }
+    [35mresponseTime[39m: 4
+[07:48:05.841] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 33,
+      "method": "POST",
+      "url": "/api/ax/shift/actions/28/done"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 4
+[07:48:05.845] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 34,
+      "method": "POST",
+      "url": "/api/ax/shift/actions/999999/done"
+    }
+    [35mres[39m: {
+      "statusCode": 404
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.854] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 35,
+      "method": "GET",
+      "url": "/api/ax/people"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 7
+[07:48:05.862] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 36,
+      "method": "PUT",
+      "url": "/api/ax/people/513"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 5
+[07:48:05.866] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 37,
+      "method": "PUT",
+      "url": "/api/ax/people/16"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.886] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 38,
+      "method": "POST",
+      "url": "/api/ax/hr/skills/from-machines"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 18
+[07:48:05.896] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 39,
+      "method": "GET",
+      "url": "/api/ax/hr/skills"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:48:05.906] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 40,
+      "method": "GET",
+      "url": "/api/ax/people"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 7
+[07:48:05.920] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 41,
+      "method": "PUT",
+      "url": "/api/ax/hr/skills-level"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 11
+[07:48:05.924] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 42,
+      "method": "PUT",
+      "url": "/api/ax/hr/skills-level"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 1
+[07:48:05.940] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 43,
+      "method": "GET",
+      "url": "/api/ax/lookups"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 14
+[07:48:05.953] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 44,
+      "method": "GET",
+      "url": "/api/ax/hr/skills/check"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 10
+[07:48:05.956] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 45,
+      "method": "GET",
+      "url": "/api/ax/hr/skills/check"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 2
+[07:48:05.969] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 46,
+      "method": "PUT",
+      "url": "/api/ax/hr/attendance"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 11
+[07:48:05.972] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 47,
+      "method": "PUT",
+      "url": "/api/ax/hr/attendance"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 1
+[07:48:05.981] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 48,
+      "method": "GET",
+      "url": "/api/ax/hr/attendance"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:48:05.992] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 49,
+      "method": "PUT",
+      "url": "/api/ax/hr/roster"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:48:05.997] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 50,
+      "method": "PUT",
+      "url": "/api/ax/hr/roster"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 3
+[07:48:06.005] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 51,
+      "method": "PUT",
+      "url": "/api/ax/hr/roster"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 7
+[07:48:06.011] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 52,
+      "method": "PUT",
+      "url": "/api/ax/hr/attendance"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 5
+[07:48:06.493] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 53,
+      "method": "POST",
+      "url": "/api/ax/admin/backups/run"
+    }
+    [35mres[39m: {
+      "statusCode": 201
+    }
+    [35mresponseTime[39m: 480
+[07:48:06.499] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 54,
+      "method": "GET",
+      "url": "/api/ax/admin/backups"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 5
+[07:48:06.509] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 55,
+      "method": "GET",
+      "url": "/api/ax/admin/backups/antex-backup-2026-12-18-0748-manual.json.gz"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:48:06.512] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 56,
+      "method": "GET",
+      "url": "/api/ax/admin/backups/..%2f..%2fpackage.json"
+    }
+    [35mres[39m: {
+      "statusCode": 400
+    }
+    [35mresponseTime[39m: 1
+[07:48:06.516] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 57,
+      "method": "GET",
+      "url": "/api/ax/admin/audit"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 3
+[07:48:06.521] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 58,
+      "method": "GET",
+      "url": "/api/ax/admin/audit"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 3
+[07:48:06.990] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 59,
+      "method": "GET",
+      "url": "/api/auth/permissions"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 1
+[07:48:07.297] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 60,
+      "method": "GET",
+      "url": "/api/ax/calls/open"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 4
+[07:48:07.330] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 64,
+      "method": "GET",
+      "url": "/api/ax/reports/overproduction"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 24
+[07:48:07.332] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 65,
+      "method": "GET",
+      "url": "/api/ax/reports/waste"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 25
+[07:48:07.334] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 66,
+      "method": "GET",
+      "url": "/api/ax/reports/output"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 15
+[07:48:07.376] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 61,
+      "method": "GET",
+      "url": "/api/ax/reports/uptime"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 82
+[07:48:07.395] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 69,
+      "method": "GET",
+      "url": "/api/ax/lookups"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 23
+[07:48:07.419] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 71,
+      "method": "GET",
+      "url": "/api/ax/inbox"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 18
+[07:48:07.441] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 70,
+      "method": "GET",
+      "url": "/api/ax/home"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 43
+[07:48:07.456] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 72,
+      "method": "GET",
+      "url": "/api/ax/quality/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 25
+[07:48:07.472] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 73,
+      "method": "GET",
+      "url": "/api/ax/lookups"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 21
+[07:48:07.482] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 67,
+      "method": "GET",
+      "url": "/api/ax/costing/margin"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 145
+[07:48:07.496] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 68,
+      "method": "GET",
+      "url": "/api/ax/costing/jobs"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 144
+[07:48:07.546] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 62,
+      "method": "GET",
+      "url": "/api/ax/reports/lost-time"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 248
+[07:48:07.591] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 63,
+      "method": "GET",
+      "url": "/api/ax/reports/value"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 291
+[07:48:12.030] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 74,
+      "method": "GET",
+      "url": "/api/auth/permissions"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 2
+[07:48:12.389] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 80,
+      "method": "GET",
+      "url": "/api/ax/reports/output"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 26
+[07:48:12.395] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 77,
+      "method": "GET",
+      "url": "/api/ax/reports/uptime"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 35
+[07:48:12.397] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 78,
+      "method": "GET",
+      "url": "/api/ax/reports/lost-time"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 36
+[07:48:12.406] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 75,
+      "method": "GET",
+      "url": "/api/ax/calls/open"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 48
+[07:48:12.425] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 79,
+      "method": "GET",
+      "url": "/api/ax/reports/rejects"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 64
+[07:48:12.438] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 76,
+      "method": "GET",
+      "url": "/api/ax/home"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 79
+[07:48:12.464] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 83,
+      "method": "GET",
+      "url": "/api/ax/care/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 37
+[07:48:12.464] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 84,
+      "method": "GET",
+      "url": "/api/ax/quality/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 36
+[07:48:12.477] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 85,
+      "method": "GET",
+      "url": "/api/ax/finished/summary"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 41
+[07:48:12.502] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 89,
+      "method": "GET",
+      "url": "/api/ax/calls/open"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 8
+[07:48:12.503] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 88,
+      "method": "GET",
+      "url": "/api/ax/inbox"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 27
+[07:48:12.503] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 87,
+      "method": "GET",
+      "url": "/api/ax/lookups"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 27
+[07:48:12.503] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 82,
+      "method": "GET",
+      "url": "/api/ax/tv"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 77
+[07:48:12.520] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 81,
+      "method": "GET",
+      "url": "/api/ax/orders"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 94
+[07:48:12.526] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 86,
+      "method": "GET",
+      "url": "/api/ax/materials/cover"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 66
+[07:48:12.532] [32mINFO[39m (31192): [36mrequest completed[39m
+    [35mreq[39m: {
+      "id": 90,
+      "method": "GET",
+      "url": "/api/ax/quality/overview"
+    }
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 18

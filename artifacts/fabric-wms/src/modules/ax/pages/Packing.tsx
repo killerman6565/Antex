@@ -1,3 +1,4 @@
+import { AntexLogo } from "../brand/logo";
 import { useEffect, useRef, useState } from "react";
 import { PageHead, Notice, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, useLookups, DeptButtons, fmtM, fmtNum, dueDay, saDayOf, todaySA } from "../shared";
@@ -145,7 +146,7 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
       <Notice>{err}</Notice>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-          <div className="flex items-center justify-between gap-2 px-1 pb-1"><span className="rounded-md px-2 py-0.5 text-lg font-black text-white" style={{ background: "#2d7d32" }}>ANTEX</span><span className="flex-1 font-semibold" style={{ color: "#1b5e20" }}>Packing</span><span className="text-right text-sm text-gray-600"><b className="text-lg text-primary" aria-live="polite">{fmtM(line.availableM)}</b> left to pack</span></div>
+          <div className="flex items-center justify-between gap-2 px-1 pb-1"><span className="rounded-md px-2 py-1" style={{ background: "#2d7d32" }}><AntexLogo height={20} colour="#ffffff" /></span><span className="flex-1 font-semibold" style={{ color: "#1b5e20" }}>Packing</span><span className="text-right text-sm text-gray-600"><b className="text-lg text-primary" aria-live="polite">{fmtM(line.availableM)}</b> left to pack</span></div>
           <div className={row}><span className={lab}>Product</span><span className="font-semibold">{line.productCode}<span className="ml-2 text-sm font-normal text-gray-600">{line.customer} &middot; {line.orderNo}</span></span></div>
           <div className={row + " flex-wrap"}><span className={lab}>Packaging</span>
             <div className="flex flex-1 flex-wrap gap-2" role="group" aria-label="Packaging">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pkKey} className={"min-h-[44px] rounded-lg px-3 text-base font-semibold " + (p.key === pkKey ? "bg-primary text-primary-foreground" : "border-2 border-gray-300 bg-white text-gray-800")} onClick={() => { setPkKey(p.key); setMetres(startM(p)); }}>{p.name}{p.key === pkKey ? ", tare " + fmtNum(p.tareG / 1000, 3) + " kg" : ""}</button>)}</div></div>
@@ -174,7 +175,7 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
         <div className="self-start">
           <div className="mx-auto aspect-[2/3] w-full max-w-[260px] rounded border border-gray-800 bg-white p-3 text-[11px] leading-tight" aria-label="Box label preview">
             <div className="flex justify-between"><span>{line.dept}</span><span>{todaySA()}</span></div>
-            <div className="mt-2 text-xl font-black italic">ANTEX CC</div>
+            <div className="mt-2"><AntexLogo height={30} colour="#000000" /></div>
             <div className="mt-1 text-lg font-black">{line.productCode}</div><div className="text-gray-600">{line.productName}</div>
             <div className="mt-3 flex items-baseline gap-2"><span className="font-bold">Qty (m):</span><span className="text-3xl font-black">{fmtNum(m, m % 1 ? 1 : 0)}</span></div>
             <div className="mt-2">Gross weight: <b>{gross ? fmtNum(Number(gross) / 1000, 4) : calc?.targetGrossG ? fmtNum(calc.targetGrossG / 1000, 4) : "-"}</b></div>

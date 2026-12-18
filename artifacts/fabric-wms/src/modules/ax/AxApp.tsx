@@ -6,6 +6,7 @@ import { usePermissions, AdminOnly } from "@/lib/permissions";
 import { PageBoundary } from "@/components/error-boundary";
 import { PageHead } from "@/components/erp";
 import { BRAND_NAME } from "@/lib/brand";
+import { AntexLogo } from "./brand/logo";
 import NotFound from "@/pages/not-found";
 import { WeeklyBackup } from "./backup";
 import { ModeProvider, ModeToggle } from "./mode";
@@ -39,6 +40,7 @@ const Purchasing = lazy(() => import("./pages/Purchasing"));
 const Care = lazy(() => import("./pages/Care"));
 const Trace = lazy(() => import("./pages/Trace"));
 const Quality = lazy(() => import("./pages/Quality"));
+const Dashboards = lazy(() => import("./dash/Dashboards"));
 const PublicStatus = lazy(() => import("./orders/PublicStatus"));
 
 // Parts other builders make. import.meta.glob finds them only if the file exists, so a missing one leaves a gap in the header and never breaks the build.
@@ -63,13 +65,13 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen overflow-x-clip text-gray-900" style={{ background: "var(--canvas, #f7f8f6)" }}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:p-2">Skip to the page</a>
       <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col self-start overflow-y-auto border-r bg-white md:flex print:hidden" style={{ borderColor: "rgba(12,21,16,0.08)" }}>
-        <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><span className="text-xl font-bold tracking-tight text-primary">{BRAND_NAME}</span><span className="text-[11px] text-gray-600">production</span></Link>
+        <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><AntexLogo height={24} colour="#006600" /><span className="text-[11px] text-gray-600">production</span></Link>
         <SideNav isAdmin={isAdmin} badges={badges} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 print:hidden" style={{ background: "#006600" }}>
           <div className="flex min-h-[48px] flex-wrap items-center gap-2 px-3 py-1 md:px-6">
-            <Link href="/" className="flex min-h-[44px] items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}>{BRAND_NAME}</Link>
+            <Link href="/" className="flex min-h-[44px] items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}><AntexLogo height={22} colour="#ffffff" /></Link>
             {loc !== "/" && <button type="button" onClick={() => window.history.back()} aria-label="Back one level" title="Back one level" className="hidden items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-white/90 transition-colors hover:bg-white/10 hover:text-white md:inline-flex"><ArrowLeft size={16} />Back</button>}
             <span className="hidden text-[14px] font-semibold text-white md:inline">{label}</span>
             <span className="flex-1" />
@@ -110,6 +112,7 @@ export default function AxApp() {
           <Shell>
             <Switch>
               <Route path="/"><Home /></Route>
+              <Route path="/dash/:mod">{(p: { mod: string }) => <Dashboards mod={p.mod} />}</Route>
               <Route path="/inbox"><Inbox /></Route>
               <Route path="/orders"><Orders /></Route>
               <Route path="/orders/new" component={OrderNew} />

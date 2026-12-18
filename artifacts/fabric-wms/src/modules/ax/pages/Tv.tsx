@@ -1,3 +1,5 @@
+import { ExitButton } from "../platform/ExitButton";
+import { AntexLogo } from "../brand/logo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { axApi, fmtM, fmtNum, useLookups } from "../shared";
@@ -76,15 +78,16 @@ export default function Tv({ dept }: { dept: string }) {
   return (
     <div style={{ background: th.bg, color: th.text, height: "100vh", overflow: "hidden", display: "flex", flexDirection: "column", cursor: showUi ? "default" : "none" }}>
       <header style={{ background: th.panel, borderBottom: "2px solid " + th.line }} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
-        <div><div style={{ color: th.sub }} className="text-lg">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
+        <AntexLogo height={44} colour={th.text} /><div><div style={{ color: th.sub }} className="text-lg">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
         <Kpi th={th} label="Metres today" value={k ? fmtM(k.metresToday) : "..."} />
         <Kpi th={th} label={"Uptime, target " + (k ? k.target : 85) + "%"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={k ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={k ? (meets ? "▲ " : "▼ ") : ""} />
         <Kpi th={th} label="Running" value={String(count((m) => m.state === "running"))} colour="#22c55e" />
         <Kpi th={th} label="Stopped" value={String(count((m) => m.state === "stopped"))} colour="#f59e0b" />
         <Kpi th={th} label="Down" value={String(count((m) => m.state === "down"))} colour="#ef4444" />
         {!dept && <Kpi th={th} label="Idle, hidden" value={String(idleHidden)} />}
-        <div className="ml-auto text-right"><div className="text-5xl font-bold tabular-nums">{clock(new Date(now))}</div>
+        <div className="ml-auto flex items-center gap-3"><div className="text-right"><div className="text-5xl font-bold tabular-nums">{clock(new Date(now))}</div>
           {stale && <div role="status" style={{ color: "#f59e0b" }} className="text-xl font-semibold">▲ Last updated at {lastOk ? clock(lastOk) : "never"}</div>}</div>
+          <ExitButton colour={th.sub} label="Leave the factory-floor screen" /></div>
       </header>
 
       {calls && calls.count > 0 && (

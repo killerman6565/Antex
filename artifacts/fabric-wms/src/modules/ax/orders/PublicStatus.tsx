@@ -1,3 +1,4 @@
+import { AntexLogo } from "../brand/logo";
 import { useEffect, useState } from "react";
 
 // The customer's own page: open orders for one customer, read only. Reached by a private link; it shows nothing else.
@@ -17,7 +18,7 @@ export default function PublicStatus({ token }: { token: string }) {
   }, [token]);
   return (
     <main className="mx-auto max-w-3xl p-4">
-      <h1 className="text-2xl font-bold text-primary">Antex</h1>
+      <h1 className="sr-only">Antex</h1><AntexLogo height={34} colour="#006600" />
       {err ? <p role="alert" className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-red-800">{err}</p> : !data ? <p className="mt-4 text-gray-600">Loading...</p> : (
         <>
           <p className="mt-1 text-lg">Your open orders, {data.customer}</p>

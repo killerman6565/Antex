@@ -1,3 +1,4 @@
+import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Btn, Field, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
@@ -31,7 +32,7 @@ type PoDetail = PoRow & { notes: string; sentAt: string | null; lineList: PoLine
 function printPo(p: PoDetail) {
   const e = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const rows = p.lineList.map((l) => "<tr><td>" + e(l.code) + "</td><td>" + e(l.name) + "</td><td style='text-align:right'>" + fmtNum(l.kg, 1) + "</td><td style='text-align:right'>" + (l.price === null ? "" : money(l.price)) + "</td><td style='text-align:right'>" + (l.price === null ? "" : money(l.kg * l.price)) + "</td></tr>").join("");
-  const body = "<h1>Purchase order " + e(p.no) + "</h1><p><strong>To:</strong> " + e(p.supplier) + (p.supplierInfo ? " | " + e(p.supplierInfo.contact) + " " + e(p.supplierInfo.phone) + " | Terms: " + e(p.supplierInfo.terms) : "") + "<br><strong>Date:</strong> " + saDayOf(p.sentAt || p.createdAt) + (p.expected ? " | <strong>Delivery wanted by:</strong> " + dueDay(p.expected) : "") + "</p>"
+  const body = antexLogoSvg("10mm") + "<h1>Purchase order " + e(p.no) + "</h1><p><strong>To:</strong> " + e(p.supplier) + (p.supplierInfo ? " | " + e(p.supplierInfo.contact) + " " + e(p.supplierInfo.phone) + " | Terms: " + e(p.supplierInfo.terms) : "") + "<br><strong>Date:</strong> " + saDayOf(p.sentAt || p.createdAt) + (p.expected ? " | <strong>Delivery wanted by:</strong> " + dueDay(p.expected) : "") + "</p>"
     + "<table><thead><tr><th>Code</th><th>Material</th><th>Kg</th><th>Price per kg</th><th>Amount</th></tr></thead><tbody>" + rows + "</tbody></table><p style='text-align:right'><strong>Total " + money(p.value) + "</strong> (excluding VAT)" + (p.unpriced ? "<br>" + p.unpriced + " line(s) have no price yet." : "") + "</p>" + (p.notes ? "<p>" + e(p.notes) + "</p>" : "") + "<p style='margin-top:20mm'>Authorised by ____________________</p>";
   if (!openAndPrint("Purchase order " + p.no, PAGE_CSS.a4 + "body{font:12px Arial,sans-serif}h1{font-size:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px 6px;text-align:left}", body)) alert("The print window was blocked. Allow pop-ups for this site and try again.");
 }

@@ -1,3 +1,5 @@
+import { ExitButton } from "../platform/ExitButton";
+import { AntexLogo } from "../brand/logo";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { CalendarClock, ChevronLeft, Search, TriangleAlert, Wrench } from "lucide-react";
@@ -43,10 +45,11 @@ export default function Workshop() {
       <div className="flex min-h-screen flex-col bg-gray-100 text-gray-900" lang="en">
         <header className="flex flex-wrap items-center gap-2 px-4 py-3 text-white" style={{ background: "#006600" }}>
           {view !== "home" && <button type="button" onClick={back} className="flex min-h-[48px] items-center gap-1 rounded-xl bg-white/15 px-3 text-lg font-bold hover:bg-white/25"><ChevronLeft size={22} />Home</button>}
-          <span className="text-2xl font-bold">Antex</span><span className="text-xl font-semibold text-white/90">Workshop</span>
+          <span className="rounded-md bg-white px-2 py-1"><AntexLogo height={24} colour="#1b5e20" /></span><span className="text-xl font-semibold text-white/90">Workshop</span>
           <span className="flex-1" />
           <button type="button" onClick={() => setAsking(true)} className="min-h-[48px] rounded-xl bg-white/15 px-4 text-lg font-semibold hover:bg-white/25">{who || "Who are you?"}</button>
           <CallButton />
+          <ExitButton />
           <Link href="/care" className="flex min-h-[48px] items-center rounded-xl bg-white/15 px-4 text-lg font-semibold hover:bg-white/25">Leave</Link>
         </header>
         {view === "home" && (

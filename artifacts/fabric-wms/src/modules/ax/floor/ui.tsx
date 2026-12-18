@@ -1,5 +1,7 @@
+import { ExitButton } from "../platform/ExitButton";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { type LucideIcon } from "lucide-react";
+import { AntexLogo } from "../brand/logo";
 import { TLANGS, type TFn, type TLang } from "./tabletText";
 
 // Building blocks for the tablet: big touch targets (at least 56 px), colour plus icon plus one short word, nothing small.
@@ -73,12 +75,13 @@ export function TabHeader({ title, onBack, dept, onWho, right }: { title: string
   return (
     <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-white" style={{ background: "#2d7d32" }}>
       {onBack && <button type="button" onClick={onBack} aria-label="Back" className={pill}>{"<"}</button>}
-      <span className="rounded-md bg-white px-2 py-0.5 text-xl font-black tracking-tight" style={{ color: "#1b5e20" }}>ANTEX</span>
+      <span className="rounded-md bg-white px-2 py-1"><AntexLogo height={22} colour="#1b5e20" /></span>
       <h1 className="min-w-0 flex-1 truncate text-xl font-bold">{title}</h1>
       {right}
       {onWho && <button type="button" onClick={onWho} className={pill}>Who are you?</button>}
       {dept && <span className={pill + " flex items-center"}>{dept}</span>}
       {setLang && <button type="button" onClick={next} aria-label="Language" className={pill}>{TLANGS.find((l) => l.code === lang)?.native || "English"}</button>}
+      <ExitButton />
     </header>
   );
 }

@@ -1,3 +1,4 @@
+import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, useLoad, inputCls, fmtDate } from "@/components/erp";
@@ -64,7 +65,7 @@ export default function OrderDetail({ id }: { id: string }) {
     if (!o) return;
     const rows = o.lines.map((l) => "<tr><td>" + l.lineNo + "</td><td>" + esc(l.productCode) + "<br>" + esc(l.productName) + "</td><td>" + esc(deptName(l.dept)) + "</td><td class=r>" + fmtM(l.qty) + "</td><td class=r>" + fmtM(l.producedM) + "</td><td class=r>" + fmtM(l.packedM) + "</td><td class=r>" + fmtM(l.dispatchedM) + "</td><td>" + (l.cancelled ? "Cancelled" : esc(STAGE_WORD[l.stage] || l.stage)) + "</td></tr>").join("");
     const ok2 = openAndPrint("Order " + o.no, "body{font:12px Arial,sans-serif;margin:12mm}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.r{text-align:right}.m{color:#444;margin:2px 0}",
-      "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(STAGE_WORD[o.stage] || o.stage) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
+      antexLogoSvg("10mm") + "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(STAGE_WORD[o.stage] || o.stage) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
       "<table><thead><tr><th>Line</th><th>Product</th><th>Department</th><th>Ordered</th><th>Made</th><th>Packed</th><th>Dispatched</th><th>Stage</th></tr></thead><tbody>" + rows + "</tbody></table><p class=m>Printed " + esc(new Date().toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })) + "</p>");
     if (!ok2) setErr("The print window was blocked. Allow pop-ups for this site and try again.");
   };

@@ -1,3 +1,4 @@
+import { AntexLogo } from "../brand/logo";
 import { useMemo, useState } from "react";
 import { Btn, Notice } from "@/components/erp";
 import { qrSvg } from "@/lib/qr";
@@ -25,7 +26,7 @@ export default function QrSheet() {
         {labels.map(({ m, svg }) => (
           <div key={m.code} className="break-inside-avoid rounded border border-gray-400 p-2 text-center" style={{ pageBreakInside: "avoid" }}>
             <div className="mx-auto w-32" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label={"QR code for " + m.code} />
-            <div className="mt-1 text-2xl font-bold">{m.code}</div><div className="text-xs text-gray-700">{m.name.replace(/ \(.*\)$/, "")}</div>
+            <div className="mt-1 text-2xl font-bold">{m.code}</div><div className="mt-0.5 flex justify-center"><AntexLogo height={12} colour="#000000" /></div><div className="text-xs text-gray-700">{m.name.replace(/ \(.*\)$/, "")}</div>
           </div>
         ))}
       </div>

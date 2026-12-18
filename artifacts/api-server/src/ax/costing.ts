@@ -111,7 +111,7 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
     query(`SELECT coalesce(j.feeds_job, j.id) AS job, sum(-t.qty)::float AS kg, sum(-t.qty * coalesce(l.price_per_kg, m.price_per_kg, 0))::float AS cost, bool_or(l.price_per_kg IS NULL) AS est, bool_or(coalesce(l.price_per_kg, m.price_per_kg) IS NULL) AS unpriced
       FROM ax_mat_txns t JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_mat_lots l ON l.id = t.lot_id LEFT JOIN ax_materials m ON m.code = t.material_code
       WHERE t.kind IN ('issue','return') AND (j.id = ANY($1::int[]) OR j.feeds_job = ANY($1::int[])) GROUP BY coalesce(j.feeds_job, j.id)`, [ids]),
-    query("SELECT job_id, machine, extract(epoch FROM started_at) * 1000 AS s, extract(epoch FROM coalesce(ended_at, now())) * 1000 AS e FROM ax_runs WHERE job_id = ANY($1::int[])", [ids]),
+    query("SELECT job_id, machine, extract(epoch FROM started_at) * 1000 AS s, extract(epoch FROM coalesce(ended_at, now())) * 1000 AS e FROM ax_runs WHERE job_id = ANY($1::int[]) AND operator IS DISTINCT FROM 'history'", [ids]), // shortcut: demo history rows (operator 'history') show machine uptime only and carry no job work, so they are left out of job cost
     query("SELECT line_id, price_per_m::float AS price, est_cost_per_m::float AS cost FROM ax_quotes WHERE line_id = ANY($1::int[])", [jobs.map((j: any) => j.line_id).filter(Boolean)]),
   ]);
   const std = new Map<string, any>();

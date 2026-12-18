@@ -1,3 +1,4 @@
+import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Btn, Card, Field, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
@@ -80,7 +81,7 @@ function Quote() {
   };
   const print = () => {
     const e = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    const body = "<h1>Quote</h1><p>" + e(res.no) + " | " + saDayOf(res.date) + " | valid for " + res.validDays + " days" + (res.customer ? "<br><strong>For:</strong> " + e(res.customer) : "") + "</p><table><thead><tr><th>Product</th><th>Metres</th><th>Price per metre</th><th>Total</th></tr></thead><tbody><tr><td>" + e(res.productName) + "<br>" + e(res.productCode) + "</td><td style='text-align:right'>" + fmtNum(res.metres) + "</td><td style='text-align:right'>" + money(res.pricePerM, 4) + "</td><td style='text-align:right'>" + money(res.total) + "</td></tr></tbody></table><p>Prices exclude VAT.</p>";
+    const body = antexLogoSvg("10mm") + "<h1>Quote</h1><p>" + e(res.no) + " | " + saDayOf(res.date) + " | valid for " + res.validDays + " days" + (res.customer ? "<br><strong>For:</strong> " + e(res.customer) : "") + "</p><table><thead><tr><th>Product</th><th>Metres</th><th>Price per metre</th><th>Total</th></tr></thead><tbody><tr><td>" + e(res.productName) + "<br>" + e(res.productCode) + "</td><td style='text-align:right'>" + fmtNum(res.metres) + "</td><td style='text-align:right'>" + money(res.pricePerM, 4) + "</td><td style='text-align:right'>" + money(res.total) + "</td></tr></tbody></table><p>Prices exclude VAT.</p>";
     if (!openAndPrint("Quote " + res.no, PAGE_CSS.a4 + "body{font:13px Arial,sans-serif}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 8px;text-align:left}", body)) alert("The print window was blocked. Allow pop-ups for this site and try again.");
   };
   return (

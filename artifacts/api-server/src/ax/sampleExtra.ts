@@ -148,7 +148,7 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
       const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow === 0 || dow === 6) continue;
       const day0 = new Date(day + "T00:00:00+02:00").getTime(); const start = new Date(day0 + 7 * 3600e3);
       const f = Math.max(0.5, Math.min(1, base + between(-0.1, 0.06))); const end = new Date(Math.min(start.getTime() + f * 8.6 * 3600e3, Date.now() - 300e3)); if (end.getTime() <= start.getTime() + 600e3) continue;
-      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at, ended_at, metres, end_kind) VALUES ($1,$2,1,1,$3,$4,$5,0,'finished')", [job.id, m.code, MARK, start, end]); histRuns++;
+      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at, ended_at, metres, end_kind) VALUES ($1,$2,1,1,$3,$4,$5,0,'finished')", [job.id, m.code, "history", start, end]); histRuns++;
       for (let k = Math.floor(R() * 3); k > 0; k--) { const s0 = new Date(start.getTime() + between(30, 400) * 60e3); const len = Math.round(between(5, 40)); await q("INSERT INTO ax_stops (machine, job_id, scope, dept, reason, off_standard, operator, started_at, ended_at) VALUES ($1,$2,'machine',$3,$4,false,$5,$6,$7)", [m.code, job.id, m.dept, pick(bag), MARK, s0, new Date(s0.getTime() + len * 60e3)]); }
       if (R() < 0.3) await q("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, kg, metres, reason, operator, at) VALUES ($1,$2,$3,$4,$5,$6,'machine',$7,0,$8,$9,$10)", [job.id, job.order_id, job.line_id, job.product_code, m.code, m.dept, Math.round(between(0.3, 4) * 10) / 10, pick(REJ), MARK, new Date(start.getTime() + between(60, 480) * 60e3)]);
     }

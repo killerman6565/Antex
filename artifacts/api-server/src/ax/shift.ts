@@ -3,7 +3,7 @@ import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { saToday, addDays } from "@workspace/production-calc/antex";
 import { text, fail, bad, missing, int, dayStr, actor, event, mustText } from "./util";
-import { loadCtx } from "./engine";
+import { loadCtx, type Ctx } from "./engine";
 import { uptimeReport, lostReport } from "./reports";
 
 // Platform: the finder (Ctrl K), the end-of-shift report and the daily huddle. Mounted at /api/ax/shift.
@@ -40,8 +40,8 @@ router.get("/find", view, async (req, res) => {
 const win = (day: string) => ({ lo: new Date(day + "T00:00:00+02:00").getTime(), hi: Math.min(Date.now(), new Date(day + "T23:59:59+02:00").getTime()), from: day, to: day, days: 1 });
 const W = "to_timestamp($2/1000.0) AND to_timestamp($3/1000.0)";
 
-export async function figuresFor(day: string, dept: string) {
-  const w = win(day); const ctx = await loadCtx();
+export async function figuresFor(day: string, dept: string, ctxIn?: Ctx) {
+  const w = win(day); const ctx = ctxIn || await loadCtx();
   const p = [dept, w.lo, w.hi];
   const [out, rej, waste, fin, carried, up, lost] = await Promise.all([
     query("SELECT coalesce(sum(o.metres),0)::float AS m FROM ax_output o JOIN ax_jobs j ON j.id = o.job_id WHERE o.kind = 'metres' AND j.dept = $1 AND o.at BETWEEN " + W, p),
@@ -94,7 +94,7 @@ const prevWorkDay = (d: string) => { let x = addDays(d, -1); while ([0, 6].inclu
 router.get("/huddle", view, async (req, res) => {
   try {
     const today = dayStr(req.query.date) || saToday(); const yday = prevWorkDay(today); const depts = await query("SELECT key, name FROM ax_departments ORDER BY sort");
-    const yesterday = await Promise.all(depts.map(async (d: any) => { const f = await figuresFor(yday, d.key); return { dept: d.key, name: d.name, outputM: f.outputM, uptimePct: f.uptimePct, target: f.target, rejectKg: f.rejectKg, topStop: f.stops[0] ? f.stops[0].reason + " (" + f.stops[0].minutes + " min)" : "" }; }));
+    const ctx = await loadCtx(); const yesterday = await Promise.all(depts.map(async (d: any) => { const f = await figuresFor(yday, d.key, ctx); return { dept: d.key, name: d.name, outputM: f.outputM, uptimePct: f.uptimePct, target: f.target, rejectKg: f.rejectKg, topStop: f.stops[0] ? f.stops[0].reason + " (" + f.stops[0].minutes + " min)" : "" }; }));
     const lo = win(today).lo;
     const plan = await query("SELECT dept, count(*)::int AS jobs, coalesce(sum(metres),0)::float AS metres FROM ax_jobs WHERE kind = 'main' AND status IN ('planned','ready','running','stopped') AND planned_start < to_timestamp($1/1000.0) AND coalesce(planned_end, planned_start) >= to_timestamp($2/1000.0) GROUP BY dept", [lo + 86400000, lo]);
     const blockers: { kind: string; text: string }[] = [];

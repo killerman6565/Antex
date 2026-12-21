@@ -24,7 +24,7 @@ export const groupOf = (loc: string, isAdmin = true) => GROUPS.filter((g) => !g.
 export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<string, number> }) {
   const [loc] = useLocation();
   const groups = GROUPS.filter((g) => !g.admin || isAdmin);
-  const row = "mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-3 py-3 text-[15px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
+  const row = "mb-0.5 flex min-h-12 w-full items-center gap-2.5 rounded-lg px-3 py-3 text-[15px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
   const on = { background: "rgba(0,102,0,0.08)", color: "#006600" }, off = { color: "var(--ink-3, #3a4a42)" };
   const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), Icon = ICONS[g.key] || LayoutDashboard, n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
     <Link key={g.key} href={g.items[0].to} aria-current={active ? "page" : undefined} className={row + (active ? "font-semibold" : "hover:bg-gray-50")} style={active ? on : off}>
@@ -43,7 +43,7 @@ export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<
 export function TabRow({ isAdmin }: { isAdmin: boolean }) {
   const [loc] = useLocation(); const g = groupOf(loc, isAdmin);
   if (!g || g.items.length < 2) return null;
-  const base = "relative flex min-h-[40px] shrink-0 items-center whitespace-nowrap px-3 text-[13px] font-medium transition-colors";
+  const base = "relative flex min-h-[40px] pointer-coarse:min-h-12 shrink-0 items-center whitespace-nowrap px-3 text-[13px] font-medium transition-colors";
   return (
     <nav aria-label="Pages in this module" className="flex overflow-x-auto border-t border-white/10 bg-[rgba(0,50,0,0.35)] px-2 md:px-4 print:hidden">
       {g.items.map((i) => { const active = i.match.test(loc); return (

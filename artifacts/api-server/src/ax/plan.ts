@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { planStatus } from "@workspace/production-calc/antex";
+import { planStatus, saDay } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
 import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
@@ -24,7 +24,7 @@ export function jobOut(j: any, pack: number, buf: number, now = new Date()) {
   return { id: j.id, no: j.no, kind: j.kind, prepType: j.prep_type, orderId: j.order_id, orderNo: j.order_no || "", lineId: j.line_id, productCode: j.product_code, productName: j.product_name, customer: j.customer, dept: j.dept, machine: j.machine, lane: j.lane, heads: j.heads,
     metres, producedM: r1(made), pct: metres > 0 ? Math.min(100, Math.round((made / metres) * 100)) : 0, rateMpm: j.rate_mpm === null ? null : Number(j.rate_mpm), rateSource: j.rate_source, status: j.status, seq: Number(j.seq),
     plannedStart: j.planned_start, plannedEnd: j.planned_end, actualStart: j.actual_start, actualEnd: j.actual_end, due, parentJob: j.parent_job, feedsJob: j.feeds_job, risk, colour: j.colour, beams: j.beams && j.beams.minutes ? j.beams : null,
-    draft: j.status === "draft", overdue: !finished && !!due && due < now.toISOString().slice(0, 10) };
+    draft: j.status === "draft", overdue: !finished && !!due && due < saDay(now) };
 }
 
 // The board: every machine of the chosen department(s) with its jobs, the queue, and the working calendar so the screen can draw the time axis.

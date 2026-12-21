@@ -73,7 +73,7 @@ export default function Stock(_p: any) {
   return (
     <div>
       <PageHead title="Finished stock" sub="Everything packed and labelled that has not left the factory.">
-        <Btn kind="plain" className="min-h-[44px]" onClick={reloadAll}>Refresh</Btn>
+        <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={reloadAll}>Refresh</Btn>
       </PageHead>
       <Notice>{sum.err || list.err || cover.err}</Notice>
 
@@ -117,7 +117,7 @@ export default function Stock(_p: any) {
       </div>
 
       <div className="mb-2 inline-flex gap-1" role="group" aria-label="Summary by">
-        {(["customer", "product", "location"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"min-h-[44px] rounded-md border px-3 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white")}>By {v}</button>)}
+        {(["customer", "product", "location"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={"min-h-[44px] pointer-coarse:min-h-12 rounded-md border px-3 text-sm font-medium " + (view === v ? "border-primary bg-primary text-white" : "border-gray-300 bg-white")}>By {v}</button>)}
       </div>
       <div className="mb-5 max-h-80 overflow-auto">
         {view === "customer" ? (
@@ -139,7 +139,7 @@ export default function Stock(_p: any) {
       <div id="stock-list" className="scroll-mt-4">
         <div className="mb-2 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
           <label htmlFor="st-scan" className="mb-1 block text-xs font-medium text-gray-500">Scan a label to find it</label>
-          <div className="flex gap-2"><input id="st-scan" className={inputCls + " h-11 max-w-sm text-base"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[44px]" onClick={() => void doScan()}>Find</Btn></div>
+          <div className="flex gap-2"><input id="st-scan" className={inputCls + " h-11 max-w-sm text-base"} placeholder="AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => void doScan()}>Find</Btn></div>
           {scanMsg ? <div className="mt-2"><Notice>{scanMsg}</Notice></div> : null}
         </div>
         <div className="mb-2 flex flex-wrap items-end gap-2">
@@ -147,9 +147,9 @@ export default function Stock(_p: any) {
           <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"]]} />
           <Sel id="st-dept" label="Department" value={dept} onChange={setDept} options={[["", "All"], ...(lookups?.departments || []).map((d) => [d.key, d.name] as [string, string])]} />
           <Sel id="st-loc" label="Location" value={loc} onChange={setLoc} options={[["", "All"], ...locations.map((l) => [l, l] as [string, string])]} />
-          <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
+          <label className="flex min-h-[44px] pointer-coarse:min-h-12 items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
           {customer || product ? <Btn kind="plain" onClick={() => { setCustomer(""); setProduct(""); }}>Clear {customer || product} &times;</Btn> : null}
-          <Btn kind="plain" className="ml-auto min-h-[44px]" onClick={csv} disabled={!rows.length}>Export to CSV</Btn>
+          <Btn kind="plain" className="ml-auto min-h-[44px] pointer-coarse:min-h-12" onClick={csv} disabled={!rows.length}>Export to CSV</Btn>
         </div>
         <div className="mb-2 text-sm text-gray-600">{list.data ? `${fmtNum(shown.n)} items, ${fmtM(shown.m)}, ${fmtRand(shown.v)}` : "Loading..."}</div>
         <Table head={["Label", "Product", "Customer and order", "Metres", "Packed as", "Location", "Status", "Age", "Value"]} empty={list.data ? "Nothing matches. Clear a filter or change the search." : "Loading..."}>
@@ -163,7 +163,7 @@ export default function Stock(_p: any) {
                 <td className="whitespace-nowrap p-2">{fmtM(u.metres)}</td><td className="p-2">{u.packaging.replace(/_/g, " ")}</td><td className="p-2">{u.location}</td>
                 <td className="p-2"><span className={"rounded-full px-2 py-0.5 text-xs font-medium " + STATUS_CLS[u.status]}>{STATUS_WORD[u.status] || u.status}</span></td>
                 <td className="whitespace-nowrap p-2">{age} d{slow ? <span className="ml-1 rounded-full border border-amber-500 px-1.5 text-xs font-medium text-amber-700">Slow</span> : null}</td>
-                <td className="whitespace-nowrap p-2">{v === null ? <span className="text-xs text-gray-400">no price</span> : fmtRand(v)}</td>
+                <td className="whitespace-nowrap p-2">{v === null ? <span className="text-xs text-muted-foreground">no price</span> : fmtRand(v)}</td>
               </tr>
             );
           })}
@@ -215,7 +215,7 @@ function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit;
             {unit.status === "stock" ? <button type="button" className={b} onClick={() => setStep("allocate")}>Give to an order</button> : unit.status === "allocated" ? <button type="button" className={b} disabled={busy} onClick={() => act("/unallocate")}>Return to free stock</button> : <span />}
             <button type="button" className={b + " border-red-300 text-red-700"} disabled={closed} onClick={() => setStep("void")}>Void</button>
           </div>
-          <button type="button" className="mt-3 min-h-[44px] w-full text-sm text-gray-600 underline" onClick={onClose}>Close</button>
+          <button type="button" className="mt-3 min-h-[44px] pointer-coarse:min-h-12 w-full text-sm text-gray-600 underline" onClick={onClose}>Close</button>
         </>
       ) : step === "move" ? (
         <div className="space-y-3">
@@ -227,10 +227,10 @@ function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit;
         <div className="space-y-3">
           <p className="text-sm text-gray-600">Find the order. Only lines for {unit.productCode} are offered.</p>
           <div className="flex gap-2"><input aria-label="Order number or customer" className={inputCls + " h-11"} placeholder="Order number or customer" value={oq} onChange={(e) => setOq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void findOrders(); }} /><Btn onClick={findOrders}>Find</Btn></div>
-          {!lines ? <ul className="max-h-48 space-y-1 overflow-auto">{orders.map((o) => <li key={o.id}><button type="button" className="min-h-[44px] w-full rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => chooseOrder(o)}>{o.no} &middot; {o.customer}</button></li>)}</ul>
-            : lines.lines.length ? <ul className="space-y-1">{lines.lines.map((l) => <li key={l.id}><button type="button" disabled={busy} className="min-h-[44px] w-full rounded border-2 border-primary px-3 text-left font-medium hover:bg-green-50" onClick={() => act("/allocate", { orderId: lines.o.id, lineId: l.id })}>Give to {lines.o.no} line {l.lineNo} ({lines.o.customer}, {fmtM(l.qty)} ordered)</button></li>)}</ul>
+          {!lines ? <ul className="max-h-48 space-y-1 overflow-auto">{orders.map((o) => <li key={o.id}><button type="button" className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => chooseOrder(o)}>{o.no} &middot; {o.customer}</button></li>)}</ul>
+            : lines.lines.length ? <ul className="space-y-1">{lines.lines.map((l) => <li key={l.id}><button type="button" disabled={busy} className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border-2 border-primary px-3 text-left font-medium hover:bg-green-50" onClick={() => act("/allocate", { orderId: lines.o.id, lineId: l.id })}>Give to {lines.o.no} line {l.lineNo} ({lines.o.customer}, {fmtM(l.qty)} ordered)</button></li>)}</ul>
             : <p className="text-sm text-amber-800">{lines.o.no} has no line for this product.</p>}
-          <Btn kind="plain" className="min-h-[44px]" onClick={() => { if (lines) setLines(null); else setStep("view"); }}>Back</Btn>
+          <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => { if (lines) setLines(null); else setStep("view"); }}>Back</Btn>
         </div>
       ) : (
         <div className="space-y-3">

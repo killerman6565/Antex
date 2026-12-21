@@ -19,6 +19,8 @@ function manualChunks(id: string): string | undefined {
   if (!id.includes("node_modules")) return undefined;
   if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "vendor-react";
   if (id.includes("@clerk")) return "vendor-clerk";
+  // clsx is used by every screen (cn()) and by recharts. Left alone it lands in vendor-charts, which then has to load with the first screen just for these few lines.
+  if (/node_modules\/clsx\//.test(id)) return "vendor-ui";
   if (id.includes("recharts") || /node_modules\/(d3-|victory-vendor|internmap|decimal\.js-light)/.test(id)) return "vendor-charts";
   if (id.includes("@radix-ui") || id.includes("cmdk") || id.includes("vaul") || id.includes("@floating-ui")) return "vendor-ui";
   if (id.includes("@tanstack")) return "vendor-query";

@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { metreCost, marginPct, durationMin, saToday, addDays } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1 } from "./util";
+import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1, minuteRateOf } from "./util";
 import { loadCtx, rateFor, mainStep, type Ctx } from "./engine";
 
 // Costing: yarn price per kg with effective dates, cost per metre from the recipe plus machine time at the minute rate, job cost against the quote, margin, and the quote builder.
@@ -13,15 +13,15 @@ const admin = requirePerm("ax.admin");
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 // ---------------------------------------------------------------- yarn prices
-const PRICE_NOW = `(SELECT p.price_per_kg FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= CURRENT_DATE ORDER BY p.effective_from DESC, p.id DESC LIMIT 1)`;
+const PRICE_NOW = `(SELECT p.price_per_kg FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1)`;
 router.get("/prices", view, async (req, res) => {
   try {
     const q = text(req.query.q, 60); const show = text(req.query.show, 10) || "priced";
     const rows = await query(`SELECT m.code, m.name, m.kind, m.supplier, ${PRICE_NOW}::float AS price,
-      (SELECT to_char(p.effective_from, 'YYYY-MM-DD') FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= CURRENT_DATE ORDER BY p.effective_from DESC, p.id DESC LIMIT 1) AS "effectiveFrom",
-      (SELECT p.source FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= CURRENT_DATE ORDER BY p.effective_from DESC, p.id DESC LIMIT 1) AS source,
-      (SELECT p.price_per_kg::float FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from > CURRENT_DATE ORDER BY p.effective_from LIMIT 1) AS "nextPrice",
-      (SELECT to_char(p.effective_from, 'YYYY-MM-DD') FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from > CURRENT_DATE ORDER BY p.effective_from LIMIT 1) AS "nextFrom",
+      (SELECT to_char(p.effective_from, 'YYYY-MM-DD') FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1) AS "effectiveFrom",
+      (SELECT p.source FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1) AS source,
+      (SELECT p.price_per_kg::float FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from > (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from LIMIT 1) AS "nextPrice",
+      (SELECT to_char(p.effective_from, 'YYYY-MM-DD') FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from > (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from LIMIT 1) AS "nextFrom",
       (SELECT count(*)::int FROM ax_bom b WHERE b.material_code = m.code) AS "inRecipes"
       FROM ax_materials m WHERE m.active AND ($1 = '' OR m.code ILIKE '%' || $1 || '%' OR m.name ILIKE '%' || $1 || '%')
       AND ($2 = 'all' OR ($2 = 'priced' AND EXISTS (SELECT 1 FROM ax_material_prices p WHERE p.material_code = m.code)) OR ($2 = 'recipe' AND EXISTS (SELECT 1 FROM ax_bom b WHERE b.material_code = m.code)))
@@ -57,12 +57,18 @@ async function conversion(ctx: Ctx, p: any) {
   const minPerM = durationMin(1, rate.rate, heads, ctx.planEff);
   return { ratePerHead: rate.rate, rateSource: rate.source, rateEst: rate.source !== "measured", heads, headsEst, minutesPerM: r4(minPerM) };
 }
-const minuteRateOf = (ctx: Ctx) => Number((ctx.st.minuteRate && ctx.st.minuteRate.rand) || ctx.st.minuteRate || 3.342);
+const rateOf = (ctx: Ctx) => minuteRateOf(ctx.st);
 
+const PRODUCT_COLS = "code, name, dept, route, run_rate_mpm, price_per_m::float AS price";
+const BOM_LINES = `SELECT b.product_code AS "productCode", b.material_code AS code, m.name, b.kg_per_100m::float AS "kgPer100m", ${PRICE_NOW}::float AS "pricePerKg" FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code`;
 export async function productCost(ctx: Ctx, code: string) {
-  const p = (await query("SELECT code, name, dept, route, run_rate_mpm, price_per_m::float AS price FROM ax_products WHERE code = $1", [code]))[0]; if (!p) throw missing("Product");
-  const allow = settingNum(ctx.st, "yarnAllowancePct", 5); const rate = minuteRateOf(ctx);
-  const lines = await query(`SELECT b.material_code AS code, m.name, b.kg_per_100m::float AS "kgPer100m", ${PRICE_NOW}::float AS "pricePerKg" FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $1 ORDER BY 1`, [code]);
+  const p = (await query("SELECT " + PRODUCT_COLS + " FROM ax_products WHERE code = $1", [code]))[0]; if (!p) throw missing("Product");
+  const lines = (await query(BOM_LINES + " WHERE b.product_code = $1 ORDER BY b.material_code", [code])).map(({ productCode: _p, ...l }: any) => l);
+  return costOf(ctx, p, lines);
+}
+/** Cost per metre from a product row and its recipe lines (no database reads), so a list of products can load both in two queries instead of two for each product. */
+async function costOf(ctx: Ctx, p: any, lines: any[]) {
+  const allow = settingNum(ctx.st, "yarnAllowancePct", 5); const rate = rateOf(ctx);
   const cv = await conversion(ctx, p); const c = metreCost(lines.map((l: any) => ({ kgPer100m: l.kgPer100m, pricePerKg: l.pricePerKg })), allow, cv.minutesPerM, rate);
   return { code: p.code, name: p.name, dept: p.dept, hasRecipe: lines.length > 0, allowancePct: allow, minuteRate: rate,
     lines: lines.map((l: any) => ({ ...l, costPerM: l.pricePerKg === null ? null : r4((l.kgPer100m / 100) * (1 + allow / 100) * l.pricePerKg) })),
@@ -76,8 +82,10 @@ router.get("/products", view, async (req, res) => {
   try {
     const ctx = await loadCtx(); const q = text(req.query.q, 60); const dept = text(req.query.dept, 30);
     const codes = (await query("SELECT DISTINCT p.code FROM ax_bom b JOIN ax_products p ON p.code = b.product_code WHERE ($1 = '' OR p.dept = $1) AND ($2 = '' OR p.code ILIKE '%' || $2 || '%' OR p.name ILIKE '%' || $2 || '%') ORDER BY 1 LIMIT 150", [dept, q])).map((r: any) => r.code);
-    const out = []; for (const c of codes) { const x = await productCost(ctx, c); out.push({ code: x.code, name: x.name, dept: x.dept, yarnPerM: x.yarnPerM, machinePerM: x.machinePerM, costPerM: x.costPerM, pricePerM: x.pricePerM, marginPct: x.marginPct, missingPrices: x.missingPrices, est: x.est }); }
-    res.json({ rows: out, minuteRate: minuteRateOf(ctx) });
+    const prods = codes.length ? await query("SELECT " + PRODUCT_COLS + " FROM ax_products WHERE code = ANY($1::text[]) ORDER BY code", [codes]) : [];
+    const bom = codes.length ? await query(BOM_LINES + " WHERE b.product_code = ANY($1::text[]) ORDER BY b.product_code, b.material_code", [codes]) : [];
+    const out = []; for (const p of prods) { const x = await costOf(ctx, p, bom.filter((l: any) => l.productCode === p.code).map(({ productCode: _p, ...l }: any) => l)); out.push({ code: x.code, name: x.name, dept: x.dept, yarnPerM: x.yarnPerM, machinePerM: x.machinePerM, costPerM: x.costPerM, pricePerM: x.pricePerM, marginPct: x.marginPct, missingPrices: x.missingPrices, est: x.est }); }
+    res.json({ rows: out, minuteRate: rateOf(ctx) });
   } catch (e) { fail(res, e); }
 });
 
@@ -102,7 +110,7 @@ router.post("/quote", view, async (req, res) => {
 // Yarn: kg issued to the job (and the prep jobs that feed it), at the price on each lot when it has one, else the material's current price (est.).
 // Machine: minutes the machine was running the job (overlapping heads count once) at the minute rate. Quoted: the saved quote for the order line, else today's cost per metre (est.).
 async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
-  const rate = minuteRateOf(ctx);
+  const rate = rateOf(ctx);
   const jobs = await query(`SELECT j.id, j.no, j.product_code AS "productCode", j.dept, j.metres::float AS metres, j.produced_m::float AS "producedM", j.status, j.actual_end AS "endedAt", j.line_id, o.no AS "orderNo", coalesce(o.customer, '') AS customer, p.price_per_m::float AS "listPrice", p.name AS "productName"
     FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id LEFT JOIN ax_products p ON p.code = j.product_code WHERE j.kind = 'main' AND j.produced_m > 0 AND ${where} ORDER BY j.actual_end DESC NULLS LAST, j.id DESC LIMIT 300`, params);
   if (!jobs.length) return [];
@@ -139,7 +147,7 @@ router.get("/jobs", view, async (req, res) => {
   try {
     const ctx = await loadCtx(); const st = text(req.query.status, 10);
     const rows = await jobCosts("($1 = '' OR (CASE WHEN $1 = 'done' THEN j.status = 'done' ELSE j.status <> 'done' END)) AND ($2 = '' OR j.dept = $2)", [st, text(req.query.dept, 30)], ctx);
-    res.json({ rows, minuteRate: minuteRateOf(ctx), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price). Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
+    res.json({ rows, minuteRate: rateOf(ctx), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price). Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
   } catch (e) { fail(res, e); }
 });
 router.get("/jobs/:id", view, async (req, res) => { try { const r = await jobCosts("j.id = $1", [int(req.params.id)], await loadCtx()); if (!r.length) throw missing("Job with output"); res.json(r[0]); } catch (e) { fail(res, e); } });
@@ -147,7 +155,7 @@ router.get("/jobs/:id", view, async (req, res) => { try { const r = await jobCos
 router.get("/margin", view, async (req, res) => {
   try {
     const to = dayStr(req.query.to) || saToday(); const from = dayStr(req.query.from) || addDays(to, -89);
-    const rows = await jobCosts("j.status = 'done' AND j.actual_end >= $1::date AND j.actual_end < ($2::date + 1)", [from, to], await loadCtx());
+    const rows = await jobCosts("j.status = 'done' AND j.actual_end >= $1::date::timestamp AT TIME ZONE 'Africa/Johannesburg' AND j.actual_end < ($2::date + 1)::timestamp AT TIME ZONE 'Africa/Johannesburg'", [from, to], await loadCtx());
     const by = new Map<string, any>();
     for (const r of rows) {
       const k = r.customer || "No customer"; const g = by.get(k) || { customer: k, jobs: 0, metres: 0, cost: 0, revenue: 0, costOfPriced: 0, unpriced: 0, est: false }; by.set(k, g);

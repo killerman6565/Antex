@@ -1,5 +1,6 @@
 import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
+import { useConfirm } from "@/components/confirm";
 import { Link } from "wouter";
 import { Btn, Field, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
@@ -16,12 +17,16 @@ const STATUS: Record<string, string> = { draft: "Draft", sent: "Sent", part: "Pa
 const COLOUR: Record<string, string> = { draft: "#6b7280", sent: "#2563eb", part: "#d97706", received: "#15803d", cancelled: "#9ca3af" };
 const Tag = ({ s }: { s: string }) => <span className="whitespace-nowrap text-xs font-medium" style={{ color: COLOUR[s] || "#374151" }}>{STATUS[s] || s}</span>;
 
-/** Runs a write; a 409 that carries a question is put to the person, and the request is sent again with confirm when they agree. */
-async function ask<T = any>(path: string, body: any, method = "POST"): Promise<T> {
-  try { return await axApi<T>(path, send(method as "POST", body)); } catch (e: any) {
-    if (e?.body?.needsConfirm) { if (window.confirm(e.message + "\n\nContinue?")) return await axApi<T>(path, send(method as "POST", { ...body, confirm: true })); throw new Error("Not done."); }
-    throw e;
-  }
+/** Runs a write; a 409 that carries a question is put to the person, and the request is sent again with confirm when they agree. Render `dialog` in the page. */
+function useAsk() {
+  const { ask: sure, dialog } = useConfirm();
+  const ask = async <T = any>(path: string, body: any, method = "POST"): Promise<T> => {
+    try { return await axApi<T>(path, send(method as "POST", body)); } catch (e: any) {
+      if (e?.body?.needsConfirm) { if (await sure({ title: "Continue?", body: e.message, confirm: "Go ahead", cancel: "Stop" })) return await axApi<T>(path, send(method as "POST", { ...body, confirm: true })); throw new Error("Not done."); }
+      throw e;
+    }
+  };
+  return { ask, dialog };
 }
 
 // ---------------------------------------------------------------- purchase orders
@@ -68,6 +73,7 @@ function PoForm({ onClose, onDone, suppliers }: { onClose: () => void; onDone: (
 }
 
 function ReceiveForm({ po, line, onClose, onDone }: { po: PoDetail; line: PoLine; onClose: () => void; onDone: () => void }) {
+  const { ask, dialog } = useAsk();
   const { mode } = useMode(); const { lookups } = useLookups(); const locs: string[] = lookups?.settings.locations || ["Raw store"];
   const left = Math.max(0, line.kg - line.receivedKg);
   const [kg, setKg] = useState(String(left)); const [lot, setLot] = useState(""); const [dye, setDye] = useState(""); const [dn, setDn] = useState(""); const [loc, setLoc] = useState(locs[0]);
@@ -84,6 +90,7 @@ function ReceiveForm({ po, line, onClose, onDone }: { po: PoDetail; line: PoLine
     <div className="mt-4 flex justify-end"><Btn kind="plain" type="button" onClick={onClose}>Done</Btn></div></Modal>;
   return (
     <Modal title={"Receive " + line.name} onClose={onClose}>
+      {dialog}
       <Notice>{err}</Notice>
       <p className="mb-2 text-sm text-gray-600">{po.no}: {fmtKg(line.kg, 1)} ordered, {fmtKg(line.receivedKg, 1)} received, {fmtKg(left, 1)} to come.</p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -102,6 +109,7 @@ function ReceiveForm({ po, line, onClose, onDone }: { po: PoDetail; line: PoLine
 }
 
 function PoPage({ id, onBack }: { id: number; onBack: () => void }) {
+  const { ask, dialog } = useAsk();
   const { data, err, reload } = useLoad<PoDetail>(() => axApi("/purchasing/pos/" + id), [id]); const [rec, setRec] = useState<PoLine | null>(null); const [e2, setE2] = useState(""); const [busy, setBusy] = useState(false);
   const act = async (path: string, body: any = {}) => { setE2(""); setBusy(true); try { await ask("/purchasing/pos/" + id + "/" + path, body); reload(); } catch (x: any) { if (x.message !== "Not done.") setE2(x.message); } setBusy(false); };
   if (err) return <div><button className="mb-2 text-sm text-primary underline" onClick={onBack}>All purchase orders</button><Notice>{err}</Notice></div>;
@@ -109,6 +117,7 @@ function PoPage({ id, onBack }: { id: number; onBack: () => void }) {
   const open = data.status === "sent" || data.status === "part";
   return (
     <div>
+      {dialog}
       <button className="mb-2 text-sm text-primary underline" onClick={onBack}>All purchase orders</button>
       <PageHead title={data.no} sub={data.supplier + " | " + STATUS[data.status] + (data.expected ? " | expected " + dueDay(data.expected) : "")}>
         <Btn kind="plain" type="button" onClick={() => printPo(data)}>Print</Btn>
@@ -226,6 +235,7 @@ type TLine = { id: number; lotId: number; code: string; name: string; label: str
 const TSTAT: Record<string, string> = { open: "Counting", submitted: "Waiting for approval", approved: "Approved and posted", cancelled: "Cancelled" };
 
 function TakePage({ id, onBack }: { id: number; onBack: () => void }) {
+  const { ask, dialog } = useAsk();
   const { data, err, reload } = useLoad<Take & { lineList: TLine[] }>(() => axApi("/purchasing/stocktakes/" + id), [id]); const [vals, setVals] = useState<Record<number, string>>({}); const [e2, setE2] = useState(""); const [busy, setBusy] = useState(false); const [note, setNote] = useState(""); const { mode } = useMode();
   if (err) return <div><button className="mb-2 text-sm text-primary underline" onClick={onBack}>All stock takes</button><Notice>{err}</Notice></div>;
   if (!data) return <p className="text-sm text-gray-500" role="status">Loading...</p>;
@@ -237,6 +247,7 @@ function TakePage({ id, onBack }: { id: number; onBack: () => void }) {
   const adv = mode === "advanced";
   return (
     <div>
+      {dialog}
       <button className="mb-2 text-sm text-primary underline" onClick={onBack}>All stock takes</button>
       <PageHead title={data.no} sub={data.scope + " | " + TSTAT[data.status]}>
         {editable && <><Btn kind="plain" type="button" disabled={busy || !Object.keys(vals).length} onClick={save}>Save counts</Btn><Btn type="button" disabled={busy || !!Object.keys(vals).length} onClick={() => run("submit")}>Send for approval</Btn></>}
@@ -279,10 +290,12 @@ function StockTake() {
 
 // ---------------------------------------------------------------- quarantine
 function Quarantine() {
+  const { ask, dialog } = useAsk();
   const { data, err, reload } = useLoad<any[]>(() => axApi("/purchasing/quarantine"), []); const [note, setNote] = useState<Record<number, string>>({}); const [e2, setE2] = useState(""); const [busy, setBusy] = useState(false);
   const decide = async (id: number, decision: string) => { setE2(""); const n = (note[id] || "").trim(); if (!n) return setE2("Write a short note first: why it is released or sent back."); setBusy(true); try { await ask("/purchasing/quarantine/" + id, { decision, note: n }); reload(); } catch (x: any) { if (x.message !== "Not done.") setE2(x.message); } setBusy(false); };
   return (
     <div>
+      {dialog}
       <p className="mb-3 text-sm text-gray-600">Lots that failed the incoming inspection. They cannot be issued. A supervisor releases a lot into stock or sends it back to the supplier (its kg go to zero).</p>
       <Notice>{err}</Notice><Notice>{e2}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (

@@ -104,7 +104,7 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 - Order text parser: one product per line, dates as `2026-12-30`, `30/12/2026` or `30 December 2026`. It does not read a mailbox.
 - The delivery quote on the order form is "if every machine is free". The planner gives the real finish.
 - Group tag on orders is stored only; the planner does not group by it yet.
-- Hold checks cover lots, units and orders. A held machine or job start is not blocked yet.
+- Hold checks cover lots, units and orders: a held lot cannot be issued, a held unit or order cannot be dispatched, and a held job or order cannot be started on the tablet. A held machine is not blocked yet.
 - The skills check (`/hr/skills/check`) is not yet wired into the tablet or planner.
 - Estimates still to confirm with Antex: yarn recipes and prices, beam yield (20,000 m placeholder), waste target (3%), days of cover (21), inspection limits, loom head counts, tare weights.
 - Backups are files on the server disk. On a host with a temporary disk, copy them off the machine (the Friday browser backup does this).

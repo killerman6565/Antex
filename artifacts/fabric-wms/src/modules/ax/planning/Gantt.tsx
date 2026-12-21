@@ -67,8 +67,8 @@ export default function Gantt({ board, jobs, pack, zoom, hideIdle, selectedId, c
           <div className="sticky left-0 z-40 flex items-end border-r border-gray-300 bg-gray-50 px-2 pb-1 text-xs font-semibold text-gray-600" style={{ width: LABEL_W, minWidth: LABEL_W }}>Machine</div>
           <div className="relative flex" style={{ width }}>
             {days.map((d, i) => { const dow = (axis.startDow + i) % 7, weekend = dow === 0 || dow === 6, isToday = d === today; return (
-              <div key={d} className={"border-r border-gray-200 py-1 text-center text-[11px] leading-tight " + (weekend ? "bg-gray-100 text-gray-500" : "text-gray-700") + (isToday ? " bg-green-50 font-bold text-green-800" : "")} style={{ width: axis.dayW, minWidth: axis.dayW }}>
-                {zoom === "day" ? <>{shortDay(d)}</> : <><div className="text-[9px] uppercase text-gray-400">{dow === 1 || i === 0 ? new Date(d + "T00:00:00Z").toLocaleDateString("en-ZA", { timeZone: "UTC", month: "short" }) : ""}</div>{Number(d.slice(8))}</>}
+              <div key={d} className={"border-r border-gray-200 py-1 text-center text-xs leading-tight " + (weekend ? "bg-gray-100 text-gray-500" : "text-gray-700") + (isToday ? " bg-green-50 font-bold text-green-800" : "")} style={{ width: axis.dayW, minWidth: axis.dayW }}>
+                {zoom === "day" ? <>{shortDay(d)}</> : <><div className="text-xs uppercase text-muted-foreground">{dow === 1 || i === 0 ? new Date(d + "T00:00:00Z").toLocaleDateString("en-ZA", { timeZone: "UTC", month: "short" }) : ""}</div>{Number(d.slice(8))}</>}
               </div>); })}
           </div>
         </div>
@@ -80,14 +80,14 @@ export default function Gantt({ board, jobs, pack, zoom, hideIdle, selectedId, c
               return (
                 <div key={m.code} className="flex border-b border-gray-100" style={{ height: h }}>
                   <div className={"sticky left-0 z-20 flex flex-col justify-center border-r border-gray-300 px-2 " + (down ? "bg-red-50" : "bg-white")} style={{ width: LABEL_W, minWidth: LABEL_W }}>
-                    <div className="flex items-center gap-1 text-xs font-semibold">{m.code}{m.kind === "prep" && <span className="rounded bg-gray-200 px-1 text-[10px] font-medium text-gray-700">prep</span>}{down && <span className="rounded bg-red-600 px-1 text-[10px] font-medium text-white">Down</span>}</div>
-                    <div className="truncate text-[10px] text-gray-500" title={m.name}>{m.name}</div>
+                    <div className="flex items-center gap-1 text-xs font-semibold">{m.code}{m.kind === "prep" && <span className="rounded bg-gray-200 px-1 text-xs font-medium text-gray-700">prep</span>}{down && <span className="rounded bg-red-600 px-1 text-xs font-medium text-white">Down</span>}</div>
+                    <div className="truncate text-xs text-gray-500" title={m.name}>{m.name}</div>
                   </div>
                   <div className={"relative " + (over === m.code ? "ring-2 ring-inset ring-primary" : "")} style={{ width, ...rowBackground(axis, cal || { minutesPerDay: 552, workDays: 5, dayStart: "07:00" }, zoom === "day") }}
                     onDragOver={(e) => { if (canDrag) { e.preventDefault(); setOver(m.code); } }} onDragLeave={() => setOver("")} onDrop={(e) => canDrag && dropOn(e, m)}>
                     {down && <div className="absolute inset-0 flex items-center px-3 text-xs font-medium text-red-800" style={{ background: "repeating-linear-gradient(45deg,rgba(220,38,38,.14) 0 6px,rgba(220,38,38,.04) 6px 12px)" }}>Marked down: no work is planned here until it is working again.</div>}
                     {(board.blocks || []).filter((b) => b.machine === m.code).map((b) => { const bl = Math.max(0, xOf(axis, b.startsAt)), br = Math.min(width, xOf(axis, b.endsAt)); if (br <= bl) return null; const word = b.kind === "service" ? "Service" : b.kind === "shutdown" ? "Shutdown" : "Planned stop"; return (
-                      <div key={"blk" + b.id} className="absolute inset-y-0 z-[5] flex items-center overflow-hidden border-x-2 border-slate-700 px-1 text-[10px] font-bold text-slate-900" style={{ left: bl, width: Math.max(6, br - bl), background: "repeating-linear-gradient(135deg,#cbd5e1 0 6px,#94a3b8 6px 12px)" }} title={word + (b.note ? ": " + b.note : "") + " (" + fmtDateTime(b.startsAt) + " to " + fmtDateTime(b.endsAt) + "). No work is planned on this machine then."} role="img" aria-label={word + " on " + m.code + (b.note ? ", " + b.note : "")}><span className="truncate">⛭ {word}{b.note ? ": " + b.note : ""}</span></div>); })}
+                      <div key={"blk" + b.id} className="absolute inset-y-0 z-[5] flex items-center overflow-hidden border-x-2 border-slate-700 px-1 text-xs font-bold text-slate-900" style={{ left: bl, width: Math.max(6, br - bl), background: "repeating-linear-gradient(135deg,#cbd5e1 0 6px,#94a3b8 6px 12px)" }} title={word + (b.note ? ": " + b.note : "") + " (" + fmtDateTime(b.startsAt) + " to " + fmtDateTime(b.endsAt) + "). No work is planned on this machine then."} role="img" aria-label={word + " on " + m.code + (b.note ? ", " + b.note : "")}><span className="truncate">⛭ {word}{b.note ? ": " + b.note : ""}</span></div>); })}
                     {mj.map((j) => {
                       const left = Math.max(0, xOf(axis, j.plannedStart!)), right = Math.min(width, xOf(axis, j.plannedEnd || j.plannedStart!)), w = Math.max(8, right - left), prep = j.kind === "prep";
                       const movable = canDrag && MOVABLE.includes(j.status), c = RISK_COLOUR[j.risk], top = (st.sub.get(j.id) || 0) * SUB_H + (prep ? 14 : 4), label = [j.customer, fmtM(j.metres)].filter(Boolean).join(" · ");
@@ -98,14 +98,14 @@ export default function Gantt({ board, jobs, pack, zoom, hideIdle, selectedId, c
                           onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover({ j, x: Math.max(8, r.left), y: r.bottom + 4 }); }} onMouseLeave={() => setHover(null)}
                           onFocus={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover({ j, x: Math.max(8, r.left), y: r.bottom + 4 }); }} onBlur={() => setHover(null)}
                           onClick={() => onSelect(j)}
-                          className={"absolute overflow-hidden rounded text-left text-[11px] leading-tight text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 " + (movable ? "cursor-grab" : "cursor-pointer") + (selectedId === j.id ? " ring-2 ring-gray-900" : "")}
+                          className={"absolute overflow-hidden rounded text-left text-xs leading-tight text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 " + (movable ? "cursor-grab" : "cursor-pointer") + (selectedId === j.id ? " ring-2 ring-gray-900" : "")}
                           style={{ ...tileStyle(j), left, width: w, top, height: prep ? 20 : SUB_H - 6 }}>
                           {j.status === "running" || j.status === "stopped" ? <span className="absolute inset-y-0 left-0" style={{ width: j.pct + "%", background: c + "55" }} aria-hidden="true" /> : null}
                           <span className="relative flex h-full items-center gap-1 px-1">
-                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: c }} aria-hidden="true">{GLYPH[j.risk]}</span>
-                            {prep && <span className="shrink-0 rounded bg-gray-700 px-1 text-[9px] font-bold uppercase text-white">{(j.prepType || "prep").slice(0, 4)}</span>}
-                            {j.status === "stopped" && <span className="shrink-0 rounded bg-red-600 px-1 text-[9px] font-bold uppercase text-white">■ Stop</span>}
-                            {j.status === "running" && <span className="shrink-0 text-[10px]" aria-hidden="true">▶</span>}
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: c }} aria-hidden="true">{GLYPH[j.risk]}</span>
+                            {prep && <span className="shrink-0 rounded bg-gray-700 px-1 text-xs font-bold uppercase text-white">{(j.prepType || "prep").slice(0, 4)}</span>}
+                            {j.status === "stopped" && <span className="shrink-0 rounded bg-red-600 px-1 text-xs font-bold uppercase text-white">■ Stop</span>}
+                            {j.status === "running" && <span className="shrink-0 text-xs" aria-hidden="true">▶</span>}
                             <span className="min-w-0 flex-1 truncate"><span className="font-semibold">{label}</span>{!prep && <span className="block truncate text-gray-600">{j.productCode}{j.heads > 1 ? " · " + j.heads + " heads" : ""}</span>}</span>
                           </span>
                         </button>);
@@ -114,7 +114,7 @@ export default function Gantt({ board, jobs, pack, zoom, hideIdle, selectedId, c
                 </div>);
             })}
           </div>); })}
-        <div className="pointer-events-none absolute z-20 w-0.5 bg-red-500" style={{ left: LABEL_W + nowX, top: 0, bottom: 0 }} aria-hidden="true"><span className="sticky top-8 -ml-3 block rounded bg-red-500 px-1 text-[10px] font-bold text-white">Now</span></div>
+        <div className="pointer-events-none absolute z-20 w-0.5 bg-red-500" style={{ left: LABEL_W + nowX, top: 0, bottom: 0 }} aria-hidden="true"><span className="sticky top-8 -ml-3 block rounded bg-red-500 px-1 text-xs font-bold text-white">Now</span></div>
       </div>
       {hover && <JobHover j={hover.j} pack={pack} all={jobs} x={hover.x} y={hover.y} />}
     </div>

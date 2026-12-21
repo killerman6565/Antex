@@ -204,7 +204,7 @@ router.get("/scorecard", view, async (req, res) => {
   try {
     const to = dayStr(req.query.to) || saToday(); const from = dayStr(req.query.from) || addDays(to, -179);
     const pos = await query(`SELECT p.id, p.no, p.supplier, to_char(p.expected, 'YYYY-MM-DD') AS expected, p.sent_at AS "sentAt", (SELECT coalesce(sum(qty_kg),0)::float FROM ax_po_lines l WHERE l.po_id = p.id) AS ordered
-      FROM ax_purchase_orders p WHERE p.status IN ('sent','part','received') AND p.created_at >= $1::date AND p.created_at < ($2::date + 1)`, [from, to]);
+      FROM ax_purchase_orders p WHERE p.status IN ('sent','part','received') AND p.created_at >= $1::date::timestamp AT TIME ZONE 'Africa/Johannesburg' AND p.created_at < ($2::date + 1)::timestamp AT TIME ZONE 'Africa/Johannesburg'`, [from, to]);
     const rec = pos.length ? await query(`SELECT r.po_id, r.kg::float AS kg, to_char(r.received_at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, l.inspection AS "lotInsp" FROM ax_po_receipts r LEFT JOIN ax_mat_lots l ON l.id = r.lot_id WHERE r.po_id = ANY($1::int[]) ORDER BY r.id`, [pos.map((p: any) => p.id)]) : [];
     const sups = await query("SELECT name, lead_days AS \"leadDays\", rating FROM ax_suppliers");
     const by = new Map<string, any>();

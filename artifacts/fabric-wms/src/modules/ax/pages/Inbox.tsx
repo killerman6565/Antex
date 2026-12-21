@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
+import { useConfirm } from "@/components/confirm";
 import { PageHead, Btn, Card, Notice, Field, inputCls, useLoad } from "@/components/erp";
 import { axApi, send, ago, fmtDateTime, useQueryParam } from "../shared";
 import { Advanced, useMode } from "../mode";
@@ -32,12 +33,13 @@ export default function Inbox() {
 }
 
 function Row({ i, onChange }: { i: Item; onChange: () => void }) {
-  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [body, setBody] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [body, setBody] = useState<string | null>(null); const { ask: sure, dialog } = useConfirm();
   const p = i.parsed; const waiting = i.status === "new" && Date.now() - new Date(i.receivedAt).getTime() > 864e5;
-  const dismiss = async () => { if (!confirm("Dismiss this request? It stays in the Dismissed list.")) return; setBusy(true); try { await axApi("/inbox/" + i.id + "/dismiss", send("POST", {})); onChange(); } catch (e: any) { setMsg(e.message); } setBusy(false); };
+  const dismiss = async () => { if (!(await sure({ title: "Dismiss this request?", body: "It stays in the Dismissed list.", confirm: "Dismiss request", cancel: "Keep request" }))) return; setBusy(true); try { await axApi("/inbox/" + i.id + "/dismiss", send("POST", {})); onChange(); } catch (e: any) { setMsg(e.message); } setBusy(false); };
   const show = async () => { if (body !== null) { setBody(null); return; } try { setBody((await axApi("/inbox/" + i.id)).body || ""); } catch (e: any) { setMsg(e.message); } };
   return (
     <li className={"rounded-lg border bg-white p-3 " + (waiting ? "border-amber-400" : "border-gray-200")}>
+      {dialog}
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="font-medium">{i.subject || "(no subject)"}</div>

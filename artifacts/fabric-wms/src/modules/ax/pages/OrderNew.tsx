@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { useConfirm } from "@/components/confirm";
 import { PageHead, Btn, Card, Notice, Field, inputCls } from "@/components/erp";
 import { ProductBox, type Product } from "../orders/ProductBox";
 import { axApi, send, useLookups, fmtNum, fmtM, minutesText, todaySA } from "../shared";
@@ -49,7 +50,7 @@ function QuoteLine({ line }: { line: Line }) {
 }
 
 export default function OrderNew(_p: any) {
-  const [, go] = useLocation();
+  const [, go] = useLocation(); const { ask: sure, dialog } = useConfirm();
   const [stock, setStock] = useState(false);
   const [customer, setCustomer] = useState(""); const [custOpts, setCustOpts] = useState<string[]>([]); const [custOpen, setCustOpen] = useState(false);
   const [po, setPo] = useState(""); const [due, setDue] = useState(""); const [notes, setNotes] = useState("");
@@ -138,9 +139,9 @@ export default function OrderNew(_p: any) {
     if (!stock && !customer.trim()) { setErr("Choose a customer, or tick Stock order."); return; }
     if (!used.length) { setErr("Add at least one line."); return; }
     if (badKeys.size) { setErr("Every line needs a product from the list and metres above zero. Lines to fix are marked in red."); return; }
-    if (due && due < todaySA() && !window.confirm("The due date is in the past. Save anyway?")) return;
+    if (due && due < todaySA() && !(await sure({ title: "The due date is in the past", body: "Save the order anyway?", confirm: "Save anyway", cancel: "Change the date" }))) return;
     setBusy(true);
-    if (!stock && po.trim()) { try { const d = await axApi<{ no: string }[]>("/orders/duplicate?customer=" + encodeURIComponent(customer.trim()) + "&po=" + encodeURIComponent(po.trim())); if (d.length && !window.confirm("There is already an order with this customer and PO number (" + d.map((x) => x.no).join(", ") + "). Save another one anyway?")) { setBusy(false); return; } } catch { /* the check is a help, not a gate */ } }
+    if (!stock && po.trim()) { try { const d = await axApi<{ no: string }[]>("/orders/duplicate?customer=" + encodeURIComponent(customer.trim()) + "&po=" + encodeURIComponent(po.trim())); if (d.length && !(await sure({ title: "This PO number is already on an order", body: "Customer and PO match " + d.map((x) => x.no).join(", ") + ". Save another one anyway?", confirm: "Save another", cancel: "Do not save" }))) { setBusy(false); return; } } catch { /* the check is a help, not a gate */ } }
     try {
       const r = await axApi<{ id: number; no: string }>("/orders", send("POST", { customer: stock ? "" : customer.trim(), stockOrder: stock, po: po.trim(), due: due || null, notes: notes.trim(), source: source.current, lines: used.map((l) => ({ productCode: l.product!.code, qty: Number(l.qty), notes: l.note.trim(), groupTag: l.group.trim(), customerCode: l.product!.alias || "" })) }));
       let left = "";
@@ -199,7 +200,7 @@ export default function OrderNew(_p: any) {
               <div className="grid items-center gap-2 lg:grid-cols-[1.5rem_minmax(11rem,1.3fr)_1.5fr_8rem_9rem_7rem_auto]">
                 <div className="pb-2 text-sm text-gray-500">{n + 1}</div>
                 <div aria-label="Product"><ProductBox customer={adv && !stock ? customer.trim() : undefined} id={l.key} code={l.code} product={l.product} autoFocus={n === 0} onCode={(s) => set(l.key, { code: s, product: null })} onPick={(p) => { set(l.key, { product: p, code: p.code, candidates: undefined, hint: "" }); setTimeout(() => (document.querySelector('[data-line="' + l.key + '"][data-role="qty"]') as HTMLElement | null)?.focus(), 30); }} /></div>
-                <div className="truncate text-sm text-gray-800">{l.product?.name || <span className="text-gray-400">Pick a product</span>}</div>
+                <div className="truncate text-sm text-gray-800">{l.product?.name || <span className="text-muted-foreground">Pick a product</span>}</div>
                 <div>
                   <input data-line={l.key} data-role="qty" type="number" min="0" step="any" inputMode="decimal" className={inputCls} value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} aria-label={"Quantity (" + (l.product?.unit || "m") + ")"} />

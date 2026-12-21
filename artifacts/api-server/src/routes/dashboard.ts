@@ -1,26 +1,31 @@
 import { monthOfDateText } from "../lib/saTime.js";
 import { Router, type IRouter } from "express";
-import { rollsDb, historyDb, discrepanciesDb, transfersDb, pricingDb, statusOf } from "../lib/stores/index.js";
+import { rollsDb, historyDb, pricingDb } from "../lib/stores/index.js";
+import { query } from "../lib/pg.js";
 
 const router: IRouter = Router();
 
+// The top bar badge and the stores dashboard read this on every module switch, so it is worked out by the database (one pass over the roll columns, three small queries) and never by reading every roll
+// into the server. The conditions are the ones statusOf() and the old per-roll loop used: low or depleted is remain <= 0 or under 20% of the roll length.
 router.get("/dashboard/metrics", async (req, res): Promise<void> => {
   try {
-    const [allRolls, allDiscs, allTransfers] = await Promise.all([rollsDb.getAll(), discrepanciesDb.getAll(), transfersDb.getAll()]);
     const rawThreshold = (req.query as Record<string, string>).lowThreshold;
-    const lowThreshold = rawThreshold ? parseFloat(rawThreshold) : 500;
-    const totalRolls = allRolls.length;
-    const activeRolls = allRolls.filter(r => r.remain > 0).length;
-    const totalMetres = allRolls.reduce((a, r) => a + r.remain, 0);
-    const cmtRolls = allRolls.filter(r => r.cat === "CMT" && r.remain > 0).length;
-    const stockRolls = allRolls.filter(r => r.cat === "STOCK" && r.remain > 0).length;
-    const remnantRolls = allRolls.filter(r => r.cat === "REMNANT" && r.remain > 0).length;
-    const lowOrDepletedRolls = allRolls.filter(r => statusOf(r.remain, r.len) !== "ok").length;
-    const depletedRolls = allRolls.filter(r => r.remain <= 0).length;
-    const lowRolls = allRolls.filter(r => r.remain > 0 && r.remain < lowThreshold).length;
-    const openDiscrepancies = allDiscs.filter(d => d.status === "OPEN").length;
-    const stockValue = allRolls.reduce((a, r) => a + r.remain * r.cost, 0);
-    res.json({ totalRolls, activeRolls, totalMetres: parseFloat(totalMetres.toFixed(1)), cmtRolls, stockRolls, remnantRolls, lowOrDepletedRolls, depletedRolls, lowRolls, openDiscrepancies, stockValue: parseFloat(stockValue.toFixed(2)), totalTransfers: allTransfers.length });
+    const asked = rawThreshold ? parseFloat(rawThreshold) : 500;
+    const lowThreshold = Number.isFinite(asked) ? asked : null; // a threshold that is not a number matches nothing, as before
+    const [[t], [d], [x]] = await Promise.all([
+      query(
+        `SELECT count(*) AS total, count(*) FILTER (WHERE remain > 0) AS active, COALESCE(sum(remain), 0) AS metres,
+                count(*) FILTER (WHERE cat = 'CMT' AND remain > 0) AS cmt, count(*) FILTER (WHERE cat = 'STOCK' AND remain > 0) AS stock, count(*) FILTER (WHERE cat = 'REMNANT' AND remain > 0) AS remnant,
+                count(*) FILTER (WHERE remain <= 0 OR (len > 0 AND remain / len < 0.2)) AS low_or_depleted, count(*) FILTER (WHERE remain <= 0) AS depleted,
+                count(*) FILTER (WHERE remain > 0 AND remain < $1::float8) AS low,
+                COALESCE(sum(remain * CASE WHEN data->>'cost' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (data->>'cost')::float8 ELSE 0 END), 0) AS value
+           FROM rolls`,
+        [lowThreshold],
+      ),
+      query("SELECT count(*) AS n FROM discrepancies WHERE status = 'OPEN'"),
+      query("SELECT count(*) AS n FROM transfers"),
+    ]);
+    res.json({ totalRolls: Number(t.total), activeRolls: Number(t.active), totalMetres: parseFloat(Number(t.metres).toFixed(1)), cmtRolls: Number(t.cmt), stockRolls: Number(t.stock), remnantRolls: Number(t.remnant), lowOrDepletedRolls: Number(t.low_or_depleted), depletedRolls: Number(t.depleted), lowRolls: Number(t.low), openDiscrepancies: Number(d.n), stockValue: parseFloat(Number(t.value).toFixed(2)), totalTransfers: Number(x.n) });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 

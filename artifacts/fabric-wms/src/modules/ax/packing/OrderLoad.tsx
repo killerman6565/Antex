@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
+import { useConfirm } from "@/components/confirm";
 import { Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, fmtM, useQueryParam } from "../shared";
 import { printDeliveryNote, type DispatchDoc } from "../labels";
@@ -33,6 +34,7 @@ export default function OrderLoad({ onDone }: { onDone: () => void }) {
 }
 
 function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: () => void }) {
+  const { ask: sure, dialog } = useConfirm();
   const d = useLoad<Load>(() => axApi("/dispatch/order/" + id), [id]);
   const [ticked, setTicked] = useState<Set<number>>(new Set()); const [scan, setScan] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ mode: "delivery", address: "", courier: "", vehicle: "", driver: "", waybill: "", note: "" });
@@ -56,7 +58,7 @@ function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: ()
       const doc = await axApi<DispatchDoc & { id: number }>("/dispatch/" + r.id); setMade(doc); setTicked(new Set()); d.reload(); onDone();
       if (!printDeliveryNote(doc)) setErr("The delivery note was saved but did not print (a pop-up was blocked). Press Print delivery note.");
     } catch (e: any) {
-      if (e.body?.needsConfirm && window.confirm(e.message)) { setBusy(false); void make(true); return; }
+      if (e.body?.needsConfirm && await sure({ title: "Continue?", body: e.message, confirm: "Go ahead", cancel: "Stop" })) { setBusy(false); void make(true); return; }
       setErr(e.message);
     } finally { setBusy(false); }
   };
@@ -64,6 +66,7 @@ function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: ()
   if (!data) return <p className="text-sm text-gray-500">Loading...</p>;
   return (
     <div>
+      {dialog}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><b>{data.order.no}</b> for {data.order.customer}{data.order.po ? ", PO " + data.order.po : ""}{data.order.due ? ", due " + data.order.due : ""}</div><div className="flex gap-2"><Link href={"/orders/" + data.order.id} className="rounded border border-gray-300 px-3 py-2 text-sm">Open the order</Link><Btn kind="plain" onClick={back}>Choose another order</Btn></div></div>
       {data.orderHold ? <div role="alert" className="mb-2 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900">This order is on quality hold: {data.orderHold}. Nothing can be loaded until a supervisor releases it.</div> : null}
       <Notice>{err}</Notice>
@@ -85,7 +88,7 @@ function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: ()
           </ul>
         </div>
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Collection or delivery">{[["delivery", "We deliver"], ["collection", "Customer collects"]].map(([k, n]) => <button key={k} type="button" aria-pressed={f.mode === k} className={"min-h-[44px] rounded border-2 px-3 text-sm font-semibold " + (f.mode === k ? "border-primary bg-primary text-white" : "border-gray-300")} onClick={() => setF({ ...f, mode: k })}>{n}</button>)}</div>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Collection or delivery">{[["delivery", "We deliver"], ["collection", "Customer collects"]].map(([k, n]) => <button key={k} type="button" aria-pressed={f.mode === k} className={"min-h-[44px] pointer-coarse:min-h-12 rounded border-2 px-3 text-sm font-semibold " + (f.mode === k ? "border-primary bg-primary text-white" : "border-gray-300")} onClick={() => setF({ ...f, mode: k })}>{n}</button>)}</div>
           {f.mode === "delivery" ? <div><label htmlFor="ol-addr" className="mb-0.5 block text-xs text-gray-500">Delivery address</label><input id="ol-addr" className={inputCls + " h-10"} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div> : null}
           <div className="grid gap-2 sm:grid-cols-2">{([["courier", "Courier"], ["waybill", "Waybill"], ["vehicle", f.mode === "collection" ? "Collecting vehicle" : "Vehicle"], ["driver", f.mode === "collection" ? "Collected by (name)" : "Driver"]] as [keyof typeof f, string][]).map(([k, n]) => <div key={k}><label htmlFor={"ol-" + k} className="mb-0.5 block text-xs text-gray-500">{n}</label><input id={"ol-" + k} className={inputCls + " h-10"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>)}</div>
           <div><label htmlFor="ol-note" className="mb-0.5 block text-xs text-gray-500">Note</label><input id="ol-note" className={inputCls + " h-10"} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>

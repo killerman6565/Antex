@@ -27,7 +27,7 @@ function OneNote({ id }: { id: string }) {
     <div>
       <PageHead title={data ? "Delivery note " + data.no : "Delivery note"} sub={data ? data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
         <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All delivery notes</Link>
-        {data ? <><Btn className="min-h-[44px]" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px]" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
+        {data ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
       </PageHead>
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
@@ -100,7 +100,7 @@ function NewNote() {
       {made ? (
         <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">
           <div className="font-semibold text-green-900">Delivery note {made.no} made for {made.customer}.</div>
-          <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px]" onClick={() => printDeliveryNote(made)}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px]" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
+          <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printDeliveryNote(made)}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
         </div>
       ) : null}
       <div className="mb-6 rounded-2xl p-3" style={{ background: "#f4f6f4" }}>
@@ -115,7 +115,7 @@ function NewNote() {
             <div className="mb-1 flex items-center justify-between"><span className="text-xs font-medium text-gray-500">Boxes and pieces</span>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Scan all {offer.length}</Btn> : null}</div>
             {!avail.data ? <p className="text-sm text-gray-500">Loading...</p> : null}
             <ul className="max-h-96 overflow-auto">
-              {load.map((u) => <li key={u.id} className="flex min-h-[52px] items-center gap-3 border-t border-gray-100 px-1"><span className="flex-1"><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}<span className="ml-2 text-sm text-gray-600">{u.productCode}</span>{u.status === "stock" ? <span className="ml-1 text-xs text-amber-700">(not allocated)</span> : null}</span><span className="whitespace-nowrap tabular-nums">{fmtM(u.metres)}</span><span aria-label="Scanned" className="text-xl font-bold" style={{ color: "#2d7d32" }}>&#10003;</span><button type="button" className="min-h-[44px] rounded border border-gray-300 px-3 text-sm" aria-label={"Take " + u.label + " off the load"} onClick={() => remove(u)}>Remove</button></li>)}
+              {load.map((u) => <li key={u.id} className="flex min-h-[52px] items-center gap-3 border-t border-gray-100 px-1"><span className="flex-1"><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}<span className="ml-2 text-sm text-gray-600">{u.productCode}</span>{u.status === "stock" ? <span className="ml-1 text-xs text-amber-700">(not allocated)</span> : null}</span><span className="whitespace-nowrap tabular-nums">{fmtM(u.metres)}</span><span aria-label="Scanned" className="text-xl font-bold" style={{ color: "#2d7d32" }}>&#10003;</span><button type="button" className="min-h-[44px] pointer-coarse:min-h-12 rounded border border-gray-300 px-3 text-sm" aria-label={"Take " + u.label + " off the load"} onClick={() => remove(u)}>Remove</button></li>)}
               {offer.map((u) => <li key={u.id} className="border-t border-gray-100"><button type="button" className="flex min-h-[52px] w-full items-center gap-3 px-1 text-left text-gray-500 hover:bg-gray-50" onClick={() => add(u)}><span className="flex-1"><b className="font-mono">{u.label}</b>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}<span className="ml-2 text-sm">{u.productCode}{customer ? "" : " · " + u.customer} &middot; {u.orderNo}</span></span><span className="whitespace-nowrap tabular-nums">{fmtM(u.metres)}</span><span className="rounded-full bg-gray-200 px-3 py-1 text-xs font-bold text-gray-700">to scan</span></button></li>)}
               {avail.data && !load.length && !offer.length ? <li className="py-2 text-sm text-gray-500">Nothing in stock{customer ? " for this customer" : ""}.</li> : null}
             </ul>

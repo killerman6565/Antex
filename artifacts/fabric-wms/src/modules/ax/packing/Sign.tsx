@@ -31,7 +31,7 @@ export default function Sign({ dispatchId, already, onSaved }: { dispatchId: num
       <div className="mb-1 text-xs text-gray-500">Signature</div>
       <canvas ref={cv} width={600} height={180} aria-label="Signature box" className="w-full max-w-xl touch-none rounded border-2 border-dashed border-gray-400 bg-white" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drawing.current = false; }} onPointerLeave={() => { drawing.current = false; }} />
       <div className="mt-2 flex flex-wrap items-center gap-2"><Btn kind="plain" onClick={clear}>Clear</Btn><label className="text-sm">Or add a scan of the signed copy <input type="file" accept="image/*,application/pdf" className="block text-sm" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label></div>
-      <Btn className="mt-2 min-h-[44px]" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save the signature"}</Btn>
+      <Btn className="mt-2 min-h-[44px] pointer-coarse:min-h-12" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save the signature"}</Btn>
     </div>
   );
 }

@@ -11,8 +11,8 @@ export function OfflineBanner() {
     <div role="status" className={"no-print flex flex-wrap items-center gap-2 px-4 py-2 text-sm " + (f > 0 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900")} data-testid="offline-banner">
       {!online && <b>No signal.</b>}
       {n > 0 && <span>{n} {n === 1 ? "entry is" : "entries are"} saved on this tablet and will be sent when the signal returns.</span>}
-      {n > 0 && online && <button className="min-h-[36px] rounded border border-amber-700 px-3" onClick={() => void flush()} data-testid="offline-send-now">Send now</button>}
-      {f > 0 && <span>{f} {f === 1 ? "entry was" : "entries were"} refused by the server after waiting. <button className="underline" onClick={clearFailed}>Dismiss</button></span>}
+      {n > 0 && online && <button className="min-h-[48px] rounded border border-amber-700 px-4 font-medium" onClick={() => void flush()} data-testid="offline-send-now">Send now</button>}
+      {f > 0 && <span>{f} {f === 1 ? "entry was" : "entries were"} refused by the server after waiting. <button className="min-h-[48px] px-3 underline" onClick={clearFailed}>Dismiss</button></span>}
       {!online && n === 0 && <span>You can keep working: scores and reasons are kept on the tablet.</span>}
     </div>
   );

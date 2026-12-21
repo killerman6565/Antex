@@ -1,5 +1,6 @@
 import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
+import { useConfirm } from "@/components/confirm";
 import { Link, useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, useLoad, inputCls, fmtDate } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
@@ -26,7 +27,7 @@ function Bar({ value, total, label }: { value: number; total: number; label: str
 }
 
 export default function OrderDetail({ id }: { id: string }) {
-  const [, go] = useLocation();
+  const [, go] = useLocation(); const { ask: sure, dialog } = useConfirm();
   const { deptName } = useLookups();
   const d = useLoad<Detail>(() => axApi("/orders/" + id), [id]);
   const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false);
@@ -58,8 +59,8 @@ export default function OrderDetail({ id }: { id: string }) {
     if (!(Number(adding.qty) > 0)) { setErr("A quantity above zero is required."); return; }
     if (await run(() => axApi("/orders/" + o.id + "/lines", send("POST", { productCode: adding.product!.code, qty: Number(adding.qty), notes: adding.note.trim() })), "Line added. A job is waiting in its department's queue.")) setAdding(null);
   };
-  const cancelLine = (l: LineV) => { if (window.confirm("Cancel line " + l.lineNo + " (" + l.productCode + ")? Jobs that have not started are cancelled. This cannot be undone.")) void run(() => axApi("/orders/lines/" + l.id, send("PUT", { cancelled: true })), "Line cancelled."); };
-  const cancelOrder = () => { if (o && window.confirm("Cancel order " + o.no + "? Every job that has not started is cancelled. This cannot be undone.")) void run(() => axApi("/orders/" + o.id, send("PUT", { cancel: true })), "Order cancelled."); };
+  const cancelLine = async (l: LineV) => { if (await sure({ title: "Cancel line " + l.lineNo + " (" + l.productCode + ")?", body: "Jobs that have not started are cancelled. This cannot be undone.", confirm: "Cancel line " + l.lineNo, cancel: "Keep line", danger: true })) void run(() => axApi("/orders/lines/" + l.id, send("PUT", { cancelled: true })), "Line cancelled."); };
+  const cancelOrder = async () => { if (o && await sure({ title: "Cancel order " + o.no + "?", body: "Every job that has not started is cancelled. This cannot be undone.", confirm: "Cancel order " + o.no, cancel: "Keep order", danger: true })) void run(() => axApi("/orders/" + o.id, send("PUT", { cancel: true })), "Order cancelled."); };
 
   const print = () => {
     if (!o) return;
@@ -81,6 +82,7 @@ export default function OrderDetail({ id }: { id: string }) {
 
   return (
     <div className="p-4">
+      {dialog}
       <PageHead title={"Order " + o.no} sub={(o.stockOrder ? "Stock order" : o.customer) + (o.po ? ", PO " + o.po : "") + ". Entered " + fmtDateTime(o.createdAt) + (o.createdBy ? " by " + o.createdBy : "") + "."}>
         <Btn kind="plain" onClick={() => go("/orders")}>All orders</Btn>
         <Btn kind="plain" onClick={print}>Print summary</Btn>

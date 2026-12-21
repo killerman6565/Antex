@@ -232,7 +232,7 @@ router.post("/inspections", stock, async (req, res) => {
 });
 
 // ------------------------------------------------------------------ non-conformance and corrective action
-const NCR_COLS = `source, where_at AS "where", dept, product_code AS "productCode", order_no AS "orderNo", preventive, (status <> 'closed' AND due IS NOT NULL AND due < CURRENT_DATE) AS overdue, id, no, target_kind AS "targetKind", target_id AS "targetId", target_label AS "targetLabel", description, severity, status, root_cause AS "rootCause", action, owner, due, complaint_id AS "complaintId", raised_by AS "raisedBy", raised_at AS "raisedAt", closed_by AS "closedBy", closed_at AS "closedAt", close_note AS "closeNote"`;
+const NCR_COLS = `source, where_at AS "where", dept, product_code AS "productCode", order_no AS "orderNo", preventive, (status <> 'closed' AND due IS NOT NULL AND due < (now() AT TIME ZONE 'Africa/Johannesburg')::date) AS overdue, id, no, target_kind AS "targetKind", target_id AS "targetId", target_label AS "targetLabel", description, severity, status, root_cause AS "rootCause", action, owner, due, complaint_id AS "complaintId", raised_by AS "raisedBy", raised_at AS "raisedAt", closed_by AS "closedBy", closed_at AS "closedAt", close_note AS "closeNote"`;
 router.get("/ncrs", view, async (req, res) => {
   try { const st = text(req.query.status, 10); res.json(await query("SELECT " + NCR_COLS + " FROM ax_ncrs WHERE ($1 = '' OR status = $1) AND ($1 <> '' OR $2::boolean OR status <> 'closed') ORDER BY id DESC LIMIT 300", [st, text(req.query.all) === "1"])); } catch (e) { fail(res, e); }
 });
@@ -282,7 +282,7 @@ router.post("/complaints", edit, async (req, res) => {
       if (unit) { const u = (await q("SELECT label, customer, order_no FROM ax_units WHERE upper(label) = $1", [unit]))[0]; if (!u) throw bad("There is no box or spool with the label " + unit + "."); unit = u.label; customer = customer || u.customer; orderNo = orderNo || u.order_no; }
       if (!customer) throw bad("Say which customer complained.");
       const no = await nextDocNo("CC", q, 5);
-      const c = (await q("INSERT INTO ax_complaints (no, customer, order_no, unit_label, description, received_at, raised_by) VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, CURRENT_DATE),$7) RETURNING id, no", [no, customer, orderNo, unit, mustText(b.description, "Describe the complaint.", 500), dayStr(b.receivedAt), who]))[0];
+      const c = (await q("INSERT INTO ax_complaints (no, customer, order_no, unit_label, description, received_at, raised_by) VALUES ($1,$2,$3,$4,$5,COALESCE($6::date, (now() AT TIME ZONE 'Africa/Johannesburg')::date),$7) RETURNING id, no", [no, customer, orderNo, unit, mustText(b.description, "Describe the complaint.", 500), dayStr(b.receivedAt), who]))[0];
       await event("quality", who, "Complaint " + no + " from " + customer + ": " + text(b.description, 120), {}, q);
       return c;
     });

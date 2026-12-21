@@ -69,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50" onClick={() => this.setState({ error: null })}>Try again</button>
           <button className="rounded px-3 py-1.5 text-sm text-white" style={{ background: "hsl(var(--primary))" }} onClick={() => window.location.reload()}>Reload</button>
         </div>
-        {!stale && <div className="mt-3 break-words text-[11px] text-gray-400">{String(this.state.error.message).slice(0, 160)}</div>}
+        {!stale && <div className="mt-3 break-words text-xs text-muted-foreground">{String(this.state.error.message).slice(0, 160)}</div>}
       </div>
     );
   }

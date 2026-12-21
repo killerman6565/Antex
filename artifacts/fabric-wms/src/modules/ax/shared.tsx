@@ -23,7 +23,8 @@ export const ago = (s?: string | null) => { if (!s) return ""; const m = Math.ma
 export const todaySA = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 
 // ---------------------------------------------------------------- risk colours (one meaning everywhere: green on track, amber at risk, red late, grey no date)
-export const RISK_COLOUR: Record<Risk, string> = STATUS_COLOUR as Record<Risk, string>;
+// The shared status colours (lib/production-calc) are 2.3 to 4.4 : 1 on white for amber, green and grey, too light for the words they colour; these are darker versions of the same hues (5.3, 5.1 and 5.3 : 1). Late red is unchanged.
+export const RISK_COLOUR: Record<Risk, string> = { ...(STATUS_COLOUR as Record<Risk, string>), on_track: "#267a50", at_risk: "#956400", no_date: "#6b6b6b" };
 // no_date also means "not planned yet" (no predicted finish), so "No due date" was wrong for an order that has a due date
 export const RISK_WORD: Record<Risk, string> = { ...(STATUS_WORD as Record<Risk, string>), no_date: "No plan yet" };
 export function RiskPill({ risk }: { risk: Risk }) {

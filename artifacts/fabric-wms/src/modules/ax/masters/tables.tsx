@@ -29,7 +29,7 @@ export function Machines({ lk, reloadLk }: Props) {
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <Table head={["Machine", "Department", "Kind", "Heads", "Status", "Active", ""]} empty="No machine matches.">
           {rows.map((m) => (
-            <tr key={m.code} className={"border-t border-gray-100 " + (m.active ? "" : "text-gray-400")}>
+            <tr key={m.code} className={"border-t border-gray-100 " + (m.active ? "" : "text-muted-foreground")}>
               <td className={td}><div className="font-medium">{m.code}</div><div className="text-xs text-gray-500">{m.name}</div></td><td className={td}>{lk.departments.find((d) => d.key === m.dept)?.name || m.dept}</td><td className={td}>{m.kind}</td>
               <td className={tdn}>{m.heads}{headsEst(m) && <Est />}</td>
               <td className={td}>{m.status === "down" ? <span className="text-xs font-medium text-red-700"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Down{m.notes ? ": " + m.notes : ""}</span> : "OK"}</td><td className={td}>{m.active ? "Yes" : "No"}</td>
@@ -216,7 +216,7 @@ function ReasonRow({ r, lk, onSaved }: { r: Reason; lk: Lookups; onSaved: () => 
   const [f, setF] = useState({ name: r.name, dept: r.dept, offStandard: r.offStandard, active: r.active, depts: (r as Reason & { depts?: string[] }).depts || [] }); const s = useSaver();
   const save = () => s.run(async () => { if (!f.name.trim()) throw new Error("A reason needs a name."); await axApi("/reasons/" + r.id, send("PUT", { name: f.name.trim(), dept: f.dept, offStandard: f.offStandard, active: f.active, ...(r.kind === "reject" ? { depts: f.depts } : {}) })); onSaved(); });
   return (
-    <tr className={"border-t border-gray-100 " + (r.active ? "" : "text-gray-400")}>
+    <tr className={"border-t border-gray-100 " + (r.active ? "" : "text-muted-foreground")}>
       <td className={td}><input aria-label="Reason" className={inputCls + " !w-56"} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />{s.err && <div className="text-xs text-red-700" role="alert">{s.err}</div>}</td>
       <td className={td}><select aria-label={"Department for " + r.name} className={inputCls + " !w-40"} value={f.dept} onChange={(e) => setF({ ...f, dept: e.target.value })}><option value="">All departments</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></td>
       <td className={td}>{r.kind === "stop" && <input type="checkbox" aria-label={"Off standard: " + r.name} checked={f.offStandard} onChange={(e) => setF({ ...f, offStandard: e.target.checked })} />}</td>

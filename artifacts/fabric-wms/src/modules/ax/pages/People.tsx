@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
+import { useConfirm } from "@/components/confirm";
 import { PageHead, Btn, Card, Notice, Field, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, send, useLookups, useQueryParam, todaySA, dueDay } from "../shared";
 import { Advanced, useMode } from "../mode";
@@ -15,7 +16,7 @@ export default function People({ tab = "" }: { tab?: string }) {
     <div className="space-y-4">
       <PageHead title="People" sub="Clock numbers and PINs, and in Advanced who is in, who can run what and who works which shift." />
       <div className="flex flex-wrap gap-1" role="tablist" aria-label="People">
-        {TABS.filter((x) => mode === "advanced" || x[0] === "").map(([k, l]) => <Link key={k} href={"/people" + (k ? "/" + k : "")} role="tab" aria-selected={t === k} className={"inline-flex min-h-[44px] items-center rounded-md border px-3 text-sm font-medium " + (t === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</Link>)}
+        {TABS.filter((x) => mode === "advanced" || x[0] === "").map(([k, l]) => <Link key={k} href={"/people" + (k ? "/" + k : "")} role="tab" aria-selected={t === k} className={"inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded-md border px-3 text-sm font-medium " + (t === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</Link>)}
       </div>
       {t === "" && <List />}
       {t !== "" && <Advanced otherwise={<Notice>This part is in Advanced mode. Use the Basic and Advanced switch in the top bar (or under More on a phone).</Notice>}>
@@ -31,22 +32,22 @@ function DeptSelect({ value, onChange, all = true }: { value: string; onChange: 
 }
 
 function List() {
-  const [dept, setDept] = useQueryParam("dept"); const [q, setQ] = useQueryParam("q"); const [msg, setMsg] = useState(""); const [bad, setBad] = useState(""); const [busy, setBusy] = useState("");
+  const [dept, setDept] = useQueryParam("dept"); const [q, setQ] = useQueryParam("q"); const [msg, setMsg] = useState(""); const [bad, setBad] = useState(""); const [busy, setBusy] = useState(""); const { ask: sure, dialog } = useConfirm();
   const { data, err, reload } = useLoad<Person[]>(() => axApi("/people?dept=" + dept), [dept]);
   const rows = (data || []).filter((p) => p.active && (!q || (p.name + " " + p.clock).toLowerCase().includes(q.toLowerCase())));
   const reset = async (p: Person) => {
-    if (!confirm("Reset the PIN for " + p.name + "? They choose a new one the next time they log in on a tablet.")) return;
+    if (!(await sure({ title: "Reset the PIN for " + p.name + "?", body: "They choose a new one the next time they log in on a tablet.", confirm: "Reset PIN", cancel: "Keep PIN" }))) return;
     setBusy(p.clock); setMsg(""); setBad("");
     try { await axApi("/people/" + encodeURIComponent(p.clock), send("PUT", { resetPin: true })); setMsg("PIN reset for " + p.name + "."); reload(); } catch (e: any) { setBad(e.message); } finally { setBusy(""); }
   };
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-3"><DeptSelect value={dept} onChange={setDept} /><Field label="Find by name or clock number"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+      <div className="flex flex-wrap items-end gap-3">{dialog}<DeptSelect value={dept} onChange={setDept} /><Field label="Find by name or clock number"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
       {msg && <Notice kind="ok">{msg}</Notice>}{(bad || err) && <Notice>{bad || err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (
         <Table head={["Clock no.", "Name", "Department", "Shift", "PIN", ""]} empty="Nobody matches.">
           {rows.map((p) => <tr key={p.clock}><td className="font-mono">{p.clock}</td><td>{p.name}</td><td>{p.dept || "-"}</td><td>{p.shift || "-"}</td><td>{p.hasPin ? "Set" : "Not set yet"}</td>
-            <td><Btn kind="plain" className="min-h-[44px]" disabled={busy === p.clock || !p.hasPin} onClick={() => reset(p)}>Reset PIN</Btn></td></tr>)}
+            <td><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" disabled={busy === p.clock || !p.hasPin} onClick={() => reset(p)}>Reset PIN</Btn></td></tr>)}
         </Table>
       )}
       <p className="text-xs text-gray-600">People with no department are set up under Settings, People.</p>
@@ -103,7 +104,7 @@ function Skills() {
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
           <table className="w-full text-sm"><thead><tr className="bg-gray-50 text-left"><th className="p-2">Person</th>{data.skills.map((s) => <th key={s.id} className="p-2">{s.name}</th>)}</tr></thead>
             <tbody>{data.people.map((p) => <tr key={p.clock} className="border-t border-gray-100"><td className="p-2">{p.name}<div className="text-xs text-gray-600">{p.clock}</div></td>
-              {data.skills.map((s) => <td key={s.id} className="p-1"><select aria-label={p.name + ": " + s.name} title={p.dates[s.id] ? "Last changed " + dueDay(p.dates[s.id]!) : ""} className="min-h-[44px] w-full rounded border border-gray-300 bg-white px-1" value={p.levels[s.id] || 0} onChange={(e) => set(p.clock, s.id, Number(e.target.value))}>{data.levels.map((l, i) => <option key={i} value={i}>{i} {l}</option>)}</select></td>)}</tr>)}
+              {data.skills.map((s) => <td key={s.id} className="p-1"><select aria-label={p.name + ": " + s.name} title={p.dates[s.id] ? "Last changed " + dueDay(p.dates[s.id]!) : ""} className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border border-gray-300 bg-white px-1" value={p.levels[s.id] || 0} onChange={(e) => set(p.clock, s.id, Number(e.target.value))}>{data.levels.map((l, i) => <option key={i} value={i}>{i} {l}</option>)}</select></td>)}</tr>)}
               <tr className="border-t-2 border-gray-200 bg-gray-50"><td className="p-2 font-medium">Can work alone</td>{data.coverage.map((c) => <td key={c.skillId} className={"p-2 " + (c.can < 2 ? "font-semibold text-red-700" : "")} title={c.names.join(", ")}>{c.can}{c.can < 2 ? " (risk)" : ""}</td>)}</tr></tbody></table>
         </div>
       )}
@@ -129,7 +130,7 @@ function Roster() {
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
           <table className="w-full text-sm"><thead><tr className="bg-gray-50 text-left"><th className="p-2">Person</th>{data.days.map((d) => <th key={d.day} className="p-2">{new Date(d.day + "T00:00:00Z").toLocaleDateString("en-ZA", { weekday: "short", day: "2-digit", timeZone: "UTC" })}{d.calendar ? " (" + d.calendar.kind + ")" : ""}</th>)}</tr></thead>
             <tbody>{data.people.map((p) => <tr key={p.clock} className="border-t border-gray-100"><td className="p-2">{p.name}<div className="text-xs text-gray-600">{p.clock}</div></td>
-              {p.cells.map((c, i) => <td key={i} className="p-1"><select aria-label={p.name + " on " + data.days[i].day} className={"min-h-[44px] w-full rounded border px-1 " + (c.own ? "border-gray-200 text-gray-600" : "border-primary font-medium")} value={c.shift} onChange={(e) => set(p.clock, data.days[i].day, e.target.value === "" ? "" : e.target.value)}>{data.shifts.map((s) => <option key={s} value={s}>{s}</option>)}{!data.shifts.includes(c.shift) && <option value={c.shift}>{c.shift || "-"}</option>}</select></td>)}</tr>)}</tbody></table>
+              {p.cells.map((c, i) => <td key={i} className="p-1"><select aria-label={p.name + " on " + data.days[i].day} className={"min-h-[44px] pointer-coarse:min-h-12 w-full rounded border px-1 " + (c.own ? "border-gray-200 text-gray-600" : "border-primary font-medium")} value={c.shift} onChange={(e) => set(p.clock, data.days[i].day, e.target.value === "" ? "" : e.target.value)}>{data.shifts.map((s) => <option key={s} value={s}>{s}</option>)}{!data.shifts.includes(c.shift) && <option value={c.shift}>{c.shift || "-"}</option>}</select></td>)}</tr>)}</tbody></table>
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "@/components/confirm";
 import { Btn, Field, Notice, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, send } from "../shared";
 import type { Lookups } from "../types";
@@ -21,7 +22,7 @@ export function People({ lk }: { lk: Lookups }) {
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <Table head={["Clock no.", "Name", "Department", "Role", "Language", "Shift", "PIN", "Active", ""]} empty="No one matches.">
-          {rows.map((p) => <tr key={p.clock} className={"border-t border-gray-100 " + (p.active ? "" : "text-gray-400")}><td className={td + " font-medium"}>{p.clock}</td><td className={td}>{p.name}</td><td className={td}>{lk.departments.find((d) => d.key === p.dept)?.name || "Any"}</td><td className={td}>{p.role}</td><td className={td}>{LANG[p.lang] || p.lang}</td><td className={td}>{p.shift}</td><td className={td}>{p.hasPin ? "Set" : "Not set yet"}</td><td className={td}>{p.active ? "Yes" : "No"}</td><td className={td}><Btn kind="plain" type="button" onClick={() => setEdit(p)} aria-label={"Edit " + p.name}>Edit</Btn></td></tr>)}
+          {rows.map((p) => <tr key={p.clock} className={"border-t border-gray-100 " + (p.active ? "" : "text-muted-foreground")}><td className={td + " font-medium"}>{p.clock}</td><td className={td}>{p.name}</td><td className={td}>{lk.departments.find((d) => d.key === p.dept)?.name || "Any"}</td><td className={td}>{p.role}</td><td className={td}>{LANG[p.lang] || p.lang}</td><td className={td}>{p.shift}</td><td className={td}>{p.hasPin ? "Set" : "Not set yet"}</td><td className={td}>{p.active ? "Yes" : "No"}</td><td className={td}><Btn kind="plain" type="button" onClick={() => setEdit(p)} aria-label={"Edit " + p.name}>Edit</Btn></td></tr>)}
         </Table>
       )}
       {edit && <EditPerson p={edit === "new" ? null : edit} lk={lk} onClose={() => setEdit(null)} onSaved={reload} />}
@@ -77,12 +78,13 @@ export function Customers() {
   );
 }
 function EditCustomer({ c, onClose, onSaved }: { c: Cust | null; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(c?.name || ""); const s = useSaver();
+  const [name, setName] = useState(c?.name || ""); const s = useSaver(); const { ask: sure, dialog } = useConfirm();
   const save = (active?: boolean) => s.run(async () => { if (!name.trim()) throw new Error("A name is required."); if (c) await axApi("/customers/" + c.id, send("PUT", { name: name.trim(), ...(active === undefined ? {} : { active }) })); else await axApi("/customers", send("POST", { name: name.trim() })); onSaved(); onClose(); });
   return (
     <Modal title={c ? "Edit customer" : "Add a customer"} onClose={onClose}>
+      {dialog}
       <Notice>{s.err}</Notice><Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">{c && <Btn kind="danger" type="button" disabled={s.busy} onClick={() => { if (window.confirm("Hide " + c.name + " from the customer lists? Their orders stay as they are.")) save(false); }}>Hide this customer</Btn>}<Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={s.busy} onClick={() => save()}>{s.busy ? "Saving..." : "Save"}</Btn></div>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">{c && <Btn kind="danger" type="button" disabled={s.busy} onClick={async () => { if (await sure({ title: "Hide " + c.name + "?", body: "They come off the customer lists. Their orders stay as they are.", confirm: "Hide " + c.name, cancel: "Keep " + c.name, danger: true })) save(false); }}>Hide this customer</Btn>}<Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={s.busy} onClick={() => save()}>{s.busy ? "Saving..." : "Save"}</Btn></div>
     </Modal>
   );
 }

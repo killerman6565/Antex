@@ -157,10 +157,13 @@ router.post("/units/:id/void", stock, async (req, res) => {
 // Stock made for Antex itself can be given to a customer order later.
 router.post("/units/:id/allocate", stock, async (req, res) => {
   try {
-    const o = (await query("SELECT o.id, o.no, o.customer, l.id AS line_id FROM ax_orders o JOIN ax_order_lines l ON l.order_id = o.id WHERE o.id = $1 AND l.id = $2", [int(req.body && req.body.orderId), int(req.body && req.body.lineId)]))[0]; if (!o) throw bad("Choose the order line.");
+    const o = (await query("SELECT o.id, o.no, o.customer, o.status, l.id AS line_id, l.cancelled FROM ax_orders o JOIN ax_order_lines l ON l.order_id = o.id WHERE o.id = $1 AND l.id = $2", [int(req.body && req.body.orderId), int(req.body && req.body.lineId)]))[0]; if (!o) throw bad("Choose the order line.");
+    if (o.status === "cancelled" || o.cancelled) throw bad("That order line is cancelled. Choose another.");
     const u = (await query("SELECT * FROM ax_units WHERE id = $1", [int(req.params.id)]))[0]; if (!u) throw missing("Unit");
     if (u.status !== "stock") throw bad("Only unallocated stock can be given to an order.");
-    await query("UPDATE ax_units SET status = 'allocated', order_id = $2, line_id = $3, order_no = $4, customer = $5 WHERE id = $1 OR parent_id = $1", [u.id, o.id, o.line_id, o.no, o.customer]);
+    // only while it is still stock: two people allocating the same unit at once cannot both win
+    const got = await query("UPDATE ax_units SET status = 'allocated', order_id = $2, line_id = $3, order_no = $4, customer = $5 WHERE (id = $1 OR parent_id = $1) AND status = 'stock' RETURNING id", [u.id, o.id, o.line_id, o.no, o.customer]);
+    if (!got.some((x: any) => x.id === u.id)) throw Object.assign(new Error("Someone else just changed that unit. Refresh and try again."), { status: 409 });
     await event("pack", actor(req), "Stock " + u.label + " allocated to " + o.no, { orderId: o.id });
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
@@ -203,7 +206,7 @@ router.get("/dispatch/ready-orders", view, async (req, res) => {
       coalesce((SELECT sum(l.qty) FROM ax_order_lines l WHERE l.order_id = o.id AND NOT l.cancelled),0)::float AS "orderedM",
       coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status IN ('stock','allocated')),0)::float AS "readyM",
       coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS "dispatchedM"
-      FROM ax_orders o WHERE o.status <> 'cancelled' AND NOT o.stock_order AND ($1 = '' OR o.customer = $1) ORDER BY o.due NULLS LAST, o.id LIMIT 200`, [c]).then((r) => r.filter((o: any) => o.readyM > 0 || c)));
+      FROM ax_orders o WHERE o.status <> 'cancelled' AND NOT o.stock_order AND ($1 = '' OR o.customer = $1) AND ($1 <> '' OR EXISTS (SELECT 1 FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status IN ('stock','allocated') AND u.metres > 0)) ORDER BY o.due NULLS LAST, o.id LIMIT 200`, [c]));
   } catch (e) { fail(res, e); }
 });
 
@@ -282,7 +285,9 @@ router.post("/dispatch", stock, async (req, res) => {
       const no = await nextDocNo("DN", q, 5);
       const oneOrder = rows.every((r: any) => r.order_id === rows[0].order_id) ? rows[0].order_id : null;
       const dn = (await q("INSERT INTO ax_dispatches (no, customer, order_id, courier, waybill, note, created_by, mode, vehicle, driver, address) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, no", [no, customers.join(", "), orderId || oneOrder, text(b.courier, 80), text(b.waybill, 60), text(b.note, 300), who, mode, text(b.vehicle, 40), text(b.driver, 80), text(b.address, 300)]))[0];
-      await q("UPDATE ax_units SET status = 'dispatched', dispatch_id = $2 WHERE id = ANY($1::int[]) OR parent_id = ANY($1::int[])", [rows.map((r: any) => r.id), dn.id]);
+      // only units still in stock: a second delivery note for the same unit loses here and rolls back, so a unit is never on two notes
+      const moved = await q("UPDATE ax_units SET status = 'dispatched', dispatch_id = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated') RETURNING id", [rows.map((r: any) => r.id), dn.id]);
+      if (rows.some((r: any) => !moved.some((m: any) => m.id === r.id))) throw Object.assign(new Error("One of those units was dispatched or changed while you were loading. Refresh and check the list."), { status: 409 });
       for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await event("dispatch", who, (mode === "collection" ? "Collected" : "Dispatched") + " on " + no + " (" + rows.filter((r: any) => r.order_id === oid).length + " units)", { orderId: oid as number }, q);
       return dn;
     });

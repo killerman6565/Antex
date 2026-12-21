@@ -23,7 +23,7 @@ function Legend() {
       {chip({ border: "2px dotted #555", background: "repeating-linear-gradient(135deg,transparent 0 5px,#5553 5px 7px)" }, "Draft (dotted)")}
       {chip({ border: "1px solid #555", height: 10 }, "Prep job (warping, winding)")}
       {chip({ border: "2px solid #2f875c", background: "linear-gradient(90deg,#2f875c66 40%,#2f875c1f 40%)" }, "Running: filled to metres made")}
-      <span className="inline-flex items-center gap-1.5"><span className="rounded bg-red-600 px-1 text-[9px] font-bold text-white">■ Stop</span>Stopped</span>
+      <span className="inline-flex items-center gap-1.5"><span className="rounded bg-red-600 px-1 text-xs font-bold text-white">■ Stop</span>Stopped</span>
       {chip({ background: "repeating-linear-gradient(45deg,rgba(220,38,38,.25) 0 4px,rgba(220,38,38,.06) 4px 8px)" }, "Machine down")}
       {chip({ background: "repeating-linear-gradient(135deg,#cbd5e1 0 6px,#94a3b8 6px 12px)", border: "2px solid #334155" }, "Planned stop (service, shutdown)")}
       {chip({ background: "rgba(15,23,42,.1)" }, "Not working time")}

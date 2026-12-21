@@ -5,6 +5,7 @@ import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { fail, bad, text, int, actor, event, missing } from "./util";
+import { saToday } from "@workspace/production-calc/antex";
 
 // Admin: the data belongs to Antex, so every table can be downloaded as a CSV file at any time. Mounted at /api/ax/admin.
 const router: IRouter = Router();
@@ -27,13 +28,13 @@ router.get("/export", admin, async (_req, res) => {
 router.get("/export/:table.csv", admin, async (req, res) => {
   try {
     const sql = TABLES[text(req.params.table, 30)]; if (!sql) throw bad("Unknown table.");
-    res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=antex-" + req.params.table + "-" + new Date().toISOString().slice(0, 10) + ".csv");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=antex-" + req.params.table + "-" + saToday() + ".csv");
     res.send(toCsv(await query(sql)));
   } catch (e) { fail(res, e); }
 });
 // All of it in one JSON file, for a weekly copy kept on Antex's own computer.
 router.get("/export-all.json", admin, async (_req, res) => {
-  try { const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + new Date().toISOString().slice(0, 10) + ".json"); res.json(out); } catch (e) { fail(res, e); }
+  try { const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out); } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- server backups

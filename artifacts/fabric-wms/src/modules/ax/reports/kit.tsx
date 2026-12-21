@@ -22,6 +22,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => { const on = (e: KeyboardEvent) => onKey(e); document.addEventListener("keydown", on); return () => document.removeEventListener("keydown", on); });
   const onKey = (e: KeyboardEvent) => {
+    if ((e.target as Element | null)?.closest?.('[role="alertdialog"]')) return; // a question asked from inside this dialog keeps its own Escape and Tab
     if (e.key === "Escape") { e.stopPropagation(); closeRef.current(); return; }
     if (e.key !== "Tab" || !box.current) return;
     const f = Array.from(box.current.querySelectorAll<HTMLElement>("a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])"));
@@ -32,7 +33,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-3 sm:p-8" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={"w-full rounded-lg bg-white shadow-xl outline-none " + (wide ? "max-w-3xl" : "max-w-lg")}>
-        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3"><h2 className="text-base font-semibold">{title}</h2><button type="button" data-close onClick={onClose} className="min-h-[44px] rounded px-3 py-1 text-sm text-gray-600 hover:bg-gray-100" aria-label="Close">Close</button></div>
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3"><h2 className="text-base font-semibold">{title}</h2><button type="button" data-close onClick={onClose} className="min-h-[44px] pointer-coarse:min-h-12 rounded px-3 py-1 text-sm text-gray-600 hover:bg-gray-100" aria-label="Close">Close</button></div>
         <div className="p-4">{children}</div>
       </div>
     </div>
@@ -50,7 +51,7 @@ export function TabBar({ tabs, active, onSelect, label }: { tabs: { key: string;
   return (
     <nav className="mb-4 flex flex-wrap gap-1 border-b border-gray-200" aria-label={label}>
       {tabs.map((t) => {
-        const on = t.key === active; const cls = "-mb-px inline-flex min-h-[44px] items-center rounded-t border border-b-0 px-3 py-1.5 text-sm font-medium " + (on ? "border-gray-200 bg-white text-primary" : "border-transparent text-gray-600 hover:bg-gray-100");
+        const on = t.key === active; const cls = "-mb-px inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded-t border border-b-0 px-3 py-1.5 text-sm font-medium " + (on ? "border-gray-200 bg-white text-primary" : "border-transparent text-gray-600 hover:bg-gray-100");
         return t.href ? <Link key={t.key} href={t.href} className={cls} aria-current={on ? "page" : undefined}>{t.label}</Link>
           : <button key={t.key} type="button" className={cls} aria-current={on ? "page" : undefined} onClick={() => onSelect?.(t.key)}>{t.label}</button>;
       })}
@@ -159,12 +160,12 @@ export function Columns({ rows, height = 140 }: { rows: { label: string; value: 
       <div className="flex items-end gap-1 border-b border-gray-500 px-1" style={{ height: height + 20, minWidth: rows.length * 34 }}>
         {rows.map((r) => (
           <div key={r.label} className="flex flex-1 flex-col items-center justify-end" style={{ height: "100%" }}>
-            <span className="mb-0.5 text-[11px] tabular-nums text-gray-800">{r.text}</span>
+            <span className="mb-0.5 text-xs tabular-nums text-gray-800">{r.text}</span>
             <div className="w-full max-w-[44px]" style={{ height: Math.max(1, (r.value / m) * height) + "px", background: GREEN }} />
           </div>
         ))}
       </div>
-      <div className="flex gap-1 px-1 pt-1" style={{ minWidth: rows.length * 34 }}>{rows.map((r) => <div key={r.label} className="flex-1 text-center text-[11px] text-gray-500">{r.label}</div>)}</div>
+      <div className="flex gap-1 px-1 pt-1" style={{ minWidth: rows.length * 34 }}>{rows.map((r) => <div key={r.label} className="flex-1 text-center text-xs text-gray-500">{r.label}</div>)}</div>
     </div>
   );
 }

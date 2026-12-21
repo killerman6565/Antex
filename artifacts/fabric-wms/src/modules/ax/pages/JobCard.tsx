@@ -18,10 +18,10 @@ function TabletPreview({ d }: { d: CardData }) {
       <div className="rounded-t-[16px] bg-primary px-4 py-3 text-primary-foreground"><div className="text-xs opacity-80">Set-up sheet</div><div className="text-lg font-bold">{d.job.no} · {d.job.machine || "No machine yet"}</div></div>
       <div className="px-4 py-2 text-sm text-gray-600">{d.job.productName}</div>
       {d.setup.fields.length === 0 ? <div className={row + " text-gray-500"}>No settings for this department.</div> : d.setup.fields.map((f) => { const val = d.setup.values[f.key]; return (
-        <div key={f.key} className={row}><span className="text-base font-medium">{f.label}</span><span className={"rounded bg-gray-100 px-3 py-1.5 text-right text-lg font-semibold " + (val ? "" : "text-gray-400")}>{val ? val + (f.unit ? " " + f.unit : "") : "Enter"}</span></div>); })}
+        <div key={f.key} className={row}><span className="text-base font-medium">{f.label}</span><span className={"rounded bg-gray-100 px-3 py-1.5 text-right text-lg font-semibold " + (val ? "" : "text-muted-foreground")}>{val ? val + (f.unit ? " " + f.unit : "") : "Enter"}</span></div>); })}
       <div className="bg-gray-100 px-4 py-1.5 text-xs font-semibold uppercase text-gray-600">Record this run</div>
       {d.setup.resultFields.map((f) => { const val = d.setup.values[f.key]; return (
-        <div key={f.key} className={row}><span className="text-base">{f.label}</span><span className={"min-w-[5rem] rounded border border-gray-300 px-3 py-1.5 text-right text-lg " + (val ? "font-semibold" : "text-gray-400")}>{val ? val + (f.unit ? " " + f.unit : "") : f.unit || "Enter"}</span></div>); })}
+        <div key={f.key} className={row}><span className="text-base">{f.label}</span><span className={"min-w-[5rem] rounded border border-gray-300 px-3 py-1.5 text-right text-lg " + (val ? "font-semibold" : "text-muted-foreground")}>{val ? val + (f.unit ? " " + f.unit : "") : f.unit || "Enter"}</span></div>); })}
       <div className="p-4"><div className="rounded-lg bg-primary py-3.5 text-center text-lg font-bold text-primary-foreground">Start the job</div></div>
     </div>
   );
@@ -48,7 +48,7 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
   if (print) return <div className="mx-auto max-w-[210mm] bg-white p-3"><style>{SHEET_CSS}</style><div className="noprint"><Btn onClick={() => window.print()}>Print</Btn> <Link href={"/planning/job/" + id} className="ml-2 text-sm text-primary underline">Back to the job card</Link></div><div dangerouslySetInnerHTML={{ __html: sheetBody(d) }} /></div>;
 
   const f = finishVsDue(job, pack), p = card.product, m = d.materials;
-  const kv = (k: string, v: React.ReactNode) => <><dt className="text-gray-500">{k}</dt><dd>{v || <span className="text-gray-400">Not set</span>}</dd></>;
+  const kv = (k: string, v: React.ReactNode) => <><dt className="text-gray-500">{k}</dt><dd>{v || <span className="text-muted-foreground">Not set</span>}</dd></>;
   return (
     <div>
       <PageHead title={"Job card " + job.no} sub={job.productName}>

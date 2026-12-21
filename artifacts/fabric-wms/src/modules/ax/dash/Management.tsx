@@ -66,17 +66,17 @@ export default function Management() {
             <Panel title="Departments side by side" sub="One row each. Uptime is run time over planned time; late counts open orders with a line in that department.">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="border-b text-left text-xs text-gray-500"><th className="py-1.5 pr-3 font-medium">Department</th><th className="px-2 font-medium">Uptime</th><th className="px-2 font-medium">Running</th><th className="px-2 font-medium">Open orders</th><th className="px-2 font-medium">Late</th><th className="px-2 font-medium">Lost time</th><th className="px-2 font-medium">Rejects</th><th className="px-2 text-right font-medium">Metres</th></tr></thead>
+                  <thead><tr className="border-b text-left text-xs text-gray-500"><th className="py-1.5 pr-3 font-medium">Department</th><th className="px-2 text-right font-medium">Uptime</th><th className="px-2 text-right font-medium">Running</th><th className="px-2 text-right font-medium">Open orders</th><th className="px-2 text-right font-medium">Late</th><th className="px-2 text-right font-medium">Lost time</th><th className="px-2 text-right font-medium">Rejects</th><th className="px-2 text-right font-medium">Metres</th></tr></thead>
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.key} className="border-b border-gray-100 last:border-0">
                         <td className="py-2 pr-3"><Link href={"/planning?dept=" + r.key} className="inline-flex items-center gap-2 font-medium text-gray-900 hover:underline"><span aria-hidden className="inline-block h-3 w-3 rounded-sm" style={{ background: r.colour }} />{r.name}</Link></td>
-                        <td className="px-2 tabular-nums"><span className={r.uptime === null ? "text-gray-400" : r.uptime >= r.target ? "font-semibold text-green-700" : r.uptime >= r.target - 5 ? "font-semibold text-amber-700" : "font-semibold text-red-700"}>{pct(r.uptime, 1)}</span></td>
-                        <td className="px-2 tabular-nums">{r.running} of {r.machines}{r.stopped ? <span className="ml-1 text-xs text-red-700">{r.stopped} stopped</span> : null}</td>
-                        <td className="px-2 tabular-nums">{r.open}</td>
-                        <td className="px-2 tabular-nums">{r.late ? <span className="font-semibold text-red-700">{r.late}</span> : <span className="text-gray-400">0</span>}{r.atRisk ? <span className="ml-1 text-xs text-amber-700">+{r.atRisk} at risk</span> : null}</td>
-                        <td className="px-2 tabular-nums">{fmtNum(r.lostMin, 0)} min<span className="ml-1 text-xs text-gray-500">{fmtRand(r.lostCost)}</span></td>
-                        <td className="px-2 tabular-nums">{fmtNum(r.rejKg, 0)} kg</td>
+                        <td className="px-2 text-right tabular-nums"><span className={r.uptime === null ? "text-muted-foreground" : r.uptime >= r.target ? "font-semibold text-green-700" : r.uptime >= r.target - 5 ? "font-semibold text-amber-700" : "font-semibold text-red-700"}>{pct(r.uptime, 1)}</span></td>
+                        <td className="px-2 text-right tabular-nums">{r.running} of {r.machines}{r.stopped ? <span className="ml-1 text-xs text-red-700">{r.stopped} stopped</span> : null}</td>
+                        <td className="px-2 text-right tabular-nums">{r.open}</td>
+                        <td className="px-2 text-right tabular-nums">{r.late ? <span className="font-semibold text-red-700">{r.late}</span> : <span className="text-muted-foreground">0</span>}{r.atRisk ? <span className="ml-1 text-xs text-amber-700">+{r.atRisk} at risk</span> : null}</td>
+                        <td className="px-2 text-right tabular-nums">{fmtNum(r.lostMin, 0)} min<span className="ml-1 text-xs text-gray-500">{fmtRand(r.lostCost)}</span></td>
+                        <td className="px-2 text-right tabular-nums">{fmtNum(r.rejKg, 0)} kg</td>
                         <td className="px-2 text-right tabular-nums">{fmtM(r.metres)}</td>
                       </tr>
                     ))}

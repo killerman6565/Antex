@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
+import { useConfirm } from "@/components/confirm";
 import { Btn, Field, Notice, inputCls } from "@/components/erp";
 import { axApi, send, fmtM, fmtDateTime, minutesText, RiskPill, dueDay } from "../shared";
 import { Advanced } from "../mode";
@@ -14,6 +15,7 @@ export function useTrap(ref: React.RefObject<HTMLElement | null>, onClose: () =>
     const prev = document.activeElement as HTMLElement | null, el = ref.current;
     el?.querySelector<HTMLElement>("button, a, input, select")?.focus();
     const key = (e: KeyboardEvent) => {
+      if ((e.target as Element | null)?.closest?.('[role="alertdialog"]')) return;
       if (e.key === "Escape") { onClose(); return; }
       if (e.key !== "Tab" || !el) return;
       const f = [...el.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])")]; if (!f.length) return;
@@ -27,7 +29,7 @@ export function useTrap(ref: React.RefObject<HTMLElement | null>, onClose: () =>
 }
 
 export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job: PJob; pack: number; canEdit: boolean; onClose: () => void; onDone: (msg: string) => void }) {
-  const ref = useRef<HTMLDivElement>(null); useTrap(ref, onClose);
+  const ref = useRef<HTMLDivElement>(null); useTrap(ref, onClose); const { ask: sure, dialog } = useConfirm();
   const [caps, setCaps] = useState<Cap[] | null>(null), [capErr, setCapErr] = useState("");
   const [target, setTarget] = useState(""), [keep, setKeep] = useState(""), [heads, setHeads] = useState(String(job.heads));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [ask, setAsk] = useState<"" | "unassign" | "cancel">("");
@@ -42,7 +44,7 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
     setBusy(true); setErr("");
     try {
       try { await axApi(path, send(method, body)); }
-      catch (e: any) { if (e.body?.needsConfirm && window.confirm(e.message + " Go ahead?")) await axApi(path, send(method, { ...body, confirm: true, force: true })); else throw e; }
+      catch (e: any) { if (e.body?.needsConfirm && await sure({ title: "Go ahead?", body: e.message, confirm: "Go ahead", cancel: "Stop" })) await axApi(path, send(method, { ...body, confirm: true, force: true })); else throw e; }
       onDone(done);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -51,6 +53,7 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
 
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label={"Job " + job.no} className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col border-l border-gray-300 bg-white shadow-2xl">
+      {dialog}
       <div className="flex items-start justify-between gap-2 border-b border-gray-200 p-3">
         <div><div className="text-xs text-gray-500">{job.draft ? "Draft job" : job.kind === "prep" ? "Prep job: " + job.prepType : "Job"} {job.no}</div><h2 className="text-base font-semibold">{job.customer || "No customer"}</h2><div className="text-sm text-gray-700">{job.productName}</div></div>
         <button type="button" className="rounded border border-gray-300 px-2 py-1 text-sm hover:bg-gray-50" onClick={onClose} aria-label="Close panel">Close</button>
@@ -81,12 +84,12 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
               </Field>
               {capErr && <p className="mt-1 text-xs text-red-700">{capErr}</p>}
               <Btn className="mt-1.5" disabled={busy || !target || target === job.machine} onClick={() => run(p + "/assign", "POST", { machine: target, heads: Math.min(job.heads, chosen?.heads || job.heads) }, job.no + " moved to " + target + ".")}>Move here</Btn>
-              <p className="mt-1 text-[11px] text-gray-500">Only machines that can do this step are listed. It goes to the end of that machine's list. You can also drag the tile onto another machine row.</p>
+              <p className="mt-1 text-xs text-gray-500">Only machines that can do this step are listed. It goes to the end of that machine's list. You can also drag the tile onto another machine row.</p>
             </div>
             <div>
               <div className="mb-0.5 text-xs font-medium text-gray-500">Order on this machine</div>
               <div className="flex gap-2"><Btn kind="plain" disabled={busy || !job.machine} onClick={() => run(p + "/move", "POST", { dir: "up" }, job.no + " moved earlier.")}>Earlier</Btn><Btn kind="plain" disabled={busy || !job.machine} onClick={() => run(p + "/move", "POST", { dir: "down" }, job.no + " moved later.")}>Later</Btn></div>
-              <p className="mt-1 text-[11px] text-gray-500">The start time follows the order of the jobs, so a start time cannot be typed in. Move the job up or down instead.</p>
+              <p className="mt-1 text-xs text-gray-500">The start time follows the order of the jobs, so a start time cannot be typed in. Move the job up or down instead.</p>
             </div>
             {job.kind === "main" && <Advanced><div>
               <Field label="Heads to use"><input className={inputCls} type="number" min={1} max={chosen?.heads || caps?.find((c) => c.code === job.machine)?.heads || undefined} value={heads} onChange={(e) => setHeads(e.target.value)} /></Field>

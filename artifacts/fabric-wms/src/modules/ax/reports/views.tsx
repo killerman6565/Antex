@@ -164,7 +164,7 @@ export function OverView(p: ViewProps) {
                 <td className={td}>{l.orderNo}<span className="text-gray-500"> line {l.lineNo}</span></td><td className={td}>{l.customer}</td><td className={td} title={l.productName}>{l.productCode}</td>
                 <td className={tdn}>{fmtM(l.ordered)}</td><td className={tdn}>{fmtM(l.made)}</td><td className={tdn}>{fmtM(l.packed)}</td><td className={tdn}>{fmtM(l.overM, 1)}</td>
                 <td className={tdn}>{l.overPct}%{l.flag ? <span className="ml-1 text-xs font-medium" style={{ color: RISK_COLOUR.late }}>Flagged</span> : null}</td>
-                <td className={tdn}>{cost(l) === null ? <span className="text-gray-400">No price set</span> : fmtRand(cost(l))}</td>
+                <td className={tdn}>{cost(l) === null ? <span className="text-muted-foreground">No price set</span> : fmtRand(cost(l))}</td>
               </tr>
             ))}
           </Table>

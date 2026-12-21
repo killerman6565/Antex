@@ -12,14 +12,21 @@ const router: IRouter = Router();
 const view = requirePerm("ax.view");
 const edit = requirePerm("ax.edit");
 
-// Duplicate check: another request, or an order, with the same customer and PO number.
+// Same customer and PO already on an order or in another request. Two queries for the whole list (this runs on the shell badge poll), not two for each row.
 async function withDuplicates(rows: any[]) {
-  for (const r of rows) {
-    const p = r.parsed; r.duplicates = [];
-    if (!p || !p.po || !p.customer) continue;
-    for (const o of await query("SELECT id, no FROM ax_orders WHERE customer = $1 AND lower(po) = lower($2) AND status <> 'cancelled' LIMIT 3", [p.customer, p.po])) r.duplicates.push({ kind: "order", id: o.id, no: o.no });
-    for (const i of await query("SELECT id FROM ax_inbox WHERE id <> $1 AND status <> 'dismissed' AND parsed->>'po' ILIKE $2 AND parsed->>'customer' = $3 LIMIT 3", [r.id, p.po, p.customer])) r.duplicates.push({ kind: "inbox", id: i.id, no: "request " + i.id });
-  }
+  for (const r of rows) r.duplicates = [];
+  const want = rows.filter((r) => r.parsed && r.parsed.po && r.parsed.customer);
+  if (!want.length) return rows;
+  const args = [want.map((r) => String(r.parsed.customer)), want.map((r) => String(r.parsed.po)), want.map((r) => r.id)];
+  const K = "unnest($1::text[], $2::text[], $3::int[]) WITH ORDINALITY AS k(c, p, rid, n)";
+  const [orders, inbox] = await Promise.all([
+    query("SELECT k.n::int AS n, o.id, o.no FROM " + K + " JOIN ax_orders o ON o.customer = k.c AND lower(o.po) = lower(k.p) AND o.status <> 'cancelled' ORDER BY k.n, o.id", args),
+    query("SELECT k.n::int AS n, i.id FROM " + K + " JOIN ax_inbox i ON i.id <> k.rid AND i.status <> 'dismissed' AND i.parsed->>'customer' = k.c AND lower(i.parsed->>'po') = lower(k.p) ORDER BY k.n, i.id", args),
+  ]);
+  want.forEach((r, i) => {
+    for (const o of orders.filter((x: any) => x.n === i + 1).slice(0, 3)) r.duplicates.push({ kind: "order", id: o.id, no: o.no });
+    for (const x of inbox.filter((y: any) => y.n === i + 1).slice(0, 3)) r.duplicates.push({ kind: "inbox", id: x.id, no: "request " + x.id });
+  });
   return rows;
 }
 async function draftOf(raw: string) { try { return await parseOrderText(raw); } catch { return null; } }

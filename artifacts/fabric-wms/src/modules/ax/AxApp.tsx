@@ -15,33 +15,37 @@ import { Finder } from "./platform/Finder";
 import { HelpButton } from "./platform/HelpPanel";
 import { BackupCard } from "./platform/BackupCard";
 import { AuditCard } from "./platform/AuditCard";
+import { warmFromEvent } from "./prefetch";
+import { SkeletonBlock } from "@/components/skeleton-rows";
+import { PageSuspense } from "@/components/page-suspense";
+import { lazyRetry } from "@/lib/lazyRetry";
 
 // The Antex app: one shell (top bar on a desktop, bottom bar and menu sheet on a phone) and a page for each job. The tablet and the factory-floor screen run full screen without the shell.
-const Home = lazy(() => import("./pages/Home"));
-const Orders = lazy(() => import("./pages/Orders"));
-const OrderNew = lazy(() => import("./pages/OrderNew"));
-const OrderDetail = lazy(() => import("./pages/OrderDetail"));
-const Inbox = lazy(() => import("./pages/Inbox"));
-const Planning = lazy(() => import("./pages/Planning"));
-const JobCard = lazy(() => import("./pages/JobCard"));
-const Tablet = lazy(() => import("./pages/Tablet"));
-const Workshop = lazy(() => import("./pages/Workshop"));
-const Tv = lazy(() => import("./pages/Tv"));
-const Packing = lazy(() => import("./pages/Packing"));
-const Stock = lazy(() => import("./pages/Stock"));
-const Dispatch = lazy(() => import("./pages/Dispatch"));
-const Materials = lazy(() => import("./pages/Materials"));
-const Reports = lazy(() => import("./pages/Reports"));
-const Masters = lazy(() => import("./pages/Masters"));
-const People = lazy(() => import("./pages/People"));
-const Shift = lazy(() => import("./pages/Shift"));
-const Costing = lazy(() => import("./pages/Costing"));
-const Purchasing = lazy(() => import("./pages/Purchasing"));
-const Care = lazy(() => import("./pages/Care"));
-const Trace = lazy(() => import("./pages/Trace"));
-const Quality = lazy(() => import("./pages/Quality"));
-const Dashboards = lazy(() => import("./dash/Dashboards"));
-const PublicStatus = lazy(() => import("./orders/PublicStatus"));
+const Home = lazyRetry(() => import("./pages/Home"));
+const Orders = lazyRetry(() => import("./pages/Orders"));
+const OrderNew = lazyRetry(() => import("./pages/OrderNew"));
+const OrderDetail = lazyRetry(() => import("./pages/OrderDetail"));
+const Inbox = lazyRetry(() => import("./pages/Inbox"));
+const Planning = lazyRetry(() => import("./pages/Planning"));
+const JobCard = lazyRetry(() => import("./pages/JobCard"));
+const Tablet = lazyRetry(() => import("./pages/Tablet"));
+const Workshop = lazyRetry(() => import("./pages/Workshop"));
+const Tv = lazyRetry(() => import("./pages/Tv"));
+const Packing = lazyRetry(() => import("./pages/Packing"));
+const Stock = lazyRetry(() => import("./pages/Stock"));
+const Dispatch = lazyRetry(() => import("./pages/Dispatch"));
+const Materials = lazyRetry(() => import("./pages/Materials"));
+const Reports = lazyRetry(() => import("./pages/Reports"));
+const Masters = lazyRetry(() => import("./pages/Masters"));
+const People = lazyRetry(() => import("./pages/People"));
+const Shift = lazyRetry(() => import("./pages/Shift"));
+const Costing = lazyRetry(() => import("./pages/Costing"));
+const Purchasing = lazyRetry(() => import("./pages/Purchasing"));
+const Care = lazyRetry(() => import("./pages/Care"));
+const Trace = lazyRetry(() => import("./pages/Trace"));
+const Quality = lazyRetry(() => import("./pages/Quality"));
+const Dashboards = lazyRetry(() => import("./dash/Dashboards"));
+const PublicStatus = lazyRetry(() => import("./orders/PublicStatus"));
 
 // Parts other builders make. import.meta.glob finds them only if the file exists, so a missing one leaves a gap in the header and never breaks the build.
 const optional = (found: Record<string, () => Promise<unknown>>) => { const k = Object.keys(found)[0]; return k ? lazy(found[k] as () => Promise<{ default: ComponentType<any> }>) : null; };
@@ -51,7 +55,7 @@ const ScanBox = optional(import.meta.glob("./orders/ScanBox.tsx"));
 class Quiet extends Component<{ children: ReactNode }, { bad: boolean }> { state = { bad: false }; static getDerivedStateFromError() { return { bad: true }; } render() { return this.state.bad ? null : this.props.children; } }
 const Slot = ({ C, className = "" }: { C: ComponentType<any> | null; className?: string }) => (C ? <Quiet><Suspense fallback={null}><C className={className} /></Suspense></Quiet> : null);
 
-const Loading = () => <div className="p-6 text-sm text-gray-500" role="status">Loading...</div>;
+const Loading = () => <div className="p-4 md:p-6"><SkeletonBlock tiles={4} chartHeight={240} /></div>;
 
 function Shell({ children }: { children: ReactNode }) {
   const { isAdmin } = usePermissions(); const badges = useBadges();
@@ -62,30 +66,30 @@ function Shell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
   }, []);
   return (
-    <div className="flex min-h-screen overflow-x-clip text-gray-900" style={{ background: "var(--canvas, #f7f8f6)" }}>
+    <div className="flex min-h-screen overflow-x-clip text-gray-900" style={{ background: "var(--canvas, #f7f8f6)" }} onPointerOver={warmFromEvent} onFocusCapture={warmFromEvent} onTouchStart={warmFromEvent}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:p-2">Skip to the page</a>
       <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col self-start overflow-y-auto border-r bg-white md:flex print:hidden" style={{ borderColor: "rgba(12,21,16,0.08)" }}>
-        <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><AntexLogo height={24} colour="#006600" /><span className="text-[11px] text-gray-600">production</span></Link>
+        <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><AntexLogo height={24} colour="#006600" /><span className="text-xs text-gray-600">production</span></Link>
         <SideNav isAdmin={isAdmin} badges={badges} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 print:hidden" style={{ background: "#006600" }}>
           <div className="flex min-h-[48px] flex-wrap items-center gap-2 px-3 py-1 md:px-6">
-            <Link href="/" className="flex min-h-[44px] items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}><AntexLogo height={22} colour="#ffffff" /></Link>
-            {loc !== "/" && <button type="button" onClick={() => window.history.back()} aria-label="Back one level" title="Back one level" className="hidden items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-white/90 transition-colors hover:bg-white/10 hover:text-white md:inline-flex"><ArrowLeft size={16} />Back</button>}
+            <Link href="/" className="flex min-h-[44px] pointer-coarse:min-h-12 items-center text-lg font-bold tracking-tight text-white md:hidden" aria-label={BRAND_NAME + " home"}><AntexLogo height={22} colour="#ffffff" /></Link>
+            {loc !== "/" && <button type="button" onClick={() => window.history.back()} aria-label="Back one level" title="Back one level" className="hidden items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium pointer-coarse:min-h-12 text-white/90 transition-colors hover:bg-white/10 hover:text-white md:inline-flex"><ArrowLeft size={16} />Back</button>}
             <span className="hidden text-[14px] font-semibold text-white md:inline">{label}</span>
             <span className="flex-1" />
-            <div className="flex flex-wrap items-center gap-2 md:[&_button]:!min-h-[34px] md:[&_button]:!py-1 md:[&_button]:!text-xs md:[&_input]:!min-h-[34px] md:[&_input]:!py-1 md:[&_input]:!text-xs">
+            <div className="flex flex-wrap items-center gap-2 md:pointer-fine:[&_button]:!min-h-[34px] md:pointer-fine:[&_button]:!py-1 md:pointer-fine:[&_button]:!text-xs md:pointer-fine:[&_input]:!min-h-[34px] md:pointer-fine:[&_input]:!py-1 md:pointer-fine:[&_input]:!text-xs">
               <Slot C={ScanBox} className="hidden md:block" />
               <Slot C={CallsBell} />
-              <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-white/30 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100">Find<kbd className="hidden text-xs text-gray-500 lg:inline">Ctrl K</kbd></button>
+              <button type="button" onClick={() => setFinding(true)} aria-label="Find (Ctrl K)" className="inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center gap-1 rounded-md border border-white/30 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100">Find<kbd className="hidden text-xs text-gray-500 lg:inline">Ctrl K</kbd></button>
               <HelpButton />
               <span className="hidden md:inline"><ModeToggle /></span>
             </div>
           </div>
           <TabRow isAdmin={isAdmin} />
         </header>
-        <main id="main" className="min-w-0 flex-1 p-3 pb-24 sm:p-4 md:p-6 md:pb-6"><PageBoundary>{children}</PageBoundary></main>
+        <main id="main" className="min-w-0 flex-1 p-3 pb-24 sm:p-4 md:p-6 md:pb-6"><PageBoundary><PageSuspense>{children}</PageSuspense></PageBoundary></main>
         <footer className="px-4 pb-24 text-xs text-gray-600 md:pb-6 md:px-6 print:hidden">Built by BMA for Antex. Your data stays yours: every table can be downloaded under Settings. <WeeklyBackup /></footer>
       </div>
       <BottomBar badges={badges} onMore={() => setMore(true)} />

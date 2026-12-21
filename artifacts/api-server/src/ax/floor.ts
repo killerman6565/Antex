@@ -4,7 +4,8 @@ import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
 import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, planStatus } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
-import { recalcDept, loadCtx } from "./engine";
+import { recalcDept, loadCtx, type Ctx } from "./engine";
+import { assertNotHeld } from "./holds";
 
 // The floor: what the tablet at a machine does. Large buttons, few steps. Mounted at /api/ax/floor.
 // A tablet stays signed in with one shared account; the clock number and PIN only say who pressed the button (see lib/tabletPin.ts).
@@ -50,8 +51,8 @@ router.post("/language", view, async (req, res) => {
 const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\"";
 
 /** One tile per machine: what it is doing now, what is stopped, what comes next. */
-export async function tiles(dept: string, machine = ""): Promise<any[]> {
-  const ctx = await loadCtx();
+export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<any[]> {
+  const ctx = ctxIn || await loadCtx(); // a caller that already loaded the context passes it, so the speed query runs once
   const mach = [...ctx.machines.values()].filter((m: any) => m.kind !== "packing" && (!dept || m.dept === dept) && (!machine || m.code === machine)).sort((a: any, b: any) => a.sort - b.sort);
   if (!mach.length) return [];
   const codes = mach.map((m: any) => m.code);
@@ -94,6 +95,8 @@ router.post("/jobs/:id/start", floor, async (req, res) => {
     const open = (await query("SELECT id FROM ax_stops WHERE machine = $1 AND scope = 'machine' AND ended_at IS NULL", [m.code]))[0];
     if (open) throw bad(m.code + " is stopped. Restart it first, then start the job.");
     await withTx(async (q: Q) => {
+      // a job or an order on quality hold cannot be started (the reason is in the message)
+      await assertNotHeld("job", j.id, "Job " + j.no, q); if (j.order_id) await assertNotHeld("order", j.order_id, "The order for " + j.no, q);
       // end what is running on the same heads
       const clash = await q("SELECT r.id, r.job_id, r.lane, r.heads FROM ax_runs r WHERE r.machine = $1 AND r.ended_at IS NULL", [m.code]);
       for (const r of clash) if (overlaps(lane, heads, Number(r.lane), Number(r.heads))) {
@@ -266,7 +269,7 @@ router.get("/checklists/due", view, async (req, res) => {
     const dept = text(req.query.dept, 30), machine = text(req.query.machine, 40); const now = new Date();
     const hhmm = new Date(now.getTime() + 2 * 3600e3).toISOString().slice(11, 16); const today = saDay(now);
     const defs = await query("SELECT code, text, scope, trigger, times, parameters FROM ax_checklist_defs WHERE (dept = '' OR dept = $1) ORDER BY code", [dept]);
-    const done = await query("SELECT def_code, slot FROM ax_checklist_entries WHERE machine = $1 AND at > now() - interval '1 day'", [machine]);
+    const done = await query("SELECT def_code, slot FROM ax_checklist_entries WHERE machine = $1 AND at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg')", [machine]); // today's slots only: yesterday's late answer must not hide today's
     const due: any[] = [];
     for (const d of defs) {
       if (d.trigger !== "timed") continue;

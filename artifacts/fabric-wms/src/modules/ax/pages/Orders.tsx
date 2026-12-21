@@ -26,7 +26,7 @@ function Route({ r }: { r: Row }) {
     <span className="flex" role="img" aria-label={"Route: " + steps.map((x) => NAME[x.key] + " " + (x.late && x.state !== "done" ? "late" : x.state)).join(", ")}>
       {steps.map((x, i) => { const late = x.late && x.state !== "done"; const p = x.state === "running" ? pctOf(x.key) : null;
         const cls = late ? "bg-red-600 text-white" : x.state === "done" ? "bg-green-200 text-green-900" : x.state === "running" ? "bg-green-700 text-white" : "bg-gray-200 text-gray-600";
-        return <span key={x.key} title={NAME[x.key] + ": " + x.state + (late ? ", late" : "")} className={"-ml-1.5 flex h-7 min-w-[3.6rem] items-center justify-center whitespace-nowrap px-3 text-[11px] font-semibold first:ml-0 " + cls} style={{ clipPath: clip(i === 0) }}>{NAME[x.key]}{p !== null ? " " + p + "%" : ""}</span>; })}
+        return <span key={x.key} title={NAME[x.key] + ": " + x.state + (late ? ", late" : "")} className={"-ml-1.5 flex h-7 min-w-[3.6rem] items-center justify-center whitespace-nowrap px-3 text-xs font-semibold first:ml-0 " + cls} style={{ clipPath: clip(i === 0) }}>{NAME[x.key]}{p !== null ? " " + p + "%" : ""}</span>; })}
     </span>
   );
 }
@@ -82,8 +82,8 @@ export default function Orders(_p: any) {
       </PageHead>
       <Notice>{list.err}</Notice>
       <ol className="mb-3 flex overflow-x-auto" aria-label="Where the open orders are">
-        <li className="-mr-1.5 flex min-w-[9rem] flex-1 flex-col justify-center py-2 pl-4 pr-6 text-white" style={{ background: "#1b5e20", clipPath: clip(true) }}><span className="text-xs">Orders open</span><span className="text-2xl font-black leading-none">{tiles.open}</span><span className="text-xs text-white/80">{tiles.unplanned ? tiles.unplanned + " not planned yet" : "all planned"}</span></li>
-        {CHEV_HEAD.map(([k, label]) => { const c = counts[k]; return <li key={k} className="-mr-1.5 flex min-w-[9rem] flex-1 flex-col justify-center py-2 pl-6 pr-6 text-white" style={{ background: "#2d7d32", clipPath: clip(false) }}><span className="text-xs">{label}</span><span className="text-2xl font-black leading-none">{c.at}</span><span className="text-xs text-white/80">{k === "main" ? c.running + " running, " : ""}<span className={c.late ? "font-bold text-amber-200" : ""}>{c.late} late</span></span></li>; })}
+        <li className="-mr-1.5 flex min-w-[7.5rem] flex-1 flex-col justify-center py-2 pl-4 pr-6 text-white" style={{ background: "#1b5e20", clipPath: clip(true) }}><span className="text-xs">Orders open</span><span className="text-2xl font-black leading-none">{tiles.open}</span><span className="text-xs text-white">{tiles.unplanned ? tiles.unplanned + " not planned yet" : "all planned"}</span></li>
+        {CHEV_HEAD.map(([k, label]) => { const c = counts[k]; return <li key={k} className="-mr-1.5 flex min-w-[7.5rem] flex-1 flex-col justify-center py-2 pl-6 pr-6 text-white" style={{ background: "#2d7d32", clipPath: clip(false) }}><span className="text-xs">{label}</span><span className="text-2xl font-black leading-none">{c.at}</span><span className="text-xs text-white">{k === "main" ? c.running + " running, " : ""}<span className={c.late ? "font-bold text-amber-100" : ""}>{c.late} late</span></span></li>; })}
       </ol>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <DeptButtons value={dept} onChange={setDept} departments={depts} />

@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { loadKey, peek, fetchOnce } from "@/lib/loadCache";
 import { explain } from "@/lib/glossary";
+import { HelpTip } from "@/components/help-tip";
+import { SkeletonRows } from "@/components/skeleton-rows";
+import { columnAlign, nextSort, sortRows, sortWords, type SortDir, type SortKey } from "@/lib/tableUtils";
 
 // Small building blocks the ERP modules share, so the new pages look like the existing ones (same cards, tables, buttons, tabs).
 
@@ -48,7 +52,7 @@ export function Notice({ kind = "error", children }: { kind?: "error" | "ok"; ch
 export function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={"block text-sm " + className}>
-      <span className="mb-0.5 block text-xs font-medium text-gray-500" title={explain(label) || undefined}>{label}{explain(label) && <span className="ml-1 normal-case text-gray-400" aria-hidden="true">(?)</span>}</span>
+      <span className="mb-0.5 block text-xs font-medium text-gray-500">{label}{explain(label) && <HelpTip text={explain(label)} />}</span>
       {children}
     </label>
   );
@@ -56,25 +60,65 @@ export function Field({ label, children, className = "" }: { label: string; chil
 
 export const inputCls = "w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-sm focus:border-primary focus:outline-none";
 
+// Sorting is the page's job (a Table only gets rows it was already given), so useSort below does it and hands the Table what it needs to show the arrow and take the click.
+export type TableSort = { col: number | null; dir: SortDir; onSort: (col: number) => void; can?: boolean[]; kind?: "num" | "text"; label?: string };
+
+/** Sorts a page's rows by a heading click. get has one entry per column (null for a column that cannot be sorted). label says the order the rows come in when nothing is sorted, for example "Newest first".
+ *  const s = useSort(rows, [(r) => r.name, (r) => r.qty, null], { label: "Newest first" });  <Table head={["Name", "Qty", "Note"]} sort={s.sort}>{s.rows.map(...)}</Table> */
+export function useSort<T>(rows: T[], get: Array<((r: T) => SortKey) | null>, opts: { label?: string } = {}) {
+  const [cur, setCur] = useState<{ col: number; dir: SortDir } | null>(null);
+  const fn = cur ? get[cur.col] : null;
+  const first = fn ? rows.map(fn).find((v) => v !== null && v !== undefined && v !== "") : undefined;
+  return {
+    rows: cur && fn ? sortRows(rows, fn, cur.dir) : rows,
+    sort: { col: cur ? cur.col : null, dir: cur ? cur.dir : "asc", onSort: (c: number) => setCur((p) => nextSort(p, c)), can: get.map((g) => !!g), kind: typeof first === "number" ? "num" : "text", label: opts.label } as TableSort,
+  };
+}
+
 // On a phone (under 640 px) every row becomes a card, with the column heading beside each value (index.css, table.cards). The labels are copied from the headings after each render, so every page that uses Table gets this.
-export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: string }) {
+// The heading row stays in view while a long table scrolls (the wrapper's .tbl-wrap, index.css). Columns of numbers are right-aligned, heading and cells together: name them in align ("right", or "left" to opt out), or
+// leave it to the rule in lib/tableUtils.ts, which only moves a column whose every filled cell is a plain number (no links, no inputs, no codes). loading shows grey rows while the first answer is awaited
+// (and dims the rows while a refresh runs); emptyAction adds the one next step to the empty message.
+export function Table({ head, children, empty, emptyAction, loading, align, sort }: { head: ReactNode[]; children: ReactNode; empty?: string; emptyAction?: { label: string; onClick: () => void }; loading?: boolean; align?: Array<"left" | "right" | undefined>; sort?: TableSort }) {
   const rows = Array.isArray(children) ? children.length : children ? 1 : 0;
   const ref = useRef<HTMLTableElement>(null);
   useLayoutEffect(() => {
     const t = ref.current; if (!t) return;
-    const names = Array.from(t.querySelectorAll("thead th")).map((h) => (h.textContent || "").replace(/\(\?\)$/, "").trim());
+    const ths = Array.from(t.querySelectorAll("thead th")) as HTMLElement[];
+    const names = ths.map((h) => (h.textContent || "").replace(/\(\?\)$/, "").trim());
     t.querySelectorAll("tbody tr").forEach((tr) => Array.from(tr.children).forEach((td, i) => { if ((td as HTMLElement).getAttribute("colspan")) return; const n = names[i] || ""; if (n && td.getAttribute("data-label") !== n) td.setAttribute("data-label", n); }));
+    // shortcut: the first 200 rows decide whether a column is numeric; upgrade if a page ever has a number column that only turns to text after that.
+    const body = (Array.from(t.querySelectorAll("tbody tr")) as HTMLElement[]).filter((tr) => tr.children.length === ths.length);
+    const put = (el: HTMLElement, right: boolean) => { if (right) { if (el.dataset.num !== "1") { el.dataset.num = "1"; el.style.textAlign = "right"; } } else if (el.dataset.num) { delete el.dataset.num; el.style.textAlign = ""; } };
+    ths.forEach((th, i) => {
+      const cells = body.map((tr) => tr.children[i] as HTMLElement);
+      const want = align?.[i];
+      const mode = want === "right" ? "both" : want === "left" ? null : columnAlign(names[i], cells.slice(0, 200).map((c) => ({ text: c.textContent || "", control: !!c.querySelector("input,select,textarea,button,a"), cls: c.className })));
+      put(th, mode !== null);
+      cells.forEach((c) => put(c, mode === "both"));
+    });
   });
+  const note = sort ? (sort.col === null ? sort.label : sortWords(typeof head[sort.col] === "string" ? (head[sort.col] as string) : "this column", sort.kind || "text", sort.dir)) : undefined;
   return (
-    <div className="overflow-x-auto rounded border border-gray-200 bg-white">
-      <table ref={ref} className="cards w-full text-sm">
+    <div className="tbl-wrap overflow-x-auto rounded border border-gray-200 bg-white">
+      <table ref={ref} className="cards w-full text-sm" aria-busy={loading || undefined}>
         <thead className="bg-gray-50 text-left text-xs  text-gray-500">
-          <tr>{head.map((h, i) => <th key={i} className="p-2" title={explain(h) || undefined}>{h}{explain(h) && <span className="ml-1 normal-case text-gray-400" aria-hidden="true">(?)</span>}</th>)}</tr>
+          <tr>{head.map((h, i) => {
+            const tip = explain(h), can = !!sort && (sort.can ? sort.can[i] : true), on = !!sort && sort.col === i;
+            return (
+              <th key={i} className="sticky top-0 z-[1] bg-gray-50 p-2 shadow-[0_1px_0_#e5e7eb]" aria-sort={can ? (on ? (sort!.dir === "asc" ? "ascending" : "descending") : "none") : undefined}>
+                {can ? <button type="button" className="-m-1 inline-flex cursor-pointer items-center gap-1 rounded p-1 hover:text-gray-900 hover:underline" onClick={() => sort!.onSort(i)}>{h}{on && (sort!.dir === "asc" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />)}</button> : h}
+                {tip && <HelpTip text={tip} />}
+              </th>
+            );
+          })}</tr>
         </thead>
-        <tbody>
+        <tbody className={loading && rows > 0 ? "opacity-60" : undefined}>
           {children}
-          {rows === 0 && empty && <tr><td className="p-3 text-gray-500" colSpan={head.length}>{empty}</td></tr>}
+          {loading && rows === 0 && <SkeletonRows cols={head.length} />}
+          {!loading && rows === 0 && (empty || emptyAction) && <tr><td className="px-3 py-6 text-center" colSpan={head.length}>{empty && <p className="text-sm text-gray-600">{empty}</p>}{emptyAction && <Btn className={empty ? "mt-3" : ""} onClick={emptyAction.onClick}>{emptyAction.label}</Btn>}</td></tr>}
         </tbody>
+        {note && <caption className="caption-bottom px-2 py-1.5 text-left text-xs text-gray-500" data-testid="sort-note">{note}</caption>}
       </table>
     </div>
   );

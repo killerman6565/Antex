@@ -7,7 +7,8 @@ export function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{
   return lazy(async () => {
     let last: unknown;
     for (let i = 0; i < 3; i++) {
-      try { return await factory(); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 500 * (i + 1))); }
+      // When a file cannot be downloaded, Vite hands back undefined instead of an error (main.tsx stops its preload error event), so that counts as a failure too.
+      try { const m = await factory(); if (m) return m; throw new Error("Failed to fetch dynamically imported module"); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 500 * (i + 1))); }
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) throw last;
     try {

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useConfirm } from "@/components/confirm";
 import { Btn, Card, Notice, Table, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, useLookups, Stat, fmtM, fmtDateTime } from "../shared";
 
@@ -31,7 +32,7 @@ export default function Count() {
 }
 
 function Session({ id, onClose }: { id: number; onClose: () => void }) {
-  const v = useLoad<View>(() => axApi("/counts/" + id), [id]); const [scan, setScan] = useState(""); const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const ref = useRef<HTMLInputElement>(null);
+  const v = useLoad<View>(() => axApi("/counts/" + id), [id]); const [scan, setScan] = useState(""); const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const ref = useRef<HTMLInputElement>(null); const { ask: sure, dialog } = useConfirm();
   const d = v.data; const open = d?.session.status === "open";
   const doScan = async () => {
     const label = scan.trim(); if (!label) return; setScan("");
@@ -40,13 +41,14 @@ function Session({ id, onClose }: { id: number; onClose: () => void }) {
     ref.current?.focus();
   };
   const approve = async () => {
-    if (!d || !window.confirm("Approve this count? " + d.missing.length + " missing item" + (d.missing.length === 1 ? "" : "s") + " will be voided (taken off stock) and items found in the wrong place will be moved here. This cannot be undone.")) return;
+    if (!d || !(await sure({ title: "Approve this count?", body: d.missing.length + " missing item" + (d.missing.length === 1 ? "" : "s") + " will be voided (taken off stock) and items found in the wrong place will be moved here. This cannot be undone.", confirm: "Approve count", cancel: "Not yet", danger: true }))) return;
     setBusy(true); setErr("");
     try { await axApi("/counts/" + id + "/approve", send("POST", { voidIds: "all" })); v.reload(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  const cancel = async () => { if (!window.confirm("Cancel this count? Nothing in stock changes.")) return; try { await axApi("/counts/" + id + "/cancel", send("POST", {})); onClose(); } catch (e: any) { setErr(e.message); } };
+  const cancel = async () => { if (!(await sure({ title: "Cancel this count?", body: "Nothing in stock changes.", confirm: "Cancel count", cancel: "Keep counting" }))) return; try { await axApi("/counts/" + id + "/cancel", send("POST", {})); onClose(); } catch (e: any) { setErr(e.message); } };
   return (
     <div>
+      {dialog}
       <Notice>{err || v.err}</Notice>
       <div className="mb-2 flex items-center justify-between"><b>Count #{id}{d ? " for " + (d.session.location || "all finished stock") : ""}</b><Btn kind="plain" onClick={onClose}>Back to counts</Btn></div>
       {d ? (

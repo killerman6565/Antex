@@ -18,7 +18,7 @@ export default function Shift({ tab = "" }: { tab?: string }) {
     <div className="space-y-4">
       <PageHead title="Shift report and huddle" sub="End of shift in a few taps, and the numbers for the morning stand-up." />
       <div className="flex flex-wrap gap-1" role="tablist" aria-label="Shift">
-        {TABS.filter((x) => mode === "advanced" || x[0] !== "huddle").map(([k, l]) => <Link key={k} href={"/shift" + (k ? "/" + k : "")} role="tab" aria-selected={t === k} className={"inline-flex min-h-[44px] items-center rounded-md border px-3 text-sm font-medium " + (t === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</Link>)}
+        {TABS.filter((x) => mode === "advanced" || x[0] !== "huddle").map(([k, l]) => <Link key={k} href={"/shift" + (k ? "/" + k : "")} role="tab" aria-selected={t === k} className={"inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded-md border px-3 text-sm font-medium " + (t === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</Link>)}
       </div>
       {t === "" && <Report />}
       {t === "saved" && <SavedList />}
@@ -120,7 +120,7 @@ function Huddle() {
           <Card title="Blockers">{data.blockers.length === 0 ? <p className={sz + " text-green-800"}>Nothing in the way.</p> : <ul className={"space-y-1 " + sz}>{data.blockers.map((b, i) => <li key={i}><span className="mr-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">{b.kind}</span>{b.text}</li>)}</ul>}</Card>
           <Card title="Actions">
             <ul className={"divide-y divide-gray-100 " + sz}>{data.actions.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-2 py-1.5"><button type="button" onClick={() => done(a.id, a.status === "done")} className="min-h-[44px] min-w-[44px] rounded border border-gray-300 text-lg" aria-label={a.status === "done" ? "Mark as not done: " + a.text : "Mark as done: " + a.text}>{a.status === "done" ? "✓" : ""}</button>
+              <li key={a.id} className="flex flex-wrap items-center gap-2 py-1.5"><button type="button" onClick={() => done(a.id, a.status === "done")} className="min-h-[44px] pointer-coarse:min-h-12 min-w-[44px] rounded border border-gray-300 text-lg" aria-label={a.status === "done" ? "Mark as not done: " + a.text : "Mark as done: " + a.text}>{a.status === "done" ? "✓" : ""}</button>
                 <span className={a.status === "done" ? "text-gray-500 line-through" : ""}>{a.text}</span><span className="text-gray-600">{a.owner ? "Owner: " + a.owner : "No owner"}{a.due ? ", due " + dueDay(a.due) : ""}</span></li>))}
               {data.actions.length === 0 && <li className="py-2 text-gray-600">No actions yet.</li>}</ul>
             {!big && (

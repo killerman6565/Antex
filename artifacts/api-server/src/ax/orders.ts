@@ -368,7 +368,7 @@ export const publicStatus = async (req: any, res: any) => {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Referrer-Policy", "no-referrer"); res.setHeader("X-Robots-Tag", "noindex, nofollow");
   try {
     // shortcut: a small per-address brake in memory (one server), so a link cannot be guessed by hammering; upgrade to a shared limiter if the API runs on several servers
-    const ip = String(req.ip || ""), now = Date.now(); const h = hits.get(ip); if (!h || now - h.at > 60000) hits.set(ip, { n: 1, at: now }); else if (++h.n > 40) { res.status(429).json({ error: "Too many tries. Wait a minute." }); return; }
+    const ip = String(req.ip || ""), now = Date.now(); if (hits.size > 2000) for (const [k, v] of hits) if (now - v.at > 60000) hits.delete(k); const h = hits.get(ip); if (!h || now - h.at > 60000) hits.set(ip, { n: 1, at: now }); else if (++h.n > 40) { res.status(429).json({ error: "Too many tries. Wait a minute." }); return; }
     const token = String(req.params.token || ""); if (token.length < 30 || token.length > 100) { res.status(404).json({ error: "This link is not valid." }); return; }
     const l = (await query("SELECT id, customer FROM ax_customer_links WHERE token_hash = $1 AND NOT revoked AND expires_at > now()", [hashOf(token)]))[0];
     if (!l) { res.status(404).json({ error: "This link is not valid or has expired. Ask Antex for a new one." }); return; }
@@ -420,13 +420,17 @@ router.put("/:id", edit, async (req, res) => {
       const packed = Number((await query("SELECT count(*)::int AS n FROM ax_units WHERE order_id = $1 AND status <> 'void'", [o.id]))[0].n);
       if (packed) throw bad("This order already has packed stock. Void or move the units first.");
       put("status", "cancelled", "Order cancelled");
-      await query("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE order_id = $1 AND status NOT IN ('running','done')", [o.id]);
-      await query("UPDATE ax_order_lines SET cancelled = TRUE WHERE order_id = $1", [o.id]);
     }
     if (!sets.length) throw bad("Nothing to change.");
-    await query("UPDATE ax_orders SET " + sets.join(", ") + ", updated_at = now() WHERE id = $1", v);
-    if ("due" in b) await query("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE order_id = $1 AND status NOT IN ('done','cancelled') AND line_id IN (SELECT id FROM ax_order_lines WHERE order_id = $1 AND due IS NULL)", [o.id, dayStr(b.due)]);
-    await event("order", who, said.join(". "), { orderId: o.id });
+    await withTx(async (q: Q) => { // one step: a cancel must not leave the order live with its jobs already cancelled, or the other way round
+      if (b.cancel === true) {
+        await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE order_id = $1 AND status NOT IN ('running','done')", [o.id]);
+        await q("UPDATE ax_order_lines SET cancelled = TRUE WHERE order_id = $1", [o.id]);
+      }
+      await q("UPDATE ax_orders SET " + sets.join(", ") + ", updated_at = now() WHERE id = $1", v);
+      if ("due" in b) await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE order_id = $1 AND status NOT IN ('done','cancelled') AND line_id IN (SELECT id FROM ax_order_lines WHERE order_id = $1 AND due IS NULL)", [o.id, dayStr(b.due)]);
+      await event("order", who, said.join(". "), { orderId: o.id }, q);
+    });
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -467,18 +471,20 @@ router.put("/lines/:id", edit, async (req, res) => {
       const packed = Number((await query("SELECT count(*)::int AS n FROM ax_units WHERE line_id = $1 AND status <> 'void'", [l.id]))[0].n);
       if (packed) throw bad("This line already has packed stock.");
       put("cancelled", true); said.push("Line cancelled");
-      await query("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = $1 AND status NOT IN ('running','done')", [l.id]);
     }
     if (!sets.length) throw bad("Nothing to change.");
-    await query("UPDATE ax_order_lines SET " + sets.join(", ") + " WHERE id = $1", v);
-    if (newQty !== null && newQty !== Number(l.qty)) {
-      const moved = await query("UPDATE ax_jobs SET metres = $2, updated_at = now() WHERE line_id = $1 AND kind = 'main' AND status IN ('queued','planned','ready','draft') RETURNING id", [l.id, newQty]);
-      const started = Number((await query("SELECT count(*)::int AS n FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status IN ('running','stopped','done')", [l.id]))[0].n);
-      if (started) said.push("A job on this line has already started, so its metres were not changed: the department decides");
-      else if (moved.length) said.push("Not started yet, so the job followed");
-    }
-    if ("due" in b) await query("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE line_id = $1 AND status NOT IN ('done','cancelled')", [l.id, dayStr(b.due)]);
-    await event("order", who, "Line " + l.line_no + " (" + l.product_code + "): " + said.join(". "), { orderId: l.order_id });
+    await withTx(async (q: Q) => { // the line, its jobs and the history line are written together or not at all
+      if (b.cancelled === true) await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = $1 AND status NOT IN ('running','done')", [l.id]);
+      await q("UPDATE ax_order_lines SET " + sets.join(", ") + " WHERE id = $1", v);
+      if (newQty !== null && newQty !== Number(l.qty)) {
+        const moved = await q("UPDATE ax_jobs SET metres = $2, updated_at = now() WHERE line_id = $1 AND kind = 'main' AND status IN ('queued','planned','ready','draft') RETURNING id", [l.id, newQty]);
+        const started = Number((await q("SELECT count(*)::int AS n FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status IN ('running','stopped','done')", [l.id]))[0].n);
+        if (started) said.push("A job on this line has already started, so its metres were not changed: the department decides");
+        else if (moved.length) said.push("Not started yet, so the job followed");
+      }
+      if ("due" in b) await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE line_id = $1 AND status NOT IN ('done','cancelled')", [l.id, dayStr(b.due)]);
+      await event("order", who, "Line " + l.line_no + " (" + l.product_code + "): " + said.join(". "), { orderId: l.order_id }, q);
+    });
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

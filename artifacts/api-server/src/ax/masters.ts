@@ -2,8 +2,8 @@ import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, isValidPin } from "../lib/tabletPin";
-import { text, num, fail, bad, missing, int, bool, settings, setSetting, scopeOf, actor, event } from "./util";
-import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
+import { text, num, fail, bad, missing, int, bool, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
+import { SETUP_FIELDS, SETUP_RESULT_FIELDS, SETTINGS } from "./defaults";
 
 // Masters: what back office owns so that four departments never keep four versions of the truth. Mounted at /api/ax.
 const router: IRouter = Router();
@@ -283,7 +283,7 @@ router.put("/settings/:key", admin, async (req, res) => {
   try {
     const key = text(req.params.key, 40); const known = await settings();
     if (!(key in known)) throw bad("Unknown setting.");
-    await setSetting(key, req.body && req.body.value);
+    await setSetting(key, checkSetting(key, SETTINGS[key], req.body && req.body.value));
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { workingMinutesBetween, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
-import { text, fail, int, dayStr, settings, settingNum, r1, r2 } from "./util";
+import { text, fail, int, dayStr, settings, settingNum, r1, r2, minuteRateOf } from "./util";
 import { loadCtx, type Ctx } from "./engine";
 import { tiles } from "./floor";
 import { jobOut } from "./plan";
@@ -50,7 +50,7 @@ router.get("/uptime", view, async (req, res) => { try { res.json(await uptimeRep
 
 // Lost time by reason (the Pareto), costed at the minute rate. A head stop counts as its share of the machine (one head of eight is an eighth).
 export async function lostReport(ctx: Ctx, w: { lo: number; hi: number; from: string; to: string; days: number }, dept = "") {
-  const rate = Number((ctx.st.minuteRate && ctx.st.minuteRate.rand) || ctx.st.minuteRate || 3.342);
+  const rate = minuteRateOf(ctx.st);
   const rows = await query("SELECT s.machine, s.dept, s.scope, s.reason, s.off_standard, m.heads, extract(epoch FROM s.started_at)*1000 AS s, extract(epoch FROM coalesce(s.ended_at, now()))*1000 AS e FROM ax_stops s JOIN ax_machines m ON m.code = s.machine WHERE s.started_at < to_timestamp($2/1000.0) AND coalesce(s.ended_at, now()) > to_timestamp($1/1000.0) AND ($3::text = '' OR s.dept = $3)", [w.lo, w.hi, dept]);
   const by = new Map<string, any>(), byM = new Map<string, number>(), byD = new Map<string, number>();
   for (const r of rows) {
@@ -166,7 +166,7 @@ router.get("/rates", view, async (_req, res) => {
 router.get("/value", view, async (req, res) => {
   try {
     const ctx = await loadCtx(); const w = span({ from: addDays(saToday(), -27), to: saToday() }); const st = ctx.st;
-    const rate = Number((st.minuteRate && st.minuteRate.rand) || 3.342);
+    const rate = minuteRateOf(st);
     const machines = settingNum(st, "machinesCounted", 47), perWeek = settingNum(st, "minPerMachineWeek", 2490), weeks = settingNum(st, "weeksPerYear", 48);
     const one = pointValue(machines, perWeek, weeks, rate); const lost = await lostReport(ctx, w); const up = await uptimeReport(ctx, w);
     res.json({ minuteRate: rate, basis: st.minuteRate && st.minuteRate.basis, machines, minPerMachineWeek: perWeek, weeks, pointValue: Math.round(one * 100) / 100, points: [1, 2, 3, 5].map((n) => ({ points: n, value: Math.round(one * n * 100) / 100 })),
@@ -192,7 +192,7 @@ export function tileColour(t: any, risk: string): { colour: "green" | "amber" | 
 router.get("/tv", view, async (req, res) => {
   try {
     const dept = text(req.query.dept, 30); const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
-    const t = await tiles(dept);
+    const t = await tiles(dept, "", ctx);
     const ids = t.flatMap((x: any) => x.running.map((j: any) => j.id));
     const jobs = ids.length ? await query("SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.id = ANY($1::int[])", [ids]) : [];
     const risk = new Map(jobs.map((j: any) => [j.id, jobOut(j, pack, buf).risk]));
@@ -213,7 +213,7 @@ router.get("/home", view, async (_req, res) => {
     const week = span({}); const today = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
     const [jobs, t, up, lost, rej, packed, fin, orders, low, drafts, longStops] = await Promise.all([
       query("SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.status IN ('queued','draft','planned','ready','running','stopped') AND j.kind = 'main'"),
-      tiles(""), uptimeReport(ctx, week), lostReport(ctx, week),
+      tiles("", "", ctx), uptimeReport(ctx, week), lostReport(ctx, week),
       query("SELECT coalesce(sum(kg),0)::float AS kg, count(*)::int AS n FROM ax_rejects WHERE at >= to_timestamp($1/1000.0)", [week.lo]),
       query("SELECT coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS m, count(*) FILTER (WHERE kind = 'unit')::int AS units FROM ax_units WHERE status <> 'void' AND packed_at >= to_timestamp($1/1000.0)", [today.lo]),
       query("SELECT count(*) FILTER (WHERE kind = 'box')::int AS boxes, coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS metres FROM ax_units WHERE status IN ('stock','allocated')"),

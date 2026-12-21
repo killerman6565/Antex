@@ -70,4 +70,4 @@ export function DashPage<T>({ title, sub, load, children, ms = 60_000, right }: 
 // small helpers so every dashboard words its numbers the same way
 export const pct = (n: number | null | undefined, d = 0) => (n === null || n === undefined || !isFinite(n) ? "-" : n.toFixed(d) + "%");
 export const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
-export const toneVs = (v: number, target: number, warnGap = 5): Tone => (v >= target ? "good" : v >= target - warnGap ? "warn" : "bad");
+export const toneVs = (v: number, target: number, warnGap = 5): Exclude<Tone, undefined> => (v >= target ? "good" : v >= target - warnGap ? "warn" : "bad");

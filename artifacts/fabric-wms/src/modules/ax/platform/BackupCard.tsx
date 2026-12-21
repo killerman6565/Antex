@@ -20,7 +20,7 @@ export function BackupCard() {
       {(bad || err) && <Notice>{bad || err}</Notice>}
       {data && (data.rows.length === 0 ? <p className="mt-3 text-sm text-gray-600">No backups yet.</p> : (
         <ul className="mt-3 divide-y divide-gray-100 rounded border border-gray-200 text-sm">
-          {data.rows.map((r) => <li key={r.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"><span>{fmtDateTime(r.at)} <span className="text-gray-600">({r.kind === "nightly" ? "night" : "by hand"}, {size(r.bytes)})</span></span><a href={"/api/ax/admin/backups/" + r.name} download className="inline-flex min-h-[40px] items-center rounded border border-gray-300 px-3 font-medium hover:bg-gray-50">Download</a></li>)}
+          {data.rows.map((r) => <li key={r.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"><span>{fmtDateTime(r.at)} <span className="text-gray-600">({r.kind === "nightly" ? "night" : "by hand"}, {size(r.bytes)})</span></span><a href={"/api/ax/admin/backups/" + r.name} download className="inline-flex min-h-[40px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 px-3 font-medium hover:bg-gray-50">Download</a></li>)}
         </ul>
       ))}
       <div className="mt-3 text-xs text-gray-700"><WeeklyBackup /></div>

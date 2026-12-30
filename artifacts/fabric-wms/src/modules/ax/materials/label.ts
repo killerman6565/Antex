@@ -1,5 +1,5 @@
 import { antexLogoSvg } from "../brand/logo";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { PAGE_CSS, type PageProfile } from "@/lib/printKit";
 import { code128Svg } from "@/lib/code128";
 

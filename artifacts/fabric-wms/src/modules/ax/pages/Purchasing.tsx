@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useConfirm } from "@/components/confirm";
 import { Link } from "wouter";
 import { Btn, Field, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { PAGE_CSS } from "@/lib/printKit";
 import { Stat, axApi, dueDay, fmtDateTime, fmtKg, fmtNum, fmtRand, saDayOf, send, useLookups } from "../shared";
 import { Modal, TabBar, useDebounced } from "../reports/kit";

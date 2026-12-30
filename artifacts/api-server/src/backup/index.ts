@@ -8,15 +8,16 @@ import type { PoolClient } from "pg";
 import { getPool, query } from "../lib/pg";
 import { requireAdmin } from "../lib/authorization";
 import { audit } from "../lib/audit";
-import { getSettings } from "../appSettings";
+import { backupSettings } from "../lib/backupSettings";
 import { objectStorageClient } from "../lib/objectStorage";
 import { logger } from "../lib/logger";
-import { text, fail, bad, missing } from "../purchasing/util";
+import { text, fail, bad, missing } from "../lib/httpUtil";
 
 // Backups (mounted at /api/backup). A backup is one compressed file holding every table of the database, one row a line, in an order that a restore can follow (tables other tables point to come first).
 // Taken from one consistent snapshot of the database, so it does not matter that people are working while it runs. Made every Friday evening (South African time) and on demand; the last few are kept.
 // Where it goes: the app's private object storage when that is set up (PRIVATE_OBJECT_DIR), otherwise a folder on the server (BACKUP_DIR), which does not survive a redeploy: download it.
 // It does not hold uploaded photos and documents (they are in object storage already). Restore with scripts/restore-backup.mjs.
+// The Antex nightly backup (ax/admin.ts) holds the Antex tables only; this one is the whole database, sign-in roles and audit trail included.
 const router: IRouter = Router();
 router.use(requireAdmin);
 const SKIP = new Set(["idempotency_keys", "schema_migrations"]);
@@ -102,7 +103,7 @@ export async function runBackup(kind: "weekly" | "manual", by: string): Promise<
 
 // Keep the last N weekly backups, and the last 3 made by hand.
 async function prune() {
-  const keep = Number((await getSettings())["backup.keep"]) || 8;
+  const { keep } = await backupSettings();
   const rows = await query("SELECT id, kind, file_name, location FROM backups WHERE status = 'ok' ORDER BY id DESC");
   const seen = { weekly: 0, manual: 0 } as Record<string, number>; const limit = { weekly: keep, manual: 3 } as Record<string, number>;
   for (const r of rows) {
@@ -135,7 +136,7 @@ export function startBackupSchedule(): void {
   query("UPDATE backups SET status = 'failed', finished_at = now(), error = 'Interrupted: the server stopped during the backup' WHERE status = 'running' AND started_at < now() - interval '2 hours'").catch(() => undefined);
   const tick = async () => {
     try {
-      if ((await getSettings())["backup.weekly"] !== "on") return;
+      if (!(await backupSettings()).weekly) return;
       const why = await backupDue();
       if (!why) return;
       const lock = await getPool().connect();
@@ -149,7 +150,7 @@ router.get("/list", async (_req, res) => {
   try {
     const rows = await query("SELECT * FROM backups WHERE status <> 'removed' ORDER BY id DESC LIMIT 30");
     const last = rows.find((r: any) => r.status === "ok"); const days = last ? Math.floor((Date.now() - new Date(last.finished_at).getTime()) / 864e5) : null;
-    res.json({ storage: storageDir() ? "Private object storage" : "A folder on the server (not kept across a redeploy: download backups)", weekly: (await getSettings())["backup.weekly"] === "on", lastOkDaysAgo: days, stale: days === null || days > 8, running,
+    res.json({ storage: storageDir() ? "Private object storage" : "A folder on the server (not kept across a redeploy: download backups)", weekly: (await backupSettings()).weekly, lastOkDaysAgo: days, stale: days === null || days > 8, running,
       rows: rows.map((r: any) => ({ id: Number(r.id), kind: r.kind, startedAt: r.started_at, finishedAt: r.finished_at, status: r.status, fileName: r.file_name, location: r.location, bytes: Number(r.bytes), tables: r.tables, rows: Number(r.rows), error: r.error, by: r.by_user })) });
   } catch (e) { fail(res, e); }
 });

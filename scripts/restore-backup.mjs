@@ -50,7 +50,8 @@ try {
       for (const t of manifest.tables.filter((t) => !have.has(t))) { if (!manifest.ddl || !manifest.ddl[t]) throw new Error("Table " + t + " is not in the target database and the backup has no definition for it. Start the app once against the target first."); await client.query(manifest.ddl[t]); console.log("Made missing table " + t); }
       // Every migration the backup had must already be applied in the target, or the target is an older build than the one that made the backup.
       const targetMigrations = new Set((await client.query("SELECT id FROM schema_migrations").catch(() => ({ rows: [] }))).rows.map((r) => r.id));
-      const missingMigrations = (manifest.migrations || []).filter((m) => !targetMigrations.has(m));
+      // 0001 to 0037 made the base system's tables, which Antex no longer creates: a backup from an older build still restores (its extra tables come from the definitions above).
+      const missingMigrations = (manifest.migrations || []).filter((m) => !targetMigrations.has(m) && !/^00(0[1-9]|[12][0-9]|3[0-7])_/.test(m));
       if (missingMigrations.length) throw new Error("The target database has not applied " + missingMigrations.length + " migration(s) the backup had (" + missingMigrations.slice(0, 3).join(", ") + (missingMigrations.length > 3 ? ", ..." : "") + "). Start the newer build once against the target first. Nothing was changed.");
       await client.query("TRUNCATE " + manifest.tables.map((t) => '"' + t + '"').join(", ") + " RESTART IDENTITY CASCADE");
       console.log("Backup made " + manifest.createdAt + ", " + manifest.tables.length + " tables. Loading...");

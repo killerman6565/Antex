@@ -151,6 +151,10 @@ A page asks for its reads in one request and is sent only what changed. Every pa
 
 Settings, Health. Each night after the backup, and whenever "Check now" is pressed: packed against made, order lines against jobs, delivery notes against scanned packs, yarn lots against their history, stock places against their notes, open runs on finished jobs, one head running two jobs at once, and a backup less than 26 hours old. It changes nothing: each line links to the record to look at. Administrators see a line on Home when something does not add up.
 
+### The base system removed (30 December)
+
+The garment modules are gone from the code. What is left beside Antex: sign-in and roles, the whole-database backup (weekly, and it holds the roles and audit trail that the Antex nightly copy does not), and seven shared tables made by `migrations/0000_shared.sql`. A database that ran the base system keeps every old table and row; nothing is dropped, and its old backups still restore with `scripts/restore-backup.mjs`. The last commit with the old code is `f3516aa`.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

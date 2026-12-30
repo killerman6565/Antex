@@ -5,10 +5,11 @@
 //   node scripts/antex/check-all.mjs orders flow     only these API checks (names after "check-")
 //   node scripts/antex/check-all.mjs --no-build --no-static
 //
+// AX_BASE_DB names an existing database to start every check from, in place of an empty one, to prove the program still runs on an older database.
 // AX_DB_SERVER is a Postgres URL with the right to create databases (default: postgres://postgres:postgres@127.0.0.1:54340/postgres). Only databases named ax_check_* are made or dropped.
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,7 +94,7 @@ async function apiChecks() {
   const fixed = existsSync(fixedFile) ? readFileSync(fixedFile, "utf8").split(/\s+/).filter((x) => /^F\d\d$/.test(x)) : [];
   const base = tag + "_base";
   const t0 = Date.now();
-  await createDb(base);
+  await createDb(base, process.env.AX_BASE_DB);
   const seeder = await startApi(base);
   // "ready" comes before the one-off start-up work, so wait for the sample itself
   let loaded = { loaded: false };
@@ -148,6 +149,9 @@ try {
     const b = await run(process.execPath, ["build.mjs"], { cwd: api, env: { DIST_DIR: "dist-check" } });
     record("API builds", b.code === 0, b.code === 0 ? "" : b.out.slice(-800), secs(t2));
     if (b.code !== 0) throw new Error("build failed");
+    // what a normal start reads: everything built except the product masters (only a first start reads them) and the log workers
+    const read = [path.join(dist, "index.mjs"), ...readdirSync(path.join(dist, "chunks")).filter((f) => f.endsWith(".mjs") && !f.startsWith("seed-")).map((f) => path.join(dist, "chunks", f))].reduce((n, f) => n + statSync(f).size, 0);
+    record("server stays under 2 MB", read < 2 * 1024 * 1024, Math.round(read / 1024) + " kB");
   }
   await Promise.all([apiChecks(), flags.has("--no-static") || only.length ? Promise.resolve() : staticChecks()]);
 } catch (e) {

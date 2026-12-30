@@ -6,7 +6,7 @@ Read this first. It is the whole picture so a new session does not have to redis
 
 The production system BMA is building for **Antex cc** (KwaZulu-Natal: elastic, braided cord, woven tape) to replace Autodesk Fusion Operations. Proposal presented 11 December 2026 (R6,000 a month up to 15 users, R1,000 per extra user, R35,000 once-off setup, 3-month free trial, R800 an hour for extra features, SaaS: BMA owns the software, Antex owns its data). Owner: Wian Kellerman (BMA).
 
-It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, commit 5eae85d). The Antex code is the `ax` module; the older garment modules are still in the tree but are not mounted in the web app (see `modules/ax/AxApp.tsx`, `ProductRouter` in `App.tsx`).
+It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, commit 5eae85d). The Antex code is the `ax` module. The garment modules were removed on 30 December (the last commit that has them is `f3516aa`). What is shared with the base system: sign-in and roles (`routes/users.ts`, `lib/`), the whole-database backup (`backup/`) and the few tables in `migrations/0000_shared.sql`. A database that ran the base system keeps its old tables; nothing is dropped.
 
 ## Where things are
 
@@ -30,7 +30,8 @@ It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, 
 - Database: Postgres, connection in `DATABASE_URL` (the local one is `postgres://postgres:postgres@127.0.0.1:54340/bma`).
 - API: `cd artifacts/api-server; node build.mjs`, then `DATABASE_URL=... PORT=8091 DEMO_MODE=1 node --enable-source-maps dist/index.mjs`.
 - Web: `cd artifacts/fabric-wms; node node_modules/vite/bin/vite.js --config vite.local.config.ts --port 5191` (proxies `/api` to 8091).
-- Type-check: `node node_modules/typescript/lib/tsc.js --build` at the root, then `-p tsconfig.json --noEmit` in each artifact. The repo has older errors from the garment modules; the gate is `node scripts/tc-diff.mjs` (no new errors) and zero errors in `src/ax` and `modules/ax`.
+- Type-check: `node node_modules/typescript/lib/tsc.js --build` at the root, then `-p tsconfig.json --noEmit` in each artifact. There are no type errors; keep it so.
+- Every check at once: `node scripts/antex/check-all.mjs` (needs a local Postgres). `AX_BASE_DB=<database>` runs it on top of an existing database instead of an empty one.
 - Tests: `node --test` in `lib/production-calc` (needs the built libs), and `docs/ANTEX_APP.md` lists the end-to-end flow check.
 
 ## Sign-in

@@ -20,8 +20,8 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   }, [client, state]);
   useEffect(() => {
     const denied = () => { void query.refetch(); };
-    window.addEventListener("argento:access-denied", denied);
-    return () => window.removeEventListener("argento:access-denied", denied);
+    window.addEventListener("antex:access-denied", denied);
+    return () => window.removeEventListener("antex:access-denied", denied);
   }, [query.refetch]);
   // Keep a confirmed admin screen mounted during background refresh so a password
   // handoff isn't lost. Initial load and any failed/revoked permission fail closed.

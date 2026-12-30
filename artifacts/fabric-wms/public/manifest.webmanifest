@@ -1,7 +1,7 @@
 {
-  "name": "BMA",
-  "short_name": "BMA",
-  "description": "The BMA factory system for clothing manufacturers",
+  "name": "Antex production",
+  "short_name": "Antex",
+  "description": "Antex production: orders, planning, tablets, packing and stock",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

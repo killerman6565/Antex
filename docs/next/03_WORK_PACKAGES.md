@@ -285,6 +285,8 @@ Done (30 December): `node scripts/antex/check-all.mjs` runs the types, sums, sma
 **Trap:** user accounts, roles, idempotency and backups are shared. Keep them. Never drop a table on a database that holds real work.
 **Proven when:** every check is green on a new **and** on an old database, and the server file is under 2 MB.
 
+Done (30 December): about 102,000 lines gone. All gates green on a new database and on one seeded by the old build (272 tables, nothing dropped). A normal start reads 1.8 MB (index file 87 kB; the 442 kB of product masters only on a first start; 2.2 MB in all); `check-all` now fails above 2 MB. The server is minified with source maps. One starting migration, `0000_shared.sql`, plus the Antex ones. The CI type check now fails the build. The state before is commit `f3516aa` (GitHub would not take a tag). Not proved: a republish on Replit with real Clerk sign-in.
+
 ### D3. Fewer calls (M)
 **Why:** F38.
 **Do:** Home gets one call. The order page's department counts come with the list, not from five more lists. Lists, settings and permissions are fetched once at sign-in, kept, and checked with an ETag. The tablet asks "what changed since" rather than the whole floor.

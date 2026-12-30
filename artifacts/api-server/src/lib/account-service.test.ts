@@ -1,15 +1,12 @@
 import "./testDemoOff.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, mock } from "node:test";
 import express from "express";
 import { clerkClient } from "@clerk/express";
 import { createAccountService, choosePassword, isEligibleAdmin, AccountError, type ClerkAccount } from "./account-service.js";
 import { requireAdmin, accountFailure } from "./authorization.js";
 import apiRouter from "../routes/index.js";
-import { rollsDb, historyDb, discrepanciesDb, transfersDb, receivingsDb, pricingDb, settingsDb } from "./stores/index.js";
-import { claimsDb } from "./claimsDb.js";
-import { jobsDb } from "./jobsDb.js";
-import { deliveriesDb } from "./deliveriesDb.js";
 
 type MutableAccount = { -readonly [P in keyof ClerkAccount]: ClerkAccount[P] };
 function account(id: string, role = "standard", email = true): MutableAccount {
@@ -173,24 +170,15 @@ test("safe error responses do not echo password or upstream bodies", () => {
   assert.equal(status, 409);
 });
 
-test("actual API router rejects unauthenticated and standard Insights/admin requests, permits operational reads; fresh Clerk demotion enforced", { skip: process.env.DATABASE_URL ? false : "needs DATABASE_URL: permissions now come from the user_roles table" }, async (t) => {
-  // Replit's database client starts an hourly key-refresh interval at construction.
-  // Fake only intervals so the offline repository mock cannot keep this test alive.
+test("actual API router rejects unauthenticated and standard admin requests; fresh Clerk demotion enforced", { skip: process.env.DATABASE_URL ? false : "needs DATABASE_URL: roles are read from the database" }, async (t) => {
+  await (await import("./pg.js")).getPool().query(readFileSync(new URL("../../migrations/0000_shared.sql", import.meta.url), "utf8"));
   t.mock.timers.enable({ apis: ["setInterval"] });
   const f = fixture();
+  // the service holds its own Clerk client, so the stand-ins go on the class both share
+  const users = Object.getPrototypeOf(clerkClient.users);
   const mocks = [
-    mock.method(clerkClient.users, "getUser", f.api.getUser),
-    mock.method(clerkClient.users, "getUserList", f.api.getUserList),
-    mock.method(rollsDb, "getAll", async () => []),
-    mock.method(historyDb, "getAll", async () => []),
-    mock.method(discrepanciesDb, "getAll", async () => []),
-    mock.method(transfersDb, "getAll", async () => []),
-    mock.method(receivingsDb, "getAll", async () => []),
-    mock.method(pricingDb, "getAll", async () => ({})),
-    mock.method(settingsDb, "get", async () => ({})),
-    mock.method(jobsDb, "getAll", async () => []),
-    mock.method(deliveriesDb, "getAll", async () => []),
-    mock.method(claimsDb, "getAll", async () => []),
+    mock.method(users, "getUser", f.api.getUser),
+    mock.method(users, "getUserList", f.api.getUserList),
   ];
   const app = express();
   app.use(express.json());
@@ -211,29 +199,22 @@ test("actual API router rejects unauthenticated and standard Insights/admin requ
     ...init, headers: { ...(id ? { "x-test-user": id } : {}), ...init.headers },
   });
   try {
-    for (const path of ["/api/dashboard/metrics", "/api/dashboard/activity", "/api/dashboard/fabric-types", "/api/supplier-scorecard", "/api/history", "/api/admin/users", "/api/export/all"]) {
+    for (const path of ["/api/admin/users", "/api/backup/list"]) {
       assert.equal((await request(path)).status, 401, path);
       assert.equal((await request(path, "user_staff")).status, 403, path);
     }
+    assert.equal((await request("/api/ax/orders")).status, 401);
     assert.equal((await request("/api/admin/users/user_admin/role", "user_staff", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: '{"role":"admin"}' })).status, 403);
     assert.equal((await request("/api/admin/users", "user_staff", { method: "POST" })).status, 403);
     assert.equal((await request("/api/admin/users/user_admin/password", "user_staff", { method: "POST" })).status, 403);
-    for (const path of ["/api/rolls", "/api/reference/fabric-types", "/api/auth/permissions"]) {
-      assert.equal((await request(path, "user_staff")).status, 200, path);
-    }
+    assert.equal((await request("/api/auth/permissions", "user_staff")).status, 200);
     assert.equal((await request("/api/admin/users", "user_admin")).status, 200);
-    assert.equal((await request("/api/dashboard/metrics", "user_admin")).status, 200);
-    const exported = await request("/api/export/all", "user_admin");
-    assert.equal(exported.status, 200);
-    assert.equal(exported.headers.get("cache-control"), "no-store");
-    const workbook = await exported.json() as { sheets: { name: string }[] };
-    assert.ok(workbook.sheets.some(sheet => sheet.name === "History"));
+    assert.equal((await request("/api/backup/list", "user_admin")).status, 200);
     const response = await request("/api/auth/permissions", "user_admin");
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal((await response.json() as { isAdmin: boolean }).isAdmin, true);
     f.store.get("user_admin")!.publicMetadata.role = "standard";
-    assert.equal((await request("/api/dashboard/metrics", "user_admin")).status, 403);
-    assert.equal((await request("/api/export/all", "user_admin")).status, 403);
+    assert.equal((await request("/api/backup/list", "user_admin")).status, 403);
     assert.equal((await request("/api/auth/permissions", "user_admin").then(r => r.json()) as { isAdmin: boolean }).isAdmin, false);
     f.store.get("user_admin")!.publicMetadata.role = "admin";
     f.store.get("user_admin")!.emailAddresses = [];
@@ -243,5 +224,6 @@ test("actual API router rejects unauthenticated and standard Insights/admin requ
   } finally {
     await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
     for (const m of mocks) m.mock.restore();
+    await (await import("./pg.js")).getPool().end();
   }
 });

@@ -121,6 +121,6 @@ if (typeof window !== "undefined") {
     origin: window.location.origin,
     getToken: () => clerkTokenGetter,
     getRefresher: () => clerkTokenRefresher,
-    onAccessDenied: () => window.dispatchEvent(new Event("argento:access-denied")),
+    onAccessDenied: () => window.dispatchEvent(new Event("antex:access-denied")),
   });
 }

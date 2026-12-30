@@ -13,14 +13,9 @@ import { PermissionsProvider } from "@/lib/permissions";
 import { PageBoundary } from "@/components/error-boundary";
 import { SkeletonBlock } from "@/components/skeleton-rows";
 
-// Only the Antex app is mounted. The garment modules of the base system are not imported here: their pages and their 15 modules used to be
-// listed (and, in the demo build, fetched in the background after 3 seconds), which cost the first screen about 190 kB of downloads it never used.
-// The files are still in the tree and in git history; mount one again by adding a lazy import and a Route here.
 const AxApp = lazy(() => import("@/modules/ax/AxApp"));
 const PageLoading = () => <div className="p-4 md:p-6"><SkeletonBlock tiles={4} chartHeight={240} /></div>;
 function ProductRouter() { return <Suspense fallback={<PageLoading />}><AxApp /></Suspense>; }
-const PortalModule = lazy(() => import("@/modules/portal/PortalModule"));
-const RobotTv = lazy(() => import("@/modules/robot/pages/Tv"));
 const PublicStatus = lazy(() => import("@/modules/ax/orders/PublicStatus"));
 
 // A query that sets nothing of its own is fresh for a minute and is not fetched again just because the window got focus (UI/perf pass, 21 Dec 2026).
@@ -108,16 +103,6 @@ function AuthenticatedRoutes() {
     <Switch>
       <Route path="/sign-in/*?" component={SignInPage} />
       <Route path="/sign-up/*?" component={SignUpPage} />
-      <Route path="/robot/tv">
-        <Suspense fallback={<PageLoading />}>
-          <RobotTv />
-        </Suspense>
-      </Route>
-      <Route path="/portal/s/:token*">
-        <Suspense fallback={<PageLoading />}>
-          <Switch><Route path="/portal" nest><PortalModule /></Route></Switch>
-        </Suspense>
-      </Route>
       <Route>
         {isSignedIn ? <QueryClientProvider client={queryClient}><PermissionsProvider key={userId}><PageBoundary><ProductRouter /></PageBoundary></PermissionsProvider></QueryClientProvider> : <AuthGateway />}
       </Route>
@@ -130,11 +115,6 @@ function DemoRoutes() {
   const queryClient = useMemo(createQueryClient, []);
   return (
     <Switch>
-      <Route path="/robot/tv">
-        <Suspense fallback={<PageLoading />}>
-          <RobotTv />
-        </Suspense>
-      </Route>
       <Route>
         <ErrorBoundary><QueryClientProvider client={queryClient}><PermissionsProvider><ProductRouter /></PermissionsProvider></QueryClientProvider></ErrorBoundary>
       </Route>

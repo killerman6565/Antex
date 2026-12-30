@@ -7,7 +7,6 @@ import { logger } from "./lib/logger";
 import { gzipJson } from "./lib/gzipJson";
 import { DEMO_MODE } from "./lib/demo";
 import { withDbStats, dbStats } from "./lib/pg";
-import { noteWrite } from "./lib/snapshot";
 import { idempotency } from "./middlewares/idempotency";
 import { waitUntilReady, isReady } from "./lib/readiness";
 
@@ -57,12 +56,6 @@ app.use("/api", idempotency);
 app.use("/api", (req, res, next) => {
   const bad = /%00/i.test(req.originalUrl) || (req.body && typeof req.body === "object" && Number(req.headers["content-length"] || 0) < 200000 && JSON.stringify(req.body).includes("\\u0000"));
   if (bad) { res.status(400).json({ error: "The request contains a character that is not allowed." }); return; }
-  next();
-});
-
-// Note every successful write, so a stored answer worked out before it is worked out again once the page is read (lib/snapshot.ts).
-app.use("/api", (req, res, next) => {
-  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") res.on("finish", () => { if (res.statusCode < 400) noteWrite(); });
   next();
 });
 

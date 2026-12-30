@@ -7,9 +7,9 @@ export function reloadOnce(): boolean {
   // With no signal a reload only loads nothing: stay on the page the person is using (a tablet keeps its entries and sends them later).
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
   try {
-    const last = Number(window.sessionStorage.getItem("argento-reload-at") || 0);
+    const last = Number(window.sessionStorage.getItem("antex-reload-at") || 0);
     if (Date.now() - last < 30_000) return false;
-    window.sessionStorage.setItem("argento-reload-at", String(Date.now()));
+    window.sessionStorage.setItem("antex-reload-at", String(Date.now()));
   } catch {
     /* storage can be blocked: reload anyway, once per page load */
   }

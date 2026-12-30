@@ -8,7 +8,6 @@ import { nextDocNo } from "../lib/docNumbers";
 import { addDays, saToday } from "@workspace/production-calc/antex";
 import { fail, bad, setSetting, settings, clearSettingsCache, type Q } from "./util";
 import { loadCtx, recalcDept, mainStep } from "./engine";
-import { seedMasters, mastersLoaded } from "./seed";
 import { loadExtra, clearExtra } from "./sampleExtra";
 import { refreshClosed } from "./close";
 import { refreshSpeeds } from "./speeds";
@@ -29,6 +28,7 @@ router.get("/status", admin, async (_req, res) => { try { const s = await settin
 export async function loadSample(): Promise<Record<string, number>> {
   {
     if ((await settings()).sampleLoaded) throw bad("Sample data is already loaded. Clear it first.");
+    const { seedMasters, mastersLoaded } = await import("./seed"); // the masters are large, so only loaded when they are wanted
     if (!(await mastersLoaded())) await seedMasters();
     const R = rng(20261212); const pick = <T,>(a: T[]): T => a[Math.floor(R() * a.length)]; const between = (a: number, b: number) => a + R() * (b - a);
     const ctx = await loadCtx(); const today = saToday(); const out: Record<string, number> = {};

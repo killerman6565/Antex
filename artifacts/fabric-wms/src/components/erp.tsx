@@ -170,19 +170,3 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 
 export const fmtMoney = (n: number | null | undefined) => (n === null || n === undefined ? "" : "R " + n.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const fmtDate = (s?: string | null) => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
-
-// "Worked out at 10:42" for a stored answer (the health check, a dashboard, Today), with a Refresh that works them all out again (administrators).
-export function AsAt({ at, onDone }: { at?: string; onDone?: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const t = at ? new Date(at) : null;
-  if (!t || isNaN(t.getTime())) return null;
-  const hh = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0");
-  return (
-    <span className="text-xs text-gray-500" data-testid="as-at">
-      Worked out at {hh}.{" "}
-      <button type="button" className="underline disabled:opacity-50" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await fetch("/api/mgmt/facts/refresh", { method: "POST" }).then((r) => { if (!r.ok) throw new Error(r.status === 403 ? "Only an administrator can refresh." : "Could not refresh."); }); onDone && onDone(); } catch (e: any) { setErr(e.message); } setBusy(false); }}>{busy ? "Refreshing..." : "Refresh"}</button>
-      {err && <span className="ml-1 text-red-700">{err}</span>}
-    </span>
-  );
-}

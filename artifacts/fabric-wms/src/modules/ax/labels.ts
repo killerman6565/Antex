@@ -4,7 +4,7 @@ import { antexLogoSvg } from "./brand/logo";
 // Two ways to print: "Browser print" (default: the page is sized with @page and the browser prints it) or "Zebra ZPL" (a .zpl text for a Zebra ZD230 through Zebra Browser Print or a shared printer).
 import { code128Svg } from "@/lib/code128";
 import { qrSvg } from "@/lib/qr";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { PAGE_CSS, labelSheetCss, type PageProfile } from "@/lib/printKit";
 import type { Unit } from "./types";
 import { qtyOf } from "./qty";

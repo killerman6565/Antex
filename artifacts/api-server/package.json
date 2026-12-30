@@ -19,13 +19,10 @@
     "@workspace/api-zod": "workspace:*",
     "@workspace/production-calc": "workspace:*",
     "cors": "^2",
-    "drizzle-orm": "catalog:",
-    "drizzle-zod": "^0.7.0",
     "express": "^5.3.0",
     "pg": "^8.20.0",
     "pino": "^9",
-    "pino-http": "^10",
-    "zod": "catalog:"
+    "pino-http": "^10"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

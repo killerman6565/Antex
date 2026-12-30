@@ -1,5 +1,5 @@
 import { bumpLoads } from "@/lib/loadCache";
-// A small fetch helper for the ERP modules (Styles, Sales and the job size matrix). One per API area; errors carry the server's message.
+// A small fetch helper, one per API area; errors carry the server's message.
 function makeApi(base: string) {
   return async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
     if (init && init.method && init.method !== "GET") bumpLoads();
@@ -58,21 +58,7 @@ function together(one: ReturnType<typeof makeApi>, url: string) {
   };
 }
 
-export const plmApi = makeApi("/api/plm");
-export const salesApi = makeApi("/api/sales");
-export const omApi = makeApi("/api/om");
 export const rootApi = makeApi("/api");
-export const purchasingApi = makeApi("/api/purchasing");
-export const stockApi = makeApi("/api/stock");
-export const trimsApi = makeApi("/api/trims");
-export const cuttingApi = makeApi("/api/cutting");
-export const qualityApi = makeApi("/api/quality");
-export const maintenanceApi = makeApi("/api/maintenance");
-export const fgApi = makeApi("/api/fg");
-export const financeApi = makeApi("/api/finance");
-export const reportsApi = makeApi("/api/reports");
-export const mgmtApi = makeApi("/api/mgmt");
-export const kioskApi = makeApi("/api/kiosk");
 export const axApi = together(makeApi("/api/ax"), "/api/ax/batch");
 
 export const send = (method: "POST" | "PUT" | "DELETE", body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });

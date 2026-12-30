@@ -5,8 +5,8 @@ import { DEMO_MODE } from "../lib/demo";
 import { getAuth } from "@clerk/express";
 import { SETTINGS } from "./defaults";
 
-export { text, num, fail, bad, missing, isDay, saToday, round2 } from "../purchasing/util";
-import { text, bad } from "../purchasing/util";
+export { text, num, fail, bad, missing, isDay, saToday, round2 } from "../lib/httpUtil";
+import { text, bad } from "../lib/httpUtil";
 export type Q = (sql: string, params?: unknown[]) => Promise<any[]>;
 
 export const r1 = (n: number) => Math.round(n * 10) / 10;

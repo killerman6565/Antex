@@ -21,6 +21,12 @@ async function buildAll() {
     format: "esm",
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
+    // What is imported when first needed goes into its own file, so a normal start does not read the product masters that only a first start loads.
+    splitting: true,
+    chunkNames: "chunks/[name]-[hash]",
+    // Smaller to read at a cold start. Stack traces still name the source line: the source maps are linked and the server runs with --enable-source-maps.
+    minify: true,
+    keepNames: true,
     logLevel: "info",
     // Some packages may not be bundleable, so we externalize them, we can add more here as needed.
     // Some of the packages below may not be imported or installed, but we're adding them in case they are in the future.

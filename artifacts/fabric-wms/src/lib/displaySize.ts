@@ -1,7 +1,7 @@
 // How large everything is on this device. Everything in the app is sized in rem, so changing the size of the root text scales the whole
 // screen, like the browser's own zoom but remembered by the app and also working when it is installed as an app. Kept on the device, so
 // each computer or tablet has its own setting.
-const KEY = "argento-ui-scale";
+const KEY = "antex-ui-scale";
 export const SCALE_MIN = 60;
 export const SCALE_MAX = 200;
 export const SCALE_STEP = 10;

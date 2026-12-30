@@ -104,16 +104,14 @@ check("the mail-in address refuses a post without its key", ingest.status === 40
 const shared = await call(null, "GET", "/ax/public/status/" + "x".repeat(43));
 check("the customer status address works signed out and refuses an unknown link", shared.status === 404, String(shared.status));
 
-// ---- the older routes of the base system, until they are removed
-const index = readFileSync(path.join(api, "src", "routes", "index.ts"), "utf8");
-const PRE = ["/robot-public", "/ai"];                        // read-only feeds with keys of their own, before the sign-in gate
-const prefixes = [...new Set([...index.matchAll(/router\.use\(\s*"(\/[\w-]+)"/g)].map((m) => m[1]).concat([...index.matchAll(/"(\/[\w-]+)"(?=[,\]])/g)].map((m) => m[1])))].filter((x) => x !== "/ax");
-const oldOpen = [];
-for (const x of prefixes) for (const method of ["GET", "POST"]) { const got = await call(null, method, x + "/x"); if (PRE.includes(x) ? got.status < 300 : got.status !== 401) oldOpen.push(method + " " + x + " " + got.status); }
-check("the older routes of the base system refuse a signed-out caller (" + prefixes.length + " areas)", prefixes.length > 5 && !oldOpen.length, some(oldOpen));
-const adminOnly = [];
-for (const x of ["/admin/users", "/admin/user-roles", "/dashboard", "/export", "/history", "/supplier-scorecard"]) { const got = await call("packer", "GET", x); if (got.status !== 403) adminOnly.push(x + " " + got.status); }
-check("the packing station cannot open accounts, exports or old dashboards", !adminOnly.length, some(adminOnly));
+// ---- what is left outside Antex: accounts and the whole-database backup, and none of the base system's old routes
+const OUTSIDE = ["/admin/users", "/admin/user-roles", "/backup/list"];
+const open_ = [];
+for (const x of OUTSIDE) { const a = await call(null, "GET", x), b = await call("packer", "GET", x), c = await call("admin", "GET", x); if (a.status !== 401 || b.status !== 403 || c.status === 401 || c.status === 403) open_.push(x + " " + [a.status, b.status, c.status].join("/")); }
+check("accounts and backups are for administrators only", !open_.length, some(open_));
+const still = [];
+for (const x of ["/dashboard", "/export/all", "/history", "/om/orders", "/robot/lines", "/portal", "/finance/invoices"]) { const got = await call("admin", "GET", x); if (got.status !== 404) still.push(x + " " + got.status); }
+check("the base system's old routes are gone", !still.length, some(still));
 
 // ---- money
 const MONEY = /^(price|pricePerM|pricePerKg|price_per_kg|price_per_m|priceSource|listPrice|unitCost|unit_cost|partsCost|cost|costPerM|yarnCost|machineCost|totalCost|lostCost|stopCost|plannedCost|unplannedCost|annualCost|quotedTotal|marginPct|gapCostWeek|gapCostYear|pointValue|pointWeek|yearlyCost|yearlyRunningCost|minuteRate)$/;

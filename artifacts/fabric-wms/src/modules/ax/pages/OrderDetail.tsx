@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useConfirm } from "@/components/confirm";
 import { Link, useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, useLoad, inputCls, fmtDate } from "@/components/erp";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago, fmtQty, pieceLen, fmtNum, fmtDay } from "../shared";
 import { ProductBox, type Product } from "../orders/ProductBox";
 import type { Risk } from "../types";

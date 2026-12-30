@@ -3,7 +3,7 @@ import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Btn, Card, Field, Notice, PageHead, Table, inputCls, useLoad } from "@/components/erp";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { PAGE_CSS } from "@/lib/printKit";
 import { usePermissions } from "@/lib/permissions";
 import { Stat, axApi, fmtM, fmtNum, saDayOf, send, useLookups } from "../shared";

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "wouter";
 import { PageHead, Btn, Card, Notice, useLoad } from "@/components/erp";
-import { openAndPrint } from "@/lib/orderForms";
+import { openAndPrint } from "@/lib/printKit";
 import { axApi, useLookups, RiskPill, fmtM, fmtNum, fmtDateTime, dueDay, minutesText, fmtQty, fmtDay } from "../shared";
 import { RunLabelButton } from "../RunLabelButton";
 import { normJob, finishVsDue } from "../planning/axis";

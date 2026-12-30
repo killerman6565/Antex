@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -311,5 +311,15 @@ test("numbers and lists pasted from Excel", () => {
   assert.ok(readPaste("A\t2").problem);
   assert.ok(readPaste("code\tname\nA\tB").problem);
   assert.equal(readPaste("material\tprice per kg\nY1\t80").problem, undefined);
+});
+
+test("pieces and cord metres", () => {
+  assert.equal(pieceLenFromText("BCTRO16008OWGMT - 140CM"), 140);
+  assert.equal(pieceLenFromText("TASSELS - 75 cm"), 75);
+  assert.equal(pieceLenFromText("38mm PP Webbing Black"), null);
+  assert.equal(pieceLenFromText("2.5CM tape"), null);
+  assert.equal(metresOfPieces(1000, 145), 1450);
+  assert.equal(piecesOf(1450, 145), 1000);
+  assert.equal(piecesOf(metresOfPieces(999, 127), 127), 999);
 });
 

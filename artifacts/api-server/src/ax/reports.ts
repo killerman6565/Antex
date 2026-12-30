@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal, pickTarget } from "@workspace/production-calc/antex";
-import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event } from "./util";
+import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event, perMetre } from "./util";
 import { ratesOf, countedLabel } from "./rates";
 import { weightSql } from "./weight";
 import { loadTargets } from "./targets";
@@ -138,7 +138,7 @@ router.get("/rejects", view, async (req, res) => {
 router.get("/overproduction", view, async (req, res) => {
   try {
     const w = span(req.query); const st = await settings(); const warn = settingNum(st, "overrunWarnPct", 25);
-    const rows = await query(`SELECT o.no AS "orderNo", o.customer, l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty::float AS ordered, (SELECT p.price_per_m::float FROM ax_products p WHERE p.code = l.product_code) AS "pricePerM",
+    const rows = await query(`SELECT o.no AS "orderNo", o.customer, l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty::float AS ordered, (SELECT ${perMetre("p")}::float FROM ax_products p WHERE p.code = l.product_code) AS "pricePerM",
       coalesce((SELECT sum(produced_m) FROM ax_jobs j WHERE j.line_id = l.id AND j.kind = 'main' AND j.status <> 'cancelled'),0)::float AS made,
       coalesce((SELECT sum(metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status <> 'void'),0)::float AS packed
       FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE NOT l.cancelled AND o.status <> 'cancelled' AND o.created_at >= to_timestamp($1/1000.0) - interval '60 days' AND l.qty > 0`, [w.lo]);

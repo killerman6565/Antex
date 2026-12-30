@@ -4,7 +4,7 @@ import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, isValidPin } from "../lib/tabletPin";
 import { text, num, fail, bad, missing, int, bool, dayStr, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
-import { shiftOf, daysBetween, saToday } from "@workspace/production-calc/antex";
+import { shiftOf, daysBetween, saToday, pieceLenFromText } from "@workspace/production-calc/antex";
 import { freshen } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS, SETTINGS } from "./defaults";
 
@@ -57,6 +57,24 @@ router.get("/products", view, async (req, res) => {
     res.json({ rows: rows.map(productOut), total: tot[0].n });
   } catch (e) { fail(res, e); }
 });
+// Products whose code or name carries a cut length ("140CM") and are still in metres: a person looks and accepts.
+router.get("/products/piece-suggestions", view, async (_req, res) => {
+  try {
+    const rows = await query("SELECT code, name, route FROM ax_products WHERE live AND unit <> 'each' AND (code ~* '[0-9]{2} ?cm' OR name ~* '[0-9]{2} ?cm') ORDER BY code LIMIT 1000");
+    res.json(rows.map((p: any) => ({ code: p.code, name: p.name, lenCm: pieceLenFromText(p.code) ?? pieceLenFromText(p.name) })).filter((p: any) => p.lenCm));
+  } catch (e) { fail(res, e); }
+});
+/** "Sold by the piece" only makes sense with the length of one piece; the figures would be wrong without it. */
+async function checkUnit(codes: string[], b: any) {
+  if ("unit" in b && !["m", "each"].includes(text(b.unit, 8))) throw bad("Sold by must be metres or pieces.");
+  if (!("unit" in b) && !("pieceLenCm" in b)) return;
+  const rows = await query("SELECT code, unit, piece_len_cm FROM ax_products WHERE code = ANY($1::text[])", [codes]);
+  for (const code of codes) {
+    const was = rows.find((r: any) => r.code === code) || { unit: "m", piece_len_cm: null };
+    const unit = "unit" in b ? text(b.unit, 8) : was.unit; const len = "pieceLenCm" in b ? num(b.pieceLenCm) : num(was.piece_len_cm);
+    if (unit === "each" && !(len && len > 0)) throw bad(code + " is sold by the piece, so it needs the length of one piece.");
+  }
+}
 router.get("/products/:code", view, async (req, res) => {
   try {
     const r = (await query("SELECT * FROM ax_products WHERE code = $1", [req.params.code]))[0];
@@ -91,6 +109,7 @@ router.post("/products", edit, async (req, res) => {
     if (!text(b.name)) throw bad("A name is required.");
     if (!text(b.route)) throw bad("Choose a route.");
     const route = (await query("SELECT key FROM ax_routes WHERE key = $1", [text(b.route, 30)]))[0]; if (!route) throw bad("That route does not exist.");
+    await checkUnit([code], b);
     await query("INSERT INTO ax_products (code, name, route, dept) VALUES ($1,$2,$3,$4)", [code, text(b.name, 300), text(b.route, 30), text(b.dept, 30)]);
     const v: unknown[] = [code]; const sets = productSets(b, v);
     if (sets.length) await query("UPDATE ax_products SET " + sets.join(", ") + ", updated_at = now() WHERE code = $1", v);
@@ -102,6 +121,7 @@ router.put("/products/:code", edit, async (req, res) => {
   try {
     const v: unknown[] = [req.params.code]; const sets = productSets(req.body || {}, v);
     if (!sets.length) throw bad("Nothing to change.");
+    await checkUnit([String(req.params.code)], req.body || {});
     const r = await query("UPDATE ax_products SET " + sets.join(", ") + ", updated_at = now() WHERE code = $1 RETURNING *", v);
     if (!r.length) throw missing("Product");
     res.json(productOut(r[0]));
@@ -132,6 +152,7 @@ router.post("/products/bulk", edit, async (req, res) => {
     const field = text(req.body && req.body.field, 30); const col = PRODUCT_COLS[field];
     if (!codes.length || !col || field === "name") throw bad("Choose products and a field.");
     const val = NUMERIC.has(field) ? num(req.body.value) : field === "makeToStock" || field === "live" ? bool(req.body.value) : text(req.body.value, 300);
+    if (field === "unit" || field === "pieceLenCm") await checkUnit(codes, { [field]: req.body.value });
     const theirs = field === "runRateMpm" ? ", rate_source = 'confirmed'" : field === "tapesAcross" ? ", tapes_checked = TRUE" : "";
     const r = await query("UPDATE ax_products SET " + col + " = $2" + theirs + ", updated_at = now() WHERE code = ANY($1::text[]) RETURNING code", [codes, val]);
     res.json({ updated: r.length, asked: codes.length });

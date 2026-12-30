@@ -4,7 +4,7 @@ import { ActionTile, Big } from "../floor/ui";
 import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls , Field } from "@/components/erp";
 import { useConfirm } from "@/components/confirm";
-import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
+import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime, fmtQty } from "../shared";
 import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc, type NoteLine } from "../labels";
 import { Dialog } from "../packing/ui";
 import { Advanced } from "../mode";
@@ -17,7 +17,7 @@ type Past = { kind: string; theirRef: string; day: string; id: number; no: strin
 type Doc = DispatchDoc & { id: number; children: Unit[]; noteLines: NoteLine[] };
 // A transfer note takes goods to another stock place of ours; a delivery note takes them to a customer.
 const noteName = (kind?: string) => (kind === "transfer" ? "Transfer note" : kind === "agent" ? "Agent note" : "Delivery note");
-const qtyWords = (l: { qty: number; unit: string }) => (l.unit === "m" ? fmtM(l.qty) : fmtNum(l.qty) + " " + l.unit);
+const qtyWords = (l: { qty: number; unit: string; pieceLenCm?: number | null }) => (l.pieceLenCm ? fmtQty(l.qty, l.pieceLenCm) : l.unit === "m" ? fmtM(l.qty) : fmtNum(l.qty) + " " + l.unit);
 
 export default function Dispatch({ id }: { id?: string }) {
   return id ? <OneNote id={id} /> : <NewNote />;

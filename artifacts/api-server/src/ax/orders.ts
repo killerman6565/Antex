@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget } from "@workspace/production-calc/antex";
+import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
 import { allPlaces, balances } from "./places";
@@ -48,7 +48,7 @@ export function lineOut(l: any, r: LineRules) {
   const finish = l.predicted_end ? new Date(l.predicted_end) : null;
   const risk = l.cancelled ? "on_track" : lineRisk({ settled, packed: stage === "packed", due, today: r.today, finish }, r.pack, r.buffer);
   const over = overproduction(ordered, Math.max(packed, produced));
-  return { id: l.id, orderId: l.order_id, orderNo: l.order_no, lineNo: l.line_no, suffix: l.order_no + "-" + l.line_no + "-1", customer: l.customer, productCode: l.product_code, productName: l.product_name, dept: l.dept, qty: ordered, unit: l.unit, due, notes: l.notes, packaging: l.packaging, pieceWeightGpm: l.piece_weight_gpm === null ? null : Number(l.piece_weight_gpm), cancelled: l.cancelled,
+  return { id: l.id, orderId: l.order_id, orderNo: l.order_no, lineNo: l.line_no, suffix: l.order_no + "-" + l.line_no + "-1", customer: l.customer, productCode: l.product_code, productName: l.product_name, dept: l.dept, qty: ordered, unit: l.unit, pieceLenCm: l.piece_len_cm === null || l.piece_len_cm === undefined ? null : Number(l.piece_len_cm), due, notes: l.notes, packaging: l.packaging, pieceWeightGpm: l.piece_weight_gpm === null ? null : Number(l.piece_weight_gpm), cancelled: l.cancelled,
     producedM: r1(produced), packedM: r1(packed), dispatchedM: r1(dispatched), rejectedM: r1(Number(l.rejected)), groupTag: l.group_tag || "", customerCode: l.customer_code || "", stage, risk, predictedEnd: finish ? finish.toISOString() : null, overM: over.overM, overPct: over.overPct, stockOrder: l.stock_order,
     closedShort: short, closedReason: l.closed_short_reason || "", notSentM: settled && !l.cancelled ? r1(Math.max(0, ordered - dispatched)) : 0 };
 }
@@ -177,7 +177,7 @@ router.get("/last", view, async (req, res) => {
     const name = text(req.query.customer, 120); if (!name) throw bad("Choose a customer.");
     const o = (await query("SELECT id, no, po, created_at FROM ax_orders WHERE customer = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1", [name]))[0];
     if (!o) { res.json({ order: null, lines: [] }); return; }
-    const lines = await query("SELECT l.product_code AS \"productCode\", l.product_name AS \"productName\", l.qty, l.unit, l.dept FROM ax_order_lines l WHERE l.order_id = $1 AND NOT l.cancelled ORDER BY l.line_no", [o.id]);
+    const lines = await query("SELECT l.product_code AS \"productCode\", l.product_name AS \"productName\", CASE WHEN l.piece_len_cm > 0 THEN round(l.qty * 100 / l.piece_len_cm) ELSE l.qty END AS qty, CASE WHEN l.piece_len_cm > 0 THEN 'each' ELSE l.unit END AS unit, l.dept FROM ax_order_lines l WHERE l.order_id = $1 AND NOT l.cancelled ORDER BY l.line_no", [o.id]);
     res.json({ order: { id: o.id, no: o.no, po: o.po, createdAt: o.created_at }, lines });
   } catch (e) { fail(res, e); }
 });
@@ -186,7 +186,7 @@ router.get("/last", view, async (req, res) => {
 router.get("/usual", view, async (req, res) => {
   try {
     const name = text(req.query.customer, 120); if (!name) throw bad("Choose a customer.");
-    res.json(await query("SELECT l.product_code AS \"productCode\", max(l.product_name) AS \"productName\", max(l.dept) AS dept, count(*)::int AS orders, round(avg(l.qty))::float AS \"typicalQty\" FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE o.customer = $1 AND o.status <> 'cancelled' AND NOT l.cancelled GROUP BY l.product_code ORDER BY count(*) DESC, max(o.created_at) DESC LIMIT 8", [name]));
+    res.json(await query("SELECT l.product_code AS \"productCode\", max(l.product_name) AS \"productName\", max(l.dept) AS dept, count(*)::int AS orders, round(avg(CASE WHEN l.piece_len_cm > 0 THEN l.qty * 100 / l.piece_len_cm ELSE l.qty END))::float AS \"typicalQty\" FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE o.customer = $1 AND o.status <> 'cancelled' AND NOT l.cancelled GROUP BY l.product_code ORDER BY count(*) DESC, max(o.created_at) DESC LIMIT 8", [name]));
   } catch (e) { fail(res, e); }
 });
 
@@ -231,6 +231,13 @@ router.post("/parse", view, async (req, res) => {
   try { res.json(await parseOrderText(String((req.body && req.body.text) || ""))); } catch (e) { fail(res, e); }
 });
 
+/** What is typed for a product (metres, or pieces when it is sold by the piece) as the metres kept on the order line. */
+function sold(p: { unit: string; piece_len_cm?: unknown; code: string }, typed: number): { metres: number; lenCm: number | null } {
+  if (p.unit !== "each") return { metres: typed, lenCm: null };
+  const len = Number(p.piece_len_cm) || 0; if (!len) throw bad(p.code + " is sold by the piece but has no piece length. Fill it in under Settings, Products.");
+  return { metres: metresOfPieces(typed, len), lenCm: len };
+}
+
 async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string) {
   const no = await nextDocNo("JC", q, 4);
   const seq = Number((await q("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE dept = $1", [line.dept]))[0].s);
@@ -262,7 +269,7 @@ async function settleRunning(q: Q, rows: any[], how: "stop" | "keep", who: strin
   for (const j of mains) {
     const no = await nextDocNo("ORD", q, 5);
     const o = (await q("INSERT INTO ax_orders (no, customer_id, customer, source, stock_order, notes, created_by) VALUES ($1,$2,$3,'back_office',TRUE,$4,$5) RETURNING id", [no, cust.id, customer, "Job " + j.no + " kept running for stock after its order was cancelled", who]))[0];
-    const l = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, piece_weight_gpm) VALUES ($1,1,$2,$3,$4,$5,'m',$6) RETURNING id", [o.id, j.product_code, j.product_name, j.dept, j.metres, j.piece_weight_gpm]))[0];
+    const l = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, piece_weight_gpm, piece_len_cm) VALUES ($1,1,$2,$3,$4,$5,'m',$6,(SELECT CASE WHEN unit = 'each' THEN piece_len_cm END FROM ax_products WHERE code = $2)) RETURNING id", [o.id, j.product_code, j.product_name, j.dept, j.metres, j.piece_weight_gpm]))[0];
     await q("UPDATE ax_jobs SET order_id = $2, line_id = $3, customer = $4, due = NULL, updated_at = now() WHERE id = $1 OR feeds_job = $1", [j.id, o.id, l.id, customer]);
     await event("order", who, j.no + " kept running for stock on " + no, { orderId: o.id, jobId: j.id }, q);
   }
@@ -279,7 +286,7 @@ router.post("/", edit, async (req, res) => {
     const due = dayStr(b.due);
     // a line may give the customer's own code instead of ours: turn it into our product code
     for (const l of inLines) { if (!text(l.productCode, 60) && text(l.customerCode, 60)) { const a = (await query("SELECT product_code FROM ax_customer_codes WHERE customer = $1 AND upper(alias) = upper($2)", [customer, text(l.customerCode, 60)]))[0]; if (a) l.productCode = a.product_code; } }
-    const codes = inLines.map((l) => text(l.productCode, 60)); const prods = await query("SELECT code, name, dept, unit FROM ax_products WHERE code = ANY($1::text[])", [codes]);
+    const codes = inLines.map((l) => text(l.productCode, 60)); const prods = await query("SELECT code, name, dept, unit, piece_len_cm FROM ax_products WHERE code = ANY($1::text[])", [codes]);
     const pm = new Map(prods.map((p: any) => [p.code, p]));
     for (const l of inLines) { const p = pm.get(text(l.productCode, 60)); if (!p) throw bad("Product " + text(l.productCode, 60) + " is not on the list."); if (!(num(l.qty)! > 0)) throw bad("Every line needs a quantity above zero (" + p.code + ")."); }
     const po = text(b.po, 60);
@@ -296,7 +303,8 @@ router.post("/", edit, async (req, res) => {
       for (const l of inLines) {
         const p = pm.get(text(l.productCode, 60)) as any;
         const ld = dayStr(l.due);
-        const row = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, due, notes, group_tag, customer_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *", [o.id, n++, p.code, p.name, p.dept, num(l.qty), p.unit, ld, text(l.notes, 300), text(l.groupTag, 30), await aliasFor(q, customer, p.code, text(l.customerCode, 60))]))[0];
+        const s = sold(p, num(l.qty)!);
+        const row = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, due, notes, group_tag, customer_code, piece_len_cm) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *", [o.id, n++, p.code, p.name, p.dept, s.metres, "m", ld, text(l.notes, 300), text(l.groupTag, 30), await aliasFor(q, customer, p.code, text(l.customerCode, 60)), s.lenCm]))[0];
         const j = await makeQueueJob(q, o.id, row, o, who); jobs.push(j.no);
       }
       await event("order", who, "Order " + no + " entered with " + inLines.length + " line" + (inLines.length === 1 ? "" : "s") + " for " + customer, { orderId: o.id }, q);
@@ -317,7 +325,7 @@ router.get("/aliases", view, async (req, res) => {
 router.get("/aliases/search", view, async (req, res) => {
   try {
     const c = text(req.query.customer, 120), q = text(req.query.q, 60).replace(/[%_]/g, ""); if (!c || q.length < 1) { res.json([]); return; }
-    res.json(await query("SELECT a.alias, p.code, p.name, p.dept, p.unit, p.packaging FROM ax_customer_codes a JOIN ax_products p ON p.code = a.product_code AND p.live WHERE a.customer = $1 AND a.alias ILIKE $2 || '%' ORDER BY a.alias LIMIT 8", [c, q]));
+    res.json(await query("SELECT a.alias, p.code, p.name, p.dept, p.unit, p.piece_len_cm::float AS \"pieceLenCm\", p.packaging FROM ax_customer_codes a JOIN ax_products p ON p.code = a.product_code AND p.live WHERE a.customer = $1 AND a.alias ILIKE $2 || '%' ORDER BY a.alias LIMIT 8", [c, q]));
   } catch (e) { fail(res, e); }
 });
 router.post("/aliases", edit, async (req, res) => {
@@ -511,14 +519,15 @@ router.post("/:id/lines", edit, async (req, res) => {
   try {
     const b = req.body || {}; const who = actor(req);
     const o = (await query("SELECT * FROM ax_orders WHERE id = $1", [int(req.params.id)]))[0]; if (!o) throw missing("Order");
-    const p = (await query("SELECT code, name, dept, unit FROM ax_products WHERE code = $1", [text(b.productCode, 60)]))[0]; if (!p) throw bad("That product is not on the list.");
+    const p = (await query("SELECT code, name, dept, unit, piece_len_cm FROM ax_products WHERE code = $1", [text(b.productCode, 60)]))[0]; if (!p) throw bad("That product is not on the list.");
     if (!(num(b.qty)! > 0)) throw bad("A quantity above zero is required.");
     const r = await withTx(async (q: Q) => {
       const n = Number((await q("SELECT coalesce(max(line_no),0)+1 AS n FROM ax_order_lines WHERE order_id = $1", [o.id]))[0].n);
-      const row = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, due, notes, group_tag, customer_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *", [o.id, n, p.code, p.name, p.dept, num(b.qty), p.unit, dayStr(b.due), text(b.notes, 300), text(b.groupTag, 30), await aliasFor(q, o.customer, p.code, text(b.customerCode, 60))]))[0];
+      const s = sold(p, num(b.qty)!);
+      const row = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, due, notes, group_tag, customer_code, piece_len_cm) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *", [o.id, n, p.code, p.name, p.dept, s.metres, "m", dayStr(b.due), text(b.notes, 300), text(b.groupTag, 30), await aliasFor(q, o.customer, p.code, text(b.customerCode, 60)), s.lenCm]))[0];
       const j = await makeQueueJob(q, o.id, row, { ...o, due: o.due }, who);
       await refreshClosed(q, [o.id]);
-      await event("order", who, "Line " + n + " added: " + p.code + ", " + num(b.qty) + " " + p.unit, { orderId: o.id, jobId: j.id }, q);
+      await event("order", who, "Line " + n + " added: " + p.code + ", " + num(b.qty) + (s.lenCm ? " pieces" : " m"), { orderId: o.id, jobId: j.id }, q);
       return { id: row.id, job: j.no };
     });
     res.status(201).json(r);
@@ -535,7 +544,8 @@ router.put("/lines/:id", edit, async (req, res) => {
     const sets: string[] = []; const v: unknown[] = [l.id]; const said: string[] = [];
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
     let newQty: number | null = null;
-    if ("qty" in b) { newQty = num(b.qty); if (newQty === null || newQty <= 0) throw bad("A quantity above zero is required."); if (newQty !== Number(l.qty)) { put("qty", newQty); said.push("Quantity changed from " + Number(l.qty) + " to " + newQty); } }
+    // a line sold by the piece is changed in pieces, and kept in metres of cord
+    if ("qty" in b) { const typed = num(b.qty); if (typed === null || typed <= 0) throw bad("A quantity above zero is required."); const len = Number(l.piece_len_cm) || 0; newQty = len ? metresOfPieces(typed, len) : typed; if (newQty !== Number(l.qty)) { put("qty", newQty); said.push("Quantity changed from " + (len ? piecesOf(Number(l.qty), len) + " pieces" : Number(l.qty)) + " to " + typed + (len ? " pieces" : "")); } }
     if ("due" in b) { put("due", dayStr(b.due)); said.push("Due date " + (dayStr(b.due) || "cleared")); }
     if ("notes" in b) put("notes", text(b.notes, 300));
     if ("packaging" in b) put("packaging", text(b.packaging, 30));

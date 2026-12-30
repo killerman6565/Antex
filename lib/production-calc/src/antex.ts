@@ -564,7 +564,7 @@ export const PASTE_HEADS: Record<string, string> = {
   packaging: "packaging", boxqty: "boxQty", metresperspool: "boxQty", defaultmetres: "boxQty",
   piecelength: "pieceLenCm", piecelengthcm: "pieceLenCm", piecelencm: "pieceLenCm",
   width: "widthMm", widthmm: "widthMm", minstock: "minStockM", minstockm: "minStockM", maxstock: "maxStockM", maxstockm: "maxStockM",
-  dept: "dept", department: "dept", route: "route",
+  dept: "dept", department: "dept", route: "route", soldby: "unit", unit: "unit",
   material: "material", yarn: "material", materialcode: "material", kgper100m: "kgPer100m", priceperkg: "pricePerKg", rkg: "pricePerKg", rakg: "pricePerKg",
 };
 const headKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -596,4 +596,15 @@ export function readPaste(text: string): { rows: { line: number; cells: Record<s
   });
   return { rows, heads, ignored: head.filter((h, i) => h && !keys[i] && !/^(name|description)$/i.test(h)) };
 }
+
+// ---------------------------------------------------------------- products sold by the piece
+// Quantities are typed in pieces and kept as metres of cord, so every sum stays in one measure.
+
+/** The length in a code or name such as "BCTRO16008 - 140CM", in centimetres; null when there is none or it cannot be a cut length. */
+export function pieceLenFromText(text: string): number | null {
+  const m = /(?<![\d.])(\d{2,3}(?:\.\d)?)\s*cm\b/i.exec(text); const n = m ? Number(m[1]) : 0;
+  return n >= 10 && n <= 500 ? n : null;
+}
+export const metresOfPieces = (pieces: number, lenCm: number): number => Math.round(pieces * lenCm) / 100;
+export const piecesOf = (metres: number, lenCm: number): number => Math.round((metres * 100) / lenCm);
 

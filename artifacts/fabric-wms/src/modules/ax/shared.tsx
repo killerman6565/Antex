@@ -11,6 +11,10 @@ export { axApi, send };
 // ---------------------------------------------------------------- formatting (South African time, metres with thin separators)
 const TZ = "Africa/Johannesburg";
 export const fmtM = (n: number | null | undefined, digits = 0) => (n === null || n === undefined ? "" : n.toLocaleString("en-ZA", { minimumFractionDigits: digits, maximumFractionDigits: digits }) + " m");
+/** Metres, or pieces for something sold by the piece (metres of cord are kept underneath). */
+export const fmtQty = (m: number | null | undefined, lenCm?: number | null) => (lenCm && m !== null && m !== undefined ? fmtNum(Math.round((m * 100) / lenCm)) + " pieces" : fmtM(m));
+/** The length of one piece when the product is sold by the piece, else 0. */
+export const pieceLen = (p: { unit?: string; pieceLenCm?: number | null } | null | undefined) => (p && p.unit === "each" ? p.pieceLenCm || 0 : 0);
 export const fmtNum = (n: number | null | undefined, digits = 0) => (n === null || n === undefined ? "" : n.toLocaleString("en-ZA", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 export const fmtKg = (n: number | null | undefined, digits = 1) => (n === null || n === undefined ? "" : fmtNum(n, digits) + " kg");
 export const fmtRand = (n: number | null | undefined) => (n === null || n === undefined ? "" : "R " + Math.round(n).toLocaleString("en-ZA"));

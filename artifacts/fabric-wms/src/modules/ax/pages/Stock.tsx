@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Package, Layers } from "lucide-react";
 import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
-import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
+import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime, fmtQty } from "../shared";
 import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
 import { Dialog } from "../packing/ui";
 import { Advanced } from "../mode";
@@ -10,7 +10,7 @@ import Count from "../packing/Count";
 import type { Unit } from "../types";
 
 type CustRow = { customer: string; boxes: number; loose: number; units: number; metres: number | null; value: number | null; unpricedM: number | null; oldest: string | null };
-type ProdRow = { away?: Record<string, number>; code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
+type ProdRow = { away?: Record<string, number>; pieceLenCm?: number | null; code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
 type PlaceRow = { key: string; name: string; metres: number; value: number | null; unpricedM: number; below: number };
 type Summary = { places: PlaceRow[]; slowDays: number; byCustomer: CustRow[]; byProduct: ProdRow[]; totals: { boxes: number; units: number; metres: number; value: number; belowMin: number; slow: number } };
 
@@ -130,7 +130,7 @@ export default function Stock(_p: any) {
           </Table>
         ) : view === "product" ? (
           <Table head={["Product", (sum.data?.places || []).length ? "Durban" : "On hand", "Free", "Allocated", ...(sum.data?.places || []).map((w) => w.name), "Pieces", "Level", "Age"]} empty="No finished stock.">
-            {(sum.data?.byProduct || []).map((p) => <tr key={p.code} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setProduct, p.code)}><td className="p-2"><div className="font-medium">{p.code}</div><div className="max-w-xs truncate text-xs text-gray-500">{p.name}</div></td><td className="p-2">{fmtM(p.onHandM)}</td><td className="p-2">{fmtM(p.freeM)}</td><td className="p-2">{fmtM(p.allocatedM)}</td>{(sum.data?.places || []).map((w) => <td key={w.key} className={"p-2 " + ((p.away?.[w.key] || 0) < 0 ? "font-semibold text-red-700" : "")}>{p.away?.[w.key] ? fmtM(p.away[w.key]) : ""}</td>)}<td className="p-2">{p.units}</td><td className="p-2">{p.state === "below_min" ? <span className="font-medium text-red-700">Below minimum ({fmtM(p.min)})</span> : p.state === "above_max" ? <span className="text-amber-700">Above maximum</span> : p.min || p.max ? "Within levels" : ""}</td><td className="p-2">{p.slow ? <span className="font-medium text-amber-700">Slow: {p.ageDays} days</span> : p.ageDays + " days"}</td></tr>)}
+            {(sum.data?.byProduct || []).map((p) => <tr key={p.code} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setProduct, p.code)}><td className="p-2"><div className="font-medium">{p.code}</div><div className="max-w-xs truncate text-xs text-gray-500">{p.name}</div></td><td className="p-2">{fmtQty(p.onHandM, p.pieceLenCm)}</td><td className="p-2">{fmtQty(p.freeM, p.pieceLenCm)}</td><td className="p-2">{fmtQty(p.allocatedM, p.pieceLenCm)}</td>{(sum.data?.places || []).map((w) => <td key={w.key} className={"p-2 " + ((p.away?.[w.key] || 0) < 0 ? "font-semibold text-red-700" : "")}>{p.away?.[w.key] ? fmtQty(p.away[w.key], p.pieceLenCm) : ""}</td>)}<td className="p-2">{p.units}</td><td className="p-2">{p.state === "below_min" ? <span className="font-medium text-red-700">Below minimum ({fmtQty(p.min, p.pieceLenCm)})</span> : p.state === "above_max" ? <span className="text-amber-700">Above maximum</span> : p.min || p.max ? "Within levels" : ""}</td><td className="p-2">{p.slow ? <span className="font-medium text-amber-700">Slow: {p.ageDays} days</span> : p.ageDays + " days"}</td></tr>)}
           </Table>
         ) : (
           <Table head={["Location", "Items", "Metres", "Value"]} empty="No finished stock.">

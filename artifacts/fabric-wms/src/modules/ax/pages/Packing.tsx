@@ -1,13 +1,13 @@
 import { AntexLogo } from "../brand/logo";
 import { useEffect, useRef, useState } from "react";
 import { PageHead, Notice, useLoad, inputCls } from "@/components/erp";
-import { axApi, send, useLookups, DeptButtons, fmtM, fmtNum, dueDay, saDayOf, todaySA } from "../shared";
+import { axApi, send, useLookups, DeptButtons, fmtM, fmtNum, fmtQty, dueDay, saDayOf, todaySA } from "../shared";
 import { printUnitLabels, asLabelSize, weightText, labelsToZpl, downloadZpl, copyZpl, getPrintMode, setPrintMode, printRunLabel, parseRunLabel, type LabelUnit, type PrintMode } from "../labels";
 import { Advanced, useMode } from "../mode";
 import { Dialog, NumPad } from "../packing/ui";
 import type { Unit, Packaging } from "../types";
 
-type Ready = { lineId: number; orderId: number; orderNo: string; customer: string; due: string | null; stockOrder: boolean; productCode: string; productName: string; dept: string; orderedM: number; madeM: number; packedM: number; units: number; rejectedM: number; availableM: number; pieceWeightGpm: number | null; packaging: string | null };
+type Ready = { lineId: number; orderId: number; orderNo: string; customer: string; due: string | null; stockOrder: boolean; productCode: string; productName: string; dept: string; orderedM: number; pieceLenCm: number | null; madeM: number; packedM: number; units: number; rejectedM: number; availableM: number; pieceWeightGpm: number | null; packaging: string | null };
 type Calc = { targetGrossG?: number; toleranceG: number; check?: { status: "ok" | "low" | "high" | "none"; lowG: number; highG: number; diffG: number } };
 type Ask = { message: string; flags: Record<string, boolean> };
 type Reason = { kind: string; dept: string; name: string };
@@ -80,8 +80,8 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
             <li key={l.lineId} className="min-w-0">
               <button type="button" onClick={() => setSel(l)} className="min-h-[88px] w-full rounded-lg border-2 border-gray-200 bg-white p-3 text-left hover:border-primary focus:border-primary focus:outline-none">
                 <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-base font-semibold">{l.customer}</div><div className="break-words text-sm text-gray-600">{l.orderNo} &middot; {l.productCode}</div><div className="truncate text-sm text-gray-500">{l.productName}</div></div>
-                  <div className="shrink-0 text-right"><div className="text-2xl font-bold text-primary">{fmtM(l.availableM)}</div><div className="text-xs text-gray-500">to pack</div></div></div>
-                <div className="mt-1 text-xs text-gray-500">Made {fmtM(l.madeM)}, packed {fmtM(l.packedM)} of {fmtM(l.orderedM)} ordered &middot; <span className={late ? "font-semibold text-red-700" : ""}>{l.due ? (late ? "Late: due " : "Due ") + dueDay(saDayOf(l.due)) : "No due date"}</span></div>
+                  <div className="shrink-0 text-right"><div className="text-2xl font-bold text-primary">{fmtQty(l.availableM, l.pieceLenCm)}</div><div className="text-xs text-gray-500">to pack</div></div></div>
+                <div className="mt-1 text-xs text-gray-500">Made {fmtQty(l.madeM, l.pieceLenCm)}, packed {fmtQty(l.packedM, l.pieceLenCm)} of {fmtQty(l.orderedM, l.pieceLenCm)} ordered &middot; <span className={late ? "font-semibold text-red-700" : ""}>{l.due ? (late ? "Late: due " : "Due ") + dueDay(saDayOf(l.due)) : "No due date"}</span></div>
               </button>
             </li>
           );
@@ -95,7 +95,8 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
   const firstKey = packaging.some((p) => p.key === line.packaging) ? (line.packaging as string) : packaging[0]?.key || "";
   const [pkKey, setPkKey] = useState(firstKey);
   const pk = packaging.find((p) => p.key === pkKey);
-  const startM = (p?: Packaging) => String(p ? (line.availableM > 0 && line.availableM < p.defaultM ? Math.round(line.availableM * 10) / 10 : p.defaultM) : "");
+  const len = line.pieceLenCm || 0; // sold by the piece: the box says pieces, the sums stay in metres
+  const startM = (p?: Packaging) => (len ? "" : String(p ? (line.availableM > 0 && line.availableM < p.defaultM ? Math.round(line.availableM * 10) / 10 : p.defaultM) : ""));
   const [metres, setMetres] = useState(() => startM(packaging.find((p) => p.key === firstKey)));
   const [copies, setCopies] = useState(1); const [gross, setGross] = useState("");
   const [calc, setCalc] = useState<Calc | null>(null);
@@ -103,13 +104,13 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
   const [done, setDone] = useState<Unit[] | null>(null); const [rej, setRej] = useState(false);
   const { lookups } = useLookups(); const { mode } = useMode();
   const [gpmOv, setGpmOv] = useState<number | null>(null); const [runScan, setRunScan] = useState(""); const [runMsg, setRunMsg] = useState("");
-  const gpm = gpmOv ?? line.pieceWeightGpm; const m = Number(metres) || 0; const total = m * copies;
+  const gpm = gpmOv ?? line.pieceWeightGpm; const m = len ? ((Number(metres) || 0) * len) / 100 : Number(metres) || 0; const total = m * copies;
   const tolRaw: any = lookups?.settings.weightTolerancePct; const tolPct = Number(tolRaw && typeof tolRaw === "object" ? tolRaw.value : tolRaw) || 1.5;
   const readRun = () => {
     const r = parseRunLabel(runScan); setRunScan("");
     if (!r) { setRunMsg("That is not a run label."); return; }
     if (r.lineId !== line.lineId) { setRunMsg("That run label is for " + r.productCode + ", a different line. Pick that line first."); return; }
-    setGpmOv(r.pieceWeightGpm); const k = packaging.find((p) => p.key === r.packaging); if (k) setPkKey(k.key); if (r.metresPerPiece > 0) setMetres(String(r.metresPerPiece));
+    setGpmOv(r.pieceWeightGpm); const k = packaging.find((p) => p.key === r.packaging); if (k) setPkKey(k.key); if (r.metresPerPiece > 0) setMetres(String(len ? Math.round((r.metresPerPiece * 100) / len) : r.metresPerPiece));
     setRunMsg("Run label read: " + r.pieceWeightGpm + " g/m, tare " + r.tareG + " g, tolerance +/- " + r.tolerancePct + "%. The weight check is filled in.");
   };
   const over = total > line.availableM + Math.max(0.5, line.availableM * 0.005);
@@ -146,14 +147,14 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
       <Notice>{err}</Notice>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-          <div className="flex items-center justify-between gap-2 px-1 pb-1"><span className="rounded-md px-2 py-1" style={{ background: "#2d7d32" }}><AntexLogo height={20} colour="#ffffff" /></span><span className="flex-1 font-semibold" style={{ color: "#1b5e20" }}>Packing</span><span className="text-right text-sm text-gray-600"><b className="text-lg text-primary" aria-live="polite">{fmtM(line.availableM)}</b> left to pack</span></div>
+          <div className="flex items-center justify-between gap-2 px-1 pb-1"><span className="rounded-md px-2 py-1" style={{ background: "#2d7d32" }}><AntexLogo height={20} colour="#ffffff" /></span><span className="flex-1 font-semibold" style={{ color: "#1b5e20" }}>Packing</span><span className="text-right text-sm text-gray-600"><b className="text-lg text-primary" aria-live="polite">{fmtQty(line.availableM, line.pieceLenCm)}</b> left to pack</span></div>
           <div className={row}><span className={lab}>Product</span><span className="font-semibold">{line.productCode}<span className="ml-2 text-sm font-normal text-gray-600">{line.customer} &middot; {line.orderNo}</span></span></div>
           <div className={row + " flex-wrap"}><span className={lab}>Packaging</span>
             <div className="flex flex-1 flex-wrap gap-2" role="group" aria-label="Packaging">{packaging.map((p) => <button key={p.key} type="button" aria-pressed={p.key === pkKey} className={"min-h-[44px] pointer-coarse:min-h-12 rounded-lg px-3 text-base font-semibold " + (p.key === pkKey ? "bg-primary text-primary-foreground" : "border-2 border-gray-300 bg-white text-gray-800")} onClick={() => { setPkKey(p.key); setMetres(startM(p)); }}>{p.name}{p.key === pkKey ? ", tare " + fmtNum(p.tareG / 1000, 3) + " kg" : ""}</button>)}</div></div>
-          <div className={row}><label className={lab} htmlFor="pk-metres">Metres</label><input id="pk-metres" inputMode="decimal" className="h-11 w-32 rounded-lg border-2 border-gray-300 px-3 text-right text-xl font-semibold focus:border-primary focus:outline-none" value={metres} onChange={(e) => setMetres(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
-          <div className={row}><span className={lab}>Pieces</span><div className="flex flex-1 flex-wrap items-center gap-2"><button type="button" aria-label="One fewer piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.max(1, copies - 1))}>&minus;</button><div className="w-10 text-center text-xl font-bold" aria-live="polite">{copies}</div><button type="button" aria-label="One more piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.min(200, copies + 1))}>+</button><button type="button" className={plain + " h-11 text-base"} onClick={() => setCopies(Math.max(1, Math.min(200, Math.floor(line.availableM / (m || 1)))))}>All left</button><span className="text-sm">packs <b>{fmtM(total, total % 1 ? 1 : 0)}</b></span></div></div>
-          <div className={row}><span className={lab}>Piece weight</span><span className="font-semibold">{gpm ? fmtNum(gpm, 1) + " g per metre" : "Not set"}</span></div>
-          {over ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">That is more than the {fmtM(line.availableM)} made and not yet packed. You will be asked to confirm.</div> : null}
+          <div className={row}><label className={lab} htmlFor="pk-metres">{len ? "Pieces in each" : "Metres"}</label><input id="pk-metres" inputMode="decimal" className="h-11 w-32 rounded-lg border-2 border-gray-300 px-3 text-right text-xl font-semibold focus:border-primary focus:outline-none" value={metres} onChange={(e) => setMetres(e.target.value.replace(/[^0-9.]/g, ""))} /></div>
+          <div className={row}><span className={lab}>{len ? "How many packs" : "Pieces"}</span><div className="flex flex-1 flex-wrap items-center gap-2"><button type="button" aria-label="One fewer piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.max(1, copies - 1))}>&minus;</button><div className="w-10 text-center text-xl font-bold" aria-live="polite">{copies}</div><button type="button" aria-label="One more piece" className={plain + " h-11 w-12"} onClick={() => setCopies(Math.min(200, copies + 1))}>+</button><button type="button" className={plain + " h-11 text-base"} onClick={() => setCopies(Math.max(1, Math.min(200, Math.floor(line.availableM / (m || 1)))))}>All left</button><span className="text-sm">packs <b>{fmtM(total, total % 1 ? 1 : 0)}</b></span></div></div>
+          <div className={row}><span className={lab}>Piece weight</span><span className="font-semibold">{gpm ? fmtNum(gpm, 1) + " g per metre" + (len ? ", " + fmtNum((gpm * len) / 100, 1) + " g a piece" : "") : "Not set"}</span></div>
+          {over ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">That is more than the {fmtQty(line.availableM, line.pieceLenCm)} made and not yet packed. You will be asked to confirm.</div> : null}
           {!gpm ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This product has no weight per metre yet, so the scale check is off. You can still pack by metres.</div> : null}
           {gpm && calc?.targetGrossG ? <div className="rounded-xl bg-green-100 py-3 text-center text-2xl font-bold" style={{ color: "#1b5e20" }} role="status">Target gross weight: {weightText(calc.targetGrossG)}<div className="text-sm font-normal text-green-900">Between {fmtNum(calc.check?.lowG ?? calc.targetGrossG - calc.toleranceG, 0)} and {fmtNum(calc.check?.highG ?? calc.targetGrossG + calc.toleranceG, 0)} g</div></div> : null}
           {mode === "advanced" ? <div className="rounded-lg border border-gray-200 p-2">

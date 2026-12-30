@@ -1,3 +1,4 @@
+import { pieceLenFromText } from "@workspace/production-calc/antex";
 import { useEffect, useRef, useState } from "react";
 import { Btn, Field, Notice, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, fmtNum, send } from "../shared";
@@ -7,14 +8,15 @@ import { PasteModal } from "./paste";
 import { Est, useSaver } from "./common";
 
 // Products: 2,554 of them. Search, edit one, set the stopwatch speed, and change many at once from a CSV file (round trip: download, edit in Excel, import).
-type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; tapesAcross?: number; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
+type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; tapesAcross?: number; unit?: string; pieceLenCm?: number | null; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
 const PAGE = 40; const td = "p-2"; const tdn = "p-2 text-right tabular-nums";
 const rateEst = (p: { runRateMpm: number | null; rateSource: string }) => p.runRateMpm !== null && (p.rateSource === "" || p.rateSource === "default");
 const SRC: Record<string, string> = { stopwatch: "Stopwatch", measured: "Measured", confirmed: "Confirmed", default: "Default", "": "Default" };
 
 export default function Products({ lk }: { lk: Lookups }) {
+  const [seen, setSeen] = useState(0); const suggest = useLoad<{ code: string; lenCm: number }[]>(() => axApi("/products/piece-suggestions"), [seen]);
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || ""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [route, setRoute] = useState(""); const [missing, setMissing] = useState(""); const [page, setPage] = useState(0);
-  const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState(false); const [msg, setMsg] = useState("");
+  const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState<boolean | string>(false); const [msg, setMsg] = useState("");
   const path = "/products?limit=" + PAGE + "&offset=" + page * PAGE + "&q=" + encodeURIComponent(dq.trim()) + "&dept=" + dept + "&route=" + route + "&missing=" + missing;
   const { data, err, reload } = useLoad<{ rows: P[]; total: number }>(() => axApi(path), [path]);
   useEffect(() => setPage(0), [dq, dept, route, missing]);
@@ -35,6 +37,8 @@ export default function Products({ lk }: { lk: Lookups }) {
         <label className="block text-xs font-medium text-gray-500">Missing<select className={inputCls + " mt-0.5 !w-44"} value={missing} onChange={(e) => setMissing(e.target.value)}><option value="">Nothing</option><option value="rate">No run speed</option><option value="weight">No weight per metre</option></select></label>
         <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Paste from Excel</Btn></div>
       </div>
+      {suggest.data?.length ? <p className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{suggest.data.length} product{suggest.data.length === 1 ? " carries" : "s carry"} a cut length in the code (for example {suggest.data[0].code}) and may be sold by the piece.
+        <Btn kind="plain" type="button" className="min-h-[40px]" onClick={() => setImp("code\tpiece length\tsold by\n" + suggest.data!.map((p) => p.code + "\t" + p.lenCm + "\tpiece").join("\n"))}>Look at them</Btn></p> : null}
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <>
@@ -54,7 +58,7 @@ export default function Products({ lk }: { lk: Lookups }) {
         </>
       )}
       {edit && <EditProduct code={edit} lk={lk} onClose={() => setEdit(null)} onSaved={reload} />}
-      {imp && <PasteModal onClose={() => setImp(false)} onDone={reload} />}
+      {imp && <PasteModal initial={imp === true ? "" : imp} onClose={() => setImp(false)} onDone={() => { reload(); setSeen((n) => n + 1); }} />}
     </div>
   );
 }
@@ -65,12 +69,13 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
   const [f, setF] = useState<Record<string, string>>({}); const [sw, setSw] = useState(""); const s = useSaver(); const loaded = useRef(false);
   useEffect(() => {
     if (!data || loaded.current) return; loaded.current = true;
-    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM) });
+    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM), unit: data.unit === "each" ? "each" : "m", pieceLenCm: str(data.pieceLenCm) });
   }, [data]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const NUM = ["widthMm", "tapesAcross", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
+  const fromCode = pieceLenFromText(code) ?? pieceLenFromText(f.name || "");
+  const NUM = ["pieceLenCm", "widthMm", "tapesAcross", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
   const save = () => s.run(async () => {
-    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging };
+    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging, unit: f.unit };
     if (!body.name) throw new Error("The description cannot be empty.");
     for (const k of NUM) { const v = f[k].trim(); if (v === "") { body[k] = null; continue; } const n = Number(v.replace(",", ".")); if (!Number.isFinite(n) || n < 0) throw new Error("Check the number in " + LABEL[k] + "."); body[k] = n; }
     if (Number(f.runRateMpm) !== data!.runRateMpm) body.rateSource = "confirmed";
@@ -92,8 +97,10 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
             <Field label="Width (mm)"><input className={inputCls} inputMode="decimal" value={f.widthMm || ""} onChange={set("widthMm")} /></Field>
             <Field label="Piece weight (g per metre)"><input className={inputCls} inputMode="decimal" value={f.pieceWeightGpm || ""} onChange={set("pieceWeightGpm")} /></Field>
             <Field label="Tapes across one machine (leave at 1 if it makes one)"><input className={inputCls} inputMode="numeric" value={f.tapesAcross || ""} onChange={set("tapesAcross")} /></Field>
+            <Field label="Sold by"><select className={inputCls} value={f.unit || "m"} onChange={set("unit")}><option value="m">The metre</option><option value="each">The piece</option></select></Field>
+            {f.unit === "each" ? <div><Field label="Length of one piece (cm)"><input className={inputCls} inputMode="decimal" value={f.pieceLenCm || ""} onChange={set("pieceLenCm")} /></Field>{!f.pieceLenCm && fromCode ? <button type="button" className="min-h-[36px] text-xs font-semibold text-primary underline" onClick={() => setF({ ...f, pieceLenCm: String(fromCode) })}>The code says {fromCode} cm. Use it</button> : null}</div> : null}
             <Field label="Default metres per spool"><input className={inputCls} inputMode="decimal" value={f.boxQty || ""} onChange={set("boxQty")} /></Field>
-            <Field label="Price per metre (R)"><input className={inputCls} inputMode="decimal" value={f.pricePerM || ""} onChange={set("pricePerM")} /></Field>
+            <Field label={f.unit === "each" ? "Price per piece (R)" : "Price per metre (R)"}><input className={inputCls} inputMode="decimal" value={f.pricePerM || ""} onChange={set("pricePerM")} /></Field>
             <Field label={"Speed (m/min per head)" + (rateEst(data) ? " est." : "")}><input className={inputCls} inputMode="decimal" value={f.runRateMpm || ""} onChange={set("runRateMpm")} /></Field>
             <Field label="Minimum finished stock (m)"><input className={inputCls} inputMode="decimal" value={f.minStockM || ""} onChange={set("minStockM")} /></Field>
             <Field label="Maximum finished stock (m)"><input className={inputCls} inputMode="decimal" value={f.maxStockM || ""} onChange={set("maxStockM")} /></Field>
@@ -116,5 +123,5 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
     </Modal>
   );
 }
-const str = (n: number | null) => (n === null || n === undefined ? "" : String(n));
-const LABEL: Record<string, string> = { tapesAcross: "tapes across", widthMm: "width", pieceWeightGpm: "piece weight", boxQty: "default metres per spool", pricePerM: "price per metre", runRateMpm: "speed", minStockM: "minimum stock", maxStockM: "maximum stock" };
+const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
+const LABEL: Record<string, string> = { pieceLenCm: "length of one piece", tapesAcross: "tapes across", widthMm: "width", pieceWeightGpm: "piece weight", boxQty: "default metres per spool", pricePerM: "price per metre", runRateMpm: "speed", minStockM: "minimum stock", maxStockM: "maximum stock" };

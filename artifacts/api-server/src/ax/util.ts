@@ -83,3 +83,7 @@ export function when(b: any): Date {
   if (t === "future") throw bad("The tablet says this happens in the future. Check the tablet's date and time.");
   return t;
 }
+
+/** Selling price per metre. A product sold by the piece is priced per piece, so it is divided by the piece's length. `p` is the products table's alias. */
+export const perMetre = (p: string): string => `(CASE WHEN ${p}.unit = 'each' AND ${p}.piece_len_cm > 0 THEN ${p}.price_per_m / (${p}.piece_len_cm / 100.0) ELSE ${p}.price_per_m END)`;
+

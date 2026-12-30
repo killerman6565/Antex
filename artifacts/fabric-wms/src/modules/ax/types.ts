@@ -19,6 +19,8 @@ export type Job = {
   due: string | null; parentJob: number | null; feedsJob: number | null; risk: Risk; colour: string; beams: { minutes: number; beams: number; group: string } | null; draft: boolean; overdue: boolean;
 };
 export type Unit = {
+  pieceLenCm?: number | null; // set when the product is sold by the piece
+
   id: number; label: string; kind: "unit" | "box"; productCode: string; productName: string; packaging: string; metres: number; grossG: number | null; tareG: number | null; netG: number | null; pieceWeightGpm: number | null;
   jobNo: string; orderId: number | null; lineId: number | null; orderNo: string; customer: string; machine: string; operator: string; packer: string; location: string; status: "stock" | "allocated" | "dispatched" | "transferred" | "void"; parentId: number | null; dispatchId: number | null; packedAt: string; note: string;
 };

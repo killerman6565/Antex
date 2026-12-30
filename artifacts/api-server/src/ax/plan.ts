@@ -228,7 +228,7 @@ router.get("/jobs/:id/card", view, async (req, res) => {
     ]);
     const p = prod[0] || {};
     const lineGpm = j.line_id ? (await query("SELECT piece_weight_gpm FROM ax_order_lines WHERE id = $1", [j.line_id]))[0]?.piece_weight_gpm : null;
-    res.json({ job: jobOut(j, pack, buf), product: p.code ? { code: p.code, name: p.name, route: p.route, widthMm: p.width_mm, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, runRateMpm: p.run_rate_mpm, boxQty: p.box_qty, setup: p.setup || {} } : null,
+    res.json({ job: jobOut(j, pack, buf), product: p.code ? { code: p.code, name: p.name, route: p.route, widthMm: p.width_mm, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, runRateMpm: p.run_rate_mpm, boxQty: p.box_qty, setup: p.setup || {}, unit: p.unit, pieceLenCm: p.piece_len_cm === null ? null : Number(p.piece_len_cm) } : null,
       setup: { fields: SETUP_FIELDS[j.dept] || [], resultFields: SETUP_RESULT_FIELDS, values: { ...(p.setup || {}), ...(j.setup || {}) }, by: j.setup_by, at: j.setup_at },
       runs, stops, output, rejects, checklists, prep, events, pieceWeightGpm: weightFor(j.piece_weight_gpm, lineGpm, p.piece_weight_gpm) });
   } catch (e) { fail(res, e); }

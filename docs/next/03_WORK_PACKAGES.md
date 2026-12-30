@@ -222,6 +222,8 @@ Done (30 December): one paste box (Settings, Products and What is missing) repla
 **Trap:** every sum that adds metres across products. Show pieces and metres apart. Never add them.
 **Proven when:** order 1,000 laces of 145 cm: the label says pieces, the cord need says 1,450 m plus allowance.
 
+Done (30 December): Settings, Products, "Sold by the piece" and the length of a piece. Nothing changes until a person accepts: the codes that carry a length are offered to be looked at. Orders, order pages, job card, packing, labels, stock, despatch notes, the Cape Town note and count work in pieces; the plan, yarn and output stay in metres of cord; pieces and metres are never added together. Checked: 1,000 laces of 145 cm give 1,450 m of yarn need, the label says pieces, and rand use the price per piece. Not proved: a real label on their printer, and whether they sell by the piece or the pair (question 4; a pair would need its own setting).
+
 ### C4. Made from another product (M)
 **Why:** F25.
 **Do:** a "made from" line on the product (cord, and how much). Ordering laces makes the cord job in braiding too, linked and due first. The order's steps show both.

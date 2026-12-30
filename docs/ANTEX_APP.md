@@ -113,6 +113,10 @@ Settings, What is missing shows how much the app knows about the products on ope
 
 Settings, Products (or What is missing), Paste from Excel. Copy the cells with their headings: code, then grams a metre, speed, tapes, price, packaging, piece length, material and kg per 100 m. Yarn prices use material and price per kg. It shows what will change and which lines cannot be used before anything is saved. The last save can be undone; a value somebody has changed since is left alone. It replaces the old CSV import (a CSV file can still be chosen).
 
+### Products sold by the piece (30 December)
+
+Settings, Products, a product's "Sold by" can be The piece, with the length of one piece in cm. Products whose code carries a length ("140CM") are offered in one list to look at and accept; nothing changes before that. Orders are typed in pieces and kept as metres of cord, so planning, yarn need and output work unchanged. Screens and prints show pieces for these products and keep pieces apart from metres. The price is per piece. Ask Antex whether anything is sold by the pair.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

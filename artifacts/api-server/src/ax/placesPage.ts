@@ -2,7 +2,7 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { nextDocNo } from "../lib/docNumbers";
-import { saToday } from "@workspace/production-calc/antex";
+import { saToday, metresOfPieces, piecesOf } from "@workspace/production-calc/antex";
 import { refreshClosed } from "./close";
 import { assertNotHeld } from "./holds";
 import { requirePerm } from "../lib/authorization";
@@ -21,6 +21,11 @@ router.get("/", view, async (_req, res) => {
     res.json({ places, stock });
   } catch (e) { fail(res, e); }
 });
+
+const lenOf = (p: any): number => (p && p.unit === "each" ? Number(p.piece_len_cm) || 0 : 0);
+const asMetres = (p: any, typed: number): number => (lenOf(p) ? metresOfPieces(typed, lenOf(p)) : typed);
+/** A quantity as the person who typed it knows it: pieces, or metres. */
+const words = (p: any, m: number): string => (lenOf(p) ? piecesOf(m, lenOf(p)) + " pieces" : r1(m) + " " + (p?.unit || "m"));
 
 router.post("/", admin, async (req, res) => {
   try {
@@ -62,12 +67,14 @@ router.post("/:key/notes", stock, async (req, res) => {
     const typed: { code: string; qty: number }[] = (Array.isArray(b.lines) ? b.lines : []).map((l: any) => ({ code: text(l && l.productCode, 60).trim(), qty: num(l && l.qty) || 0 })).filter((l: any) => l.code || l.qty);
     if (!typed.length) throw bad("Add at least one product and quantity.");
     if (typed.length > 50) throw bad("No more than 50 lines on one note.");
-    const found = await query("SELECT code, name, unit FROM ax_products WHERE upper(code) = ANY($1::text[])", [typed.map((l) => l.code.toUpperCase())]);
+    const found = await query("SELECT code, name, unit, piece_len_cm FROM ax_products WHERE upper(code) = ANY($1::text[])", [typed.map((l) => l.code.toUpperCase())]);
     const products = new Map<string, any>(found.map((p: any) => [p.code.toUpperCase(), p]));
     typed.forEach((l, i) => {
       if (!products.has(l.code.toUpperCase())) throw bad("Line " + (i + 1) + ": " + (l.code || "no product") + " is not a product on the list.");
       if (l.qty <= 0) throw bad("Line " + (i + 1) + ": type how much went.");
     });
+    // a product sold by the piece is typed in pieces and kept, like everything else, in metres
+    for (const l of typed) l.qty = asMetres(products.get(l.code.toUpperCase()), l.qty);
 
     const orderId = int(b.orderId) || null;
     let orderLines: any[] = [];
@@ -82,7 +89,7 @@ router.post("/:key/notes", stock, async (req, res) => {
     const over: string[] = [];
     for (const l of typed) {
       const p = products.get(l.code.toUpperCase());
-      const put = (qty: number, lineId: number | null) => out.push({ code: p.code, name: p.name, unit: p.unit || "m", qty, lineId });
+      const put = (qty: number, lineId: number | null) => out.push({ code: p.code, name: p.name, unit: lenOf(p) ? "m" : p.unit || "m", qty, lineId });
       if (!orderId) { put(l.qty, null); continue; }
       const mine = orderLines.filter((x) => x.code === p.code);
       if (!mine.length) throw bad(p.code + " is not on that order. Take the order off, or type it on a separate note.");
@@ -92,13 +99,13 @@ router.post("/:key/notes", stock, async (req, res) => {
         if (take > 0) { put(take, t.id); t.sent += take; left -= take; }
       }
       const last = mine[mine.length - 1];
-      if (last.sent > last.qty * 1.02 + 0.5) over.push(p.code + " would be " + r1(last.sent - last.qty) + " " + (p.unit || "m") + " over what was ordered");
+      if (last.sent > last.qty * 1.02 + 0.5) over.push(p.code + " would be " + words(p, last.sent - last.qty) + " over what was ordered");
     }
     // what the place holds against what this note takes
     const need = new Map<string, { code: string; unit: string; qty: number }>();
     for (const l of out) { const key = l.code + "|" + l.unit, n = need.get(key) || { code: l.code, unit: l.unit, qty: 0 }; n.qty += l.qty; need.set(key, n); }
     const held = new Map((await balances(place.key)).map((x) => [x.productCode + "|" + x.unit, x.qty]));
-    const short = [...need].filter(([key, n]) => n.qty > (held.get(key) || 0) + 0.001).map(([key, n]) => n.code + ": " + r1(n.qty) + " " + n.unit + " going out, " + r1(held.get(key) || 0) + " there");
+    const short = [...need].filter(([key, n]) => n.qty > (held.get(key) || 0) + 0.001).map(([key, n]) => { const p = products.get(n.code.toUpperCase()); return n.code + ": " + words(p, n.qty) + " going out, " + words(p, held.get(key) || 0) + " there"; });
     if ((short.length || over.length) && !bool(b.confirm)) {
       res.status(409).json({ needsConfirm: true, error: [short.length ? "Below zero at " + place.name + " (" + short.join("; ") + "). A transfer or a count is missing." : "", over.length ? over.join("; ") + "." : ""].filter(Boolean).join(" ") });
       return;
@@ -125,7 +132,7 @@ router.post("/:key/notes", stock, async (req, res) => {
 router.get("/:key/count", view, async (req, res) => {
   try {
     const place = await quantityPlace(text(req.params.key, 20));
-    const [rows, history] = await Promise.all([balances(place.key), query(`SELECT m.id, m.day::text AS day, m.at, m.who, m.reason, m.product_code AS "productCode", m.qty::float AS diff, m.unit
+    const [rows, history] = await Promise.all([balances(place.key), query(`SELECT m.id, m.day::text AS day, m.at, m.who, m.reason, m.product_code AS "productCode", m.qty::float AS diff, m.unit, (SELECT p.piece_len_cm::float FROM ax_products p WHERE p.code = m.product_code AND p.unit = 'each') AS "pieceLenCm"
       FROM ax_stock_moves m WHERE m.warehouse = $1 AND m.kind = 'count' ORDER BY m.id DESC LIMIT 100`, [place.key])]);
     res.json({ place, rows, history });
   } catch (e) { fail(res, e); }
@@ -141,7 +148,7 @@ router.post("/:key/counts", post, async (req, res) => {
     const typed: { code: string; qty: number }[] = (Array.isArray(b.lines) ? b.lines : []).map((l: any) => ({ code: text(l && l.productCode, 60).trim(), qty: num(l && l.qty) })).filter((l: any) => l.code);
     if (!typed.length) throw bad("Type at least one count.");
     if (typed.length > 500) throw bad("No more than 500 products in one count.");
-    const found = await query("SELECT code, unit FROM ax_products WHERE upper(code) = ANY($1::text[])", [typed.map((l) => l.code.toUpperCase())]);
+    const found = await query("SELECT code, unit, piece_len_cm FROM ax_products WHERE upper(code) = ANY($1::text[])", [typed.map((l) => l.code.toUpperCase())]);
     const products = new Map<string, any>(found.map((p: any) => [p.code.toUpperCase(), p]));
     const seen = new Set<string>();
     typed.forEach((l, i) => {
@@ -152,11 +159,11 @@ router.post("/:key/counts", post, async (req, res) => {
     const differences = await withTx(async (q: Q) => {
       await q("SELECT pg_advisory_xact_lock(hashtext('ax_count_' || $1))", [place.key]); // two counts posted at once cannot both work from the same balance
       const held = new Map((await balances(place.key, q)).map((x) => [x.productCode + "|" + x.unit, x.qty]));
-      const out: { productCode: string; unit: string; was: number; counted: number; diff: number }[] = [];
+      const out: { productCode: string; unit: string; was: number; counted: number; diff: number; pieceLenCm: number | null }[] = [];
       for (const l of typed) {
-        const p = products.get(l.code.toUpperCase()), unit = p.unit || "m", was = held.get(p.code + "|" + unit) || 0, diff = Math.round((l.qty! - was) * 100) / 100;
+        const p = products.get(l.code.toUpperCase()), unit = lenOf(p) ? "m" : p.unit || "m", was = held.get(p.code + "|" + unit) || 0, counted = asMetres(p, l.qty!), diff = Math.round((counted - was) * 100) / 100;
         await addMove(q, { warehouse: place.key, productCode: p.code, qty: diff, unit, kind: "count", reason, who });
-        out.push({ productCode: p.code, unit, was, counted: l.qty!, diff });
+        out.push({ productCode: p.code, unit, was, counted, diff, pieceLenCm: lenOf(p) || null });
       }
       await event("dispatch", who, place.name + " counted: " + out.length + " products, " + out.filter((x) => x.diff !== 0).length + " different. " + reason, {}, q);
       return out;

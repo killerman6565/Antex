@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link } from "wouter";
 import { PageHead, Btn, Card, Notice, useLoad } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
-import { axApi, useLookups, RiskPill, fmtM, fmtNum, fmtDateTime, dueDay, minutesText } from "../shared";
+import { axApi, useLookups, RiskPill, fmtM, fmtNum, fmtDateTime, dueDay, minutesText, fmtQty } from "../shared";
 import { normJob, finishVsDue } from "../planning/axis";
 import { RATE_SRC } from "../planning/Gantt";
 import { Advanced, useMode } from "../mode";
@@ -61,7 +61,7 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
           <Card title="Job">
             <div className="mb-2 flex flex-wrap items-center gap-2"><RiskPill risk={job.risk} /><span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{FRIENDLY[job.status] || job.status}</span>{job.kind === "prep" && <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Prep job: {job.prepType}</span>}<span className="text-xs text-gray-600">{f.line}</span></div>
             <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1 text-sm md:grid-cols-[9rem_1fr_9rem_1fr]">
-              {kv("Order", job.orderNo)}{kv("Customer", job.customer)}{kv("Product", job.productCode)}{kv("Metres", fmtM(job.metres) + (job.producedM ? ", made " + fmtM(job.producedM) + " (" + job.pct + "%)" : ""))}
+              {kv("Order", job.orderNo)}{kv("Customer", job.customer)}{kv("Product", job.productCode)}{p?.unit === "each" && p.pieceLenCm ? kv("Pieces", fmtQty(job.metres, p.pieceLenCm) + " of " + p.pieceLenCm + " cm") : null}{kv("Metres", fmtM(job.metres) + (job.producedM ? ", made " + fmtM(job.producedM) + " (" + job.pct + "%)" : ""))}
               {kv("Machine", job.machine ? job.machine + ", " + job.heads + (job.heads === 1 ? " head" : " heads") : "")}{kv("Due", job.dueIso ? dueDay(job.dueIso) : "")}
               {kv("Starts", fmtDateTime(job.plannedStart))}{kv("Finishes", fmtDateTime(job.plannedEnd))}
               {kv("Run rate", job.rateMpm === null ? "" : job.rateMpm + " m/min a head, " + (RATE_SRC[job.rateSource] || job.rateSource))}{kv("Packaging", d.packagingName)}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { axApi } from "../shared";
 import { inputCls } from "@/components/erp";
 
-export type Product = { code: string; name: string; dept: string; unit: string; packaging: string; runRateMpm: number | null; rateSource: string; alias?: string };
+export type Product = { code: string; name: string; dept: string; unit: string; pieceLenCm?: number | null; packaging: string; runRateMpm: number | null; rateSource: string; alias?: string };
 
 // One product search box. The list under it shows code, name and department; picking one fills the line.
 // With a customer, the customer's own product codes are searched first and shown with their code (Advanced).
@@ -15,7 +15,7 @@ export function ProductBox({ id, code, product, onPick, onCode, autoFocus, custo
       try {
         const own = customer ? await axApi<{ alias: string; code: string; name: string; dept: string; unit: string; packaging: string }[]>("/orders/aliases/search?customer=" + encodeURIComponent(customer) + "&q=" + encodeURIComponent(code.trim())) : [];
         const r = await axApi<{ rows: Product[] }>("/products?limit=12&q=" + encodeURIComponent(code.trim()));
-        if (live) { setOpts([...own.map((a) => ({ code: a.code, name: a.name, dept: a.dept, unit: a.unit, packaging: a.packaging, runRateMpm: null, rateSource: "", alias: a.alias })), ...r.rows.filter((p) => !own.some((a) => a.code === p.code))]); setI(0); }
+        if (live) { setOpts([...own.map((a) => ({ code: a.code, name: a.name, dept: a.dept, unit: a.unit, pieceLenCm: (a as { pieceLenCm?: number | null }).pieceLenCm, packaging: a.packaging, runRateMpm: null, rateSource: "", alias: a.alias })), ...r.rows.filter((p) => !own.some((a) => a.code === p.code))]); setI(0); }
       } catch { if (live) setOpts([]); }
     }, 200);
     return () => { live = false; clearTimeout(t); };

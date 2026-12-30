@@ -87,7 +87,7 @@ export default function AgentNote() {
           </div>
           <datalist id="an-customers">{custs.map((c) => <option key={c} value={c} />)}</datalist>
           {orders.length ? <Field label="For an order (leave empty if it came off the shelf)"><select className={inputCls} value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Not for an order</option>{orders.map((o) => <option key={o.id} value={o.id}>{o.no}{o.po ? ", PO " + o.po : ""}: {fmtNum(o.orderedM - o.dispatchedM)} m still to send</option>)}</select></Field> : null}
-          <datalist id="an-products">{[...held.values()].map((s) => <option key={s.productCode} value={s.productCode}>{fmtNum(s.qty)} {s.unit}</option>)}</datalist>
+          <datalist id="an-products">{[...held.values()].map((s) => <option key={s.productCode} value={s.productCode}>{fmtNum(s.pieceLenCm ? Math.round((s.qty * 100) / s.pieceLenCm) : s.qty)} {s.pieceLenCm ? "pieces" : s.unit}</option>)}</datalist>
           <div>
             <div className="mb-1 text-xs font-medium text-gray-500">Products and quantities (Enter on a quantity starts the next line)</div>
             {rows.map((r, i) => {
@@ -96,7 +96,7 @@ export default function AgentNote() {
                 <div key={i} className="mb-2 flex flex-wrap items-center gap-2">
                   <input ref={(el) => { codeRefs.current[i] = el; }} aria-label={"Product on line " + (i + 1)} className={inputCls + " !w-full sm:!w-72"} list="an-products" placeholder="Product code" autoComplete="off" value={r.productCode} onChange={(e) => set(i, { productCode: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
                   <input aria-label={"Quantity on line " + (i + 1)} className={inputCls + " !w-28 text-right"} inputMode="decimal" placeholder="Quantity" value={r.qty} onChange={(e) => set(i, { qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); next(i); } }} />
-                  <span className="w-40 text-xs text-gray-500">{there ? there.unit + " · " + fmtNum(there.qty) + " at " + name : r.productCode.trim() ? "none at " + name : ""}</span>
+                  <span className="w-40 text-xs text-gray-500">{there ? fmtNum(there.pieceLenCm ? Math.round((there.qty * 100) / there.pieceLenCm) : there.qty) + " " + (there.pieceLenCm ? "pieces" : there.unit) + " at " + name : r.productCode.trim() ? "none at " + name : ""}</span>
                   {rows.length > 1 ? <button type="button" tabIndex={-1} aria-label={"Remove line " + (i + 1)} className="min-h-[36px] rounded border border-gray-300 px-2 text-sm text-gray-600" onClick={() => setRows((x) => x.filter((_, k) => k !== i))}>Remove</button> : null}
                 </div>
               );

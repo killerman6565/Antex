@@ -14,7 +14,7 @@ type T = {
 // The server answers with resolvedAs; a box is a unit whose subject.unitKind is box. lots and the note are worked out here.
 const typeOf = (d: T) => (d.resolvedAs === "unit" && d.subject.unitKind === "box" ? "box" : d.resolvedAs);
 const TYPE_WORD: Record<string, string> = { unit: "Spool", box: "Box", job: "Job", order: "Order", lot: "Yarn lot" };
-const UNIT_STATUS: Record<string, string> = { stock: "In stock", allocated: "Allocated to an order", dispatched: "Dispatched", transferred: "Sent to another stock place", void: "Scrapped" };
+const UNIT_STATUS: Record<string, string> = { stock: "In stock", allocated: "Allocated to an order", dispatched: "Despatched", transferred: "Sent to another stock place", void: "Scrapped" };
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return <section className="break-inside-avoid rounded-xl border border-gray-200 bg-white shadow-sm"><h2 className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">{n}</span>{title}</h2><div className="p-3 text-sm">{children}</div></section>;

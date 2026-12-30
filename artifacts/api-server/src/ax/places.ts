@@ -1,10 +1,10 @@
 // Stock places and the moves that make up the balance of a place kept by quantity (see migration 0055).
 import { query } from "../lib/pg";
 import { saToday } from "@workspace/production-calc/antex";
-import { bad, type Q } from "./util";
+import { bad, perMetre, type Q } from "./util";
 
 export type Place = { key: string; name: string; mode: "scan" | "quantity"; active: boolean };
-export type Balance = { warehouse: string; productCode: string; productName: string; qty: number; unit: string; price: number | null };
+export type Balance = { warehouse: string; productCode: string; productName: string; qty: number; unit: string; price: number | null; pieceLenCm: number | null };
 export type MoveKind = "transfer_in" | "despatch" | "return" | "count" | "cancel";
 
 export const allPlaces = (q: Q = query): Promise<Place[]> => q("SELECT key, name, mode, active FROM ax_warehouses ORDER BY sort, name") as Promise<Place[]>;
@@ -19,7 +19,7 @@ export async function quantityPlace(key: string, q: Q = query): Promise<Place> {
 
 /** What each place holds, for each product and unit. Empty lines (nothing left) are left out; below nothing is kept, because it shows that something is missing. */
 export async function balances(warehouse = "", q: Q = query): Promise<Balance[]> {
-  const rows = await q(`SELECT m.warehouse, m.product_code AS "productCode", coalesce(max(p.name), '') AS "productName", round(sum(m.qty), 2)::float AS qty, m.unit, max(p.price_per_m)::float AS price
+  const rows = await q(`SELECT m.warehouse, m.product_code AS "productCode", coalesce(max(p.name), '') AS "productName", round(sum(m.qty), 2)::float AS qty, m.unit, max(${perMetre("p")})::float AS price, max(CASE WHEN p.unit = 'each' THEN p.piece_len_cm END)::float AS "pieceLenCm"
     FROM ax_stock_moves m LEFT JOIN ax_products p ON p.code = m.product_code WHERE ($1 = '' OR m.warehouse = $1) GROUP BY m.warehouse, m.product_code, m.unit HAVING round(sum(m.qty), 2) <> 0 ORDER BY m.warehouse, m.product_code`, [warehouse]);
   return rows as Balance[];
 }

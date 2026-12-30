@@ -16,7 +16,7 @@ const COLS: Record<string, { col: string; label: string; kind: "num" | "whole" |
   packaging: { col: "packaging", label: "packaging", kind: "word" }, boxQty: { col: "box_qty", label: "metres per spool", kind: "num" },
   pieceLenCm: { col: "piece_len_cm", label: "piece length, cm", kind: "num" }, widthMm: { col: "width_mm", label: "width, mm", kind: "num" },
   minStockM: { col: "min_stock_m", label: "minimum stock", kind: "num" }, maxStockM: { col: "max_stock_m", label: "maximum stock", kind: "num" },
-  dept: { col: "dept", label: "department", kind: "word" }, route: { col: "route", label: "route", kind: "word" },
+  dept: { col: "dept", label: "department", kind: "word" }, route: { col: "route", label: "route", kind: "word" }, unit: { col: "unit", label: "sold by", kind: "word" },
 };
 type Change =
   | { t: "product"; code: string; key: string; from: number | string | null; to: number | string }
@@ -33,7 +33,8 @@ async function look(q: Q, raw: unknown) {
   const prods = new Map<string, any>((await q("SELECT *, tapes_checked FROM ax_products WHERE upper(code) = ANY($1::text[])", [want("code")])).map((r: any) => [r.code.toUpperCase(), r]));
   const mats = new Map<string, any>((await q("SELECT m.code, " + PRICE_NOW + "::float AS price FROM ax_materials m WHERE upper(m.code) = ANY($1::text[])", [want("material")])).map((r: any) => [r.code.toUpperCase(), r]));
   const names = async (table: string) => { const m = new Map<string, string>(); for (const r of await q("SELECT key, name FROM " + table)) { m.set(String(r.key).toUpperCase(), r.key); m.set(String(r.name).toUpperCase(), r.key); } return m; };
-  const lists: Record<string, Map<string, string>> = { packaging: await names("ax_packaging"), dept: await names("ax_departments"), route: await names("ax_routes") };
+  const lists: Record<string, Map<string, string>> = { packaging: await names("ax_packaging"), dept: await names("ax_departments"), route: await names("ax_routes"),
+    unit: new Map([["M", "m"], ["METRE", "m"], ["METRES", "m"], ["EACH", "each"], ["PIECE", "each"], ["PIECES", "each"]]) };
   const bom = new Map<string, number>((await q("SELECT product_code, material_code, kg_per_100m::float AS kg FROM ax_bom WHERE upper(product_code) = ANY($1::text[])", [want("code")])).map((r: any) => [r.product_code + "|" + r.material_code, r.kg]));
 
   const changes = new Map<string, Change>(); const problems: Problem[] = []; let same = 0;
@@ -62,6 +63,10 @@ async function look(q: Q, raw: unknown) {
       // typing "1 tape" for a product nobody has looked at changes nothing on screen, but it does answer the question
       if (was === to && !(k === "tapesAcross" && !prod.tapes_checked)) same++;
       else out.push(["p|" + prod.code + "|" + k, { t: "product", code: prod.code, key: k, from: was, to }]);
+    }
+    if (prod) {
+      const set = (k: string) => (out.find(([key]) => key === "p|" + prod.code + "|" + k)?.[1] as any)?.to;
+      if ((set("unit") ?? prod.unit) === "each" && !(Number(set("pieceLenCm") ?? prod.piece_len_cm) > 0)) wrong.push(prod.code + " is sold by the piece, so it needs the length of one piece.");
     }
     if (prod && m && c.kgPer100m) { const to = num("kgPer100m", "kg per 100 m"); if (to !== null) { if (to > 500) wrong.push("kg per 100 m " + c.kgPer100m + " is out of range."); else { const was = bom.get(prod.code + "|" + m.code) ?? null; if (was === to) same++; else out.push(["r|" + prod.code + "|" + m.code, { t: "recipe", code: prod.code, material: m.code, from: was, to }]); } } }
     if (m && c.pricePerKg) { const to = num("pricePerKg", "price per kg"); if (to !== null) { if (m.price === to) same++; else out.push(["$|" + m.code, { t: "price", material: m.code, from: m.price, to }]); } }

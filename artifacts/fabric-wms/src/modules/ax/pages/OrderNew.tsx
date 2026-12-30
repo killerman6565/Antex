@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { useConfirm } from "@/components/confirm";
 import { PageHead, Btn, Card, Notice, Field, inputCls } from "@/components/erp";
 import { ProductBox, type Product } from "../orders/ProductBox";
-import { axApi, send, useLookups, fmtNum, fmtM, minutesText, todaySA } from "../shared";
+import { axApi, send, useLookups, fmtNum, fmtM, fmtQty, pieceLen, minutesText, todaySA } from "../shared";
 import { Advanced, useMode } from "../mode";
 
 type Line = { key: number; code: string; product: Product | null; qty: string; note: string; group: string; hint?: string; candidates?: Product[] };
@@ -19,7 +19,7 @@ function QuoteLine({ line }: { line: Line }) {
   const { mode } = useMode();
   const { lookups, deptName } = useLookups();
   const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState(""); const [net, setNet] = useState<Net | null>(null);
-  const qty = Number(line.qty); const code = line.product?.code || "";
+  const qty = Number(line.qty); const code = line.product?.code || ""; const len = pieceLen(line.product); const metres = len ? (qty * len) / 100 : qty; // the planner and stock work in metres
   useEffect(() => {
     setQuote(null); setErr(""); setNet(null);
     if (!code || !(qty > 0)) return;
@@ -27,13 +27,13 @@ function QuoteLine({ line }: { line: Line }) {
     // Advanced: take the finished stock off first, then ask the planner how long the rest takes
     const t = setTimeout(async () => {
       try {
-        const n = mode === "advanced" ? await axApi<Net>("/orders/stock-check?product=" + encodeURIComponent(code) + "&metres=" + qty) : null; if (live) setNet(n);
-        const make = n ? n.toMakeM : qty;
+        const n = mode === "advanced" ? await axApi<Net>("/orders/stock-check?product=" + encodeURIComponent(code) + "&metres=" + metres) : null; if (live) setNet(n);
+        const make = n ? n.toMakeM : metres;
         if (make > 0) { const q = await axApi<Quote>("/plan/quote?product=" + encodeURIComponent(code) + "&metres=" + make); if (live) setQuote(q); }
       } catch (e: any) { if (live) setErr(e.message); }
     }, 400);
     return () => { live = false; clearTimeout(t); };
-  }, [code, qty, mode]);
+  }, [code, metres, qty, mode]);
   const p = line.product; if (!p) return null;
   const ms = (lookups?.machines || []).filter((m) => m.dept === p.dept && m.kind === "production");
   const down = ms.filter((m) => m.status === "down").length;
@@ -42,8 +42,8 @@ function QuoteLine({ line }: { line: Line }) {
   const when = (d: Date) => d.toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short" });
   return (
     <div className="mt-1 rounded bg-gray-50 px-2 py-1 text-xs text-gray-600">
-      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtM(net.fromStockM)} already in stock{net.toMakeM > 0 ? ", so only " + fmtM(net.toMakeM) + " to make" : ", so nothing needs making"}, earliest delivery, if every machine is free, {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.{net.away?.length ? " Also " + net.away.map((w) => fmtM(w.metres) + " in " + w.place).join(" and ") + ", which is not counted above." : ""}</div> : null}
-      {deptName(p.dept)}, {ms.length} machine{ms.length === 1 ? "" : "s"}{down ? " (" + down + " down)" : ""}{p.packaging ? ", packed in " + p.packaging : ""}.
+      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtQty(net.fromStockM, len)} already in stock{net.toMakeM > 0 ? ", so only " + fmtQty(net.toMakeM, len) + " to make" : ", so nothing needs making"}, earliest delivery, if every machine is free, {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.{net.away?.length ? " Also " + net.away.map((w) => fmtQty(w.metres, len) + " in " + w.place).join(" and ") + ", which is not counted above." : ""}</div> : null}
+      {len && qty > 0 ? fmtM(metres) + " of cord for " + fmtNum(qty) + " pieces of " + len + " cm. " : ""}{deptName(p.dept)}, {ms.length} machine{ms.length === 1 ? "" : "s"}{down ? " (" + down + " down)" : ""}{p.packaging ? ", packed in " + p.packaging : ""}.
       {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head{quote.machines > 1 ? ", about " + minutesText(quote.minutesOnOneHead / quote.machines) + " across " + quote.machines + " machines" : ""}.{finish ? " Earliest finish about " + finish.toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " (est.)." : ""}</span> : net && net.toMakeM === 0 ? null : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
     </div>
   );
@@ -154,7 +154,9 @@ export default function OrderNew(_p: any) {
   };
 
   const used = lines.filter((l) => l.product && Number(l.qty) > 0); const perDept = new Map<string, number>(); for (const l of used) perDept.set(l.product!.dept, (perDept.get(l.product!.dept) || 0) + 1);
-  const summary = used.length ? used.length + (used.length === 1 ? " line: " : " lines: ") + [...perDept].map(([d, n]) => n + " to " + deptName(d)).join(", ") + ". Total " + fmtNum(used.reduce((t, l) => t + Number(l.qty), 0)) + " m." : "Add a product and its metres.";
+  const inMetres = used.filter((l) => !pieceLen(l.product)), inPieces = used.filter((l) => pieceLen(l.product)); // metres and pieces are never added together
+  const total = [inMetres.length ? fmtNum(inMetres.reduce((t, l) => t + Number(l.qty), 0)) + " m" : "", inPieces.length ? fmtNum(inPieces.reduce((t, l) => t + Number(l.qty), 0)) + " pieces" : ""].filter(Boolean).join(" and ");
+  const summary = used.length ? used.length + (used.length === 1 ? " line: " : " lines: ") + [...perDept].map(([d, n]) => n + " to " + deptName(d)).join(", ") + ". Total " + total + "." : "Add a product and its quantity.";
   return (
     <div className="p-4 pb-24">
       <PageHead title="New order" sub="Pick the customer, add the products and metres, then send it to the departments. Press Enter in the metres box to add the next line.">
@@ -204,7 +206,7 @@ export default function OrderNew(_p: any) {
                 <div className="truncate text-sm text-gray-800">{l.product?.name || <span className="text-muted-foreground">Pick a product</span>}</div>
                 <div>
                   <input data-line={l.key} data-role="qty" type="number" min="0" step="any" inputMode="decimal" className={inputCls} value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} aria-label={"Quantity (" + (l.product?.unit || "m") + ")"} />
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (n === lines.length - 1) addLine(); else focusLine(lines[n + 1].key); } }} aria-label={"Quantity (" + (pieceLen(l.product) ? "pieces" : "m") + ")"} placeholder={pieceLen(l.product) ? "pieces" : "metres"} />
                 </div>
                 <div className="truncate text-sm text-gray-700">{l.product?.packaging || ""}</div>
                 <div>{l.product ? <span className="inline-block rounded-md bg-green-100 px-2 py-1 text-xs font-semibold text-green-900">{deptName(l.product.dept)}</span> : null}</div>

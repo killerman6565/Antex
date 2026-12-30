@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { metreCost, marginPct, durationMin, runMinutes, saToday, addDays } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1 } from "./util";
+import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1, perMetre } from "./util";
 import { loadCtx, rateFor, mainStep, type Ctx } from "./engine";
 import { ratesOf, countedLabel } from "./rates";
 import { stopsAround } from "./speeds";
@@ -63,7 +63,7 @@ async function conversion(ctx: Ctx, p: any) {
 const shownRate = (r: number | null) => (r === null ? null : Math.round(r * 1000) / 1000);
 const noRate = (ctx: Ctx, dept: string) => "No minute rate for " + ((ctx.depts.get(dept) as any)?.name || dept) + ". Tick its machines under Settings, Machines, or all at once under Settings, General. If the factory's yearly cost does not cover them, give it its own yearly cost there too.";
 
-const PRODUCT_COLS = "code, name, dept, route, run_rate_mpm, price_per_m::float AS price";
+const PRODUCT_COLS = "code, name, dept, route, run_rate_mpm, " + perMetre("ax_products") + "::float AS price";
 const BOM_LINES = `SELECT b.product_code AS "productCode", b.material_code AS code, m.name, b.kg_per_100m::float AS "kgPer100m", ${PRICE_NOW}::float AS "pricePerKg" FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code`;
 export async function productCost(ctx: Ctx, code: string) {
   const p = (await query("SELECT " + PRODUCT_COLS + " FROM ax_products WHERE code = $1", [code]))[0]; if (!p) throw missing("Product");

@@ -7,6 +7,8 @@ import { qrSvg } from "@/lib/qr";
 import { openAndPrint } from "@/lib/orderForms";
 import { PAGE_CSS, labelSheetCss, type PageProfile } from "@/lib/printKit";
 import type { Unit } from "./types";
+import { qtyOf } from "./qty";
+export { qtyOf };
 
 export type LabelSize = "100x50" | "100x150" | "50x25";
 export const LABEL_SIZES: { key: LabelSize; name: string }[] = [{ key: "100x50", name: "100 x 50 mm" }, { key: "100x150", name: "100 x 150 mm" }, { key: "50x25", name: "50 x 25 mm" }];
@@ -39,9 +41,9 @@ export type LabelUnit = Unit & { children?: Unit[]; customerCode?: string; boxNo
 const COMPANY = "ANTEX";
 const gpmText = (g?: number | null) => (g ? num(g, g < 10 ? 2 : 1) + " g/m" : "");
 /** "3 pieces, 1 500 m" for each product in a box. */
-export function boxContents(kids: Unit[]): { code: string; pieces: number; metres: number }[] {
-  const m = new Map<string, { code: string; pieces: number; metres: number }>();
-  for (const k of kids) { const r = m.get(k.productCode) || { code: k.productCode, pieces: 0, metres: 0 }; r.pieces++; r.metres += k.metres; m.set(k.productCode, r); }
+export function boxContents(kids: Unit[]): { code: string; pieces: number; metres: number; pieceLenCm?: number | null }[] {
+  const m = new Map<string, { code: string; pieces: number; metres: number; pieceLenCm?: number | null }>();
+  for (const k of kids) { const r = m.get(k.productCode) || { code: k.productCode, pieces: 0, metres: 0, pieceLenCm: k.pieceLenCm }; r.pieces++; r.metres += k.metres; m.set(k.productCode, r); }
   return [...m.values()];
 }
 
@@ -55,8 +57,8 @@ function oneLabel(u: LabelUnit, size: LabelSize): string {
   const box = u.kind === "box";
   const kids = u.children || [];
   const cust = u.customerCode ? " (" + u.customerCode + ")" : "";
-  if (size === "50x25") return `<div class="lbl s"><div class="pn">${esc(u.productCode)}${esc(cust)}</div><div class="m">${box && u.boxNo ? "Box " + u.boxNo + "/" + (u.boxOf || u.boxNo) + " " : ""}${num(u.metres)} m</div>${bar}<div class="no">${esc(u.label)}</div></div>`;
-  const contents = box ? boxContents(kids).map((c) => esc(c.code) + ": " + c.pieces + " piece" + (c.pieces === 1 ? "" : "s") + ", " + num(c.metres) + " m").join(" &middot; ") : "";
+  if (size === "50x25") return `<div class="lbl s"><div class="pn">${esc(u.productCode)}${esc(cust)}</div><div class="m">${box && u.boxNo ? "Box " + u.boxNo + "/" + (u.boxOf || u.boxNo) + " " : ""}${qtyOf(u)}</div>${bar}<div class="no">${esc(u.label)}</div></div>`;
+  const contents = box ? boxContents(kids).map((c) => esc(c.code) + ": " + c.pieces + (c.pieceLenCm ? " pack" : " piece") + (c.pieces === 1 ? "" : "s") + ", " + qtyOf(c)).join(" &middot; ") : "";
   const wt = [u.grossG !== null ? "Gross " + weightText(u.grossG) : "", u.tareG ? "Tare " + weightText(u.tareG) : "", u.netG !== null ? "Net " + weightText(u.netG) : "", !box && u.pieceWeightGpm ? "Piece " + gpmText(u.pieceWeightGpm) : ""].filter(Boolean);
   const pk = (box ? "Box: " : "") + u.packaging.replace(/_/g, " ");
   const boxLine = box ? `<div class="bx">Box ${u.boxNo || "?"} of ${u.boxOf || u.boxNo || "?"}</div>` : "";
@@ -64,7 +66,7 @@ function oneLabel(u: LabelUnit, size: LabelSize): string {
 <div class="hd"><span class="lg">${antexLogoSvg("1.5em")}</span><span class="dt">${dmy(u.packedAt)}${u.packer ? " &middot; " + esc(u.packer) : ""}${u.machine ? " &middot; " + esc(u.machine) : ""}</span></div>
 <div class="pn">${esc(u.productName)}</div><div class="pc">${esc(u.productCode)}${esc(cust)}</div>
 <div class="cu">${esc(u.customer)} &middot; ${esc(u.orderNo)}</div>
-${boxLine}<div class="m">${num(u.metres)} m</div>
+${boxLine}<div class="m">${qtyOf(u)}</div>
 <div class="wt">${wt.map(esc).join(" &nbsp; ")}</div>
 ${contents ? `<div class="ct">${contents}</div>` : ""}
 <div class="mi">${esc(pk)}</div>
@@ -115,14 +117,14 @@ export function labelToZpl(u: LabelUnit, size: LabelSize = "100x50"): string {
   const boxTxt = u.boxNo ? "Box " + u.boxNo + "/" + (u.boxOf || u.boxNo) + " " : "";
   if (size === "50x25") { // barcode module 2 dots (0.25 mm): one dot is too fine for most scanners
     const f = flow(W); f.at(8);
-    return [head, f.text(10, 26, 1, u.productCode, W - 20, "L", 4), f.text(10, 40, 1, (box ? boxTxt : "") + num(u.metres) + " m", W - 20, "L", 8), bar(2, 10, 96, 56), `^FO10,160^A0N,24,24^FB${W - 20},1,0,L^FD${z(u.label, 30)}^FS`, "^XZ"].join("\n");
+    return [head, f.text(10, 26, 1, u.productCode, W - 20, "L", 4), f.text(10, 40, 1, (box ? boxTxt : "") + qtyOf(u), W - 20, "L", 8), bar(2, 10, 96, 56), `^FO10,160^A0N,24,24^FB${W - 20},1,0,L^FD${z(u.label, 30)}^FS`, "^XZ"].join("\n");
   }
   const t = size === "100x150"; const k = t ? 2 : 1; const m = 20; const fw = W - 2 * m; const kids = u.children || [];
   const qrMag = t ? 8 : 4; const qd = qrDots(u.label, qrMag); const qx = W - m - qd, qy = H - m - qd; const qw = qx - m - 12; // text that reaches the QR's rows stops left of it
   const numY = H - m - 24 * k - (t ? 10 : 0), bh = t ? 160 : 52, barY = numY - 6 - bh;
   const wt = [u.grossG !== null ? "Gross " + weightText(u.grossG) : "", u.tareG ? "Tare " + weightText(u.tareG) : "", u.netG !== null ? "Net " + weightText(u.netG) : "", !box && u.pieceWeightGpm ? "Piece " + gpmText(u.pieceWeightGpm) : ""].filter(Boolean).join("   ");
   const cust = u.customerCode ? "  (" + u.customerCode + ")" : "";
-  const contents = box ? boxContents(kids).map((c) => c.code + ": " + c.pieces + " pc, " + num(c.metres) + " m").join("   ") : "";
+  const contents = box ? boxContents(kids).map((c) => c.code + ": " + c.pieces + (c.pieceLenCm ? " packs, " : " pc, ") + qtyOf(c)).join("   ") : "";
   const f = flow(W); f.at(10 * k);
   const parts = [
     head,
@@ -136,7 +138,7 @@ export function labelToZpl(u: LabelUnit, size: LabelSize = "100x50"): string {
   parts.push(f.text(m, 24 * k, 1, u.productCode + cust, fw));
   parts.push(f.text(m, 26 * k, t ? 2 : 1, u.orderNo + "  " + u.customer, fw));
   if (box) parts.push(f.text(m, 28 * k, 1, "Box " + (u.boxNo || "?") + " of " + (u.boxOf || u.boxNo || "?"), fw));
-  parts.push(f.text(m, 60 * k, 1, num(u.metres) + " m", fw, "L", 6));
+  parts.push(f.text(m, 60 * k, 1, qtyOf(u), fw, "L", 6));
   parts.push(f.text(m, 22 * k, t ? 2 : 1, wt, fits(22 * k, t ? 2 : 1)));
   if (contents) { const room = Math.floor((barY - 4 - f.y) / (20 * k)); if (room > 0) parts.push(f.text(m, 20 * k, Math.min(room, t ? 5 : 2), contents, qy < f.y + 20 * k ? qw : fw)); }
   parts.push(bar(t ? 3 : 2, m, barY, bh), `^FO${m},${numY}^A0N,${24 * k},${24 * k}^FB${bcDots(u.label, t ? 3 : 2)},1,0,L^FD${z(u.label, 30)}^FS`, `^FO${qx},${qy}^BQN,2,${qrMag}^FDMA,${z(u.label, 30)}^FS`, "^XZ");
@@ -201,8 +203,8 @@ export function printRunLabel(r: RunLabel, size: LabelSize = "100x50"): boolean 
 }
 
 // ---------------------------------------------------------------- delivery note and packing list (A4)
-export type DispatchLine = { lineNo: number; productCode: string; productName: string; customerCode?: string; orderedM: number; loadedM: number; earlierM: number; shortM: number; overM: number; closedShort?: boolean };
-export type NoteLine = { id?: number; productCode: string; productName: string; qty: number; unit: string; orderNo: string | null };
+export type DispatchLine = { lineNo: number; productCode: string; productName: string; customerCode?: string; pieceLenCm?: number | null; orderedM: number; loadedM: number; earlierM: number; shortM: number; overM: number; closedShort?: boolean };
+export type NoteLine = { id?: number; productCode: string; productName: string; qty: number; unit: string; pieceLenCm?: number | null; orderNo: string | null };
 export type DispatchDoc = { kind?: string; theirRef?: string; leftOn?: string | null; noteLines?: NoteLine[]; no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
   orderNo?: string; mode?: string; vehicle?: string; driver?: string; address?: string; signedBy?: string; signedAt?: string | null; signature?: string; signedCopyName?: string; lines?: DispatchLine[]; cancelledAt?: string | null; cancelReason?: string; cancelledBy?: string };
 const DOC_CSS = "body{font-family:Arial,sans-serif;font-size:11px;color:#000}h1{font-size:20px;margin:0}table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border:1px solid #000;padding:3px 5px;text-align:left}th{background:#eee}td.n,th.n{text-align:right}.top{display:flex;justify-content:space-between;align-items:flex-start}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;padding-top:3px}.no{font-size:16px;font-weight:bold}.bc{height:11mm;width:50mm}.short{font-weight:bold}h2{font-size:13px;margin:12px 0 0}";
@@ -210,10 +212,11 @@ const DOC_CSS = "body{font-family:Arial,sans-serif;font-size:11px;color:#000}h1{
 function docTotals(d: DispatchDoc) {
   const boxes = d.units.filter((u) => u.kind === "box").length;
   const pieces = d.units.filter((u) => u.kind === "unit").length + (d.children || []).length;
-  const metres = d.units.reduce((s, u) => s + (u.metres || 0), 0);
+  const metres = d.units.reduce((s, u) => s + (u.pieceLenCm ? 0 : u.metres || 0), 0);
+  const byPiece = d.units.reduce((s, u) => s + (u.pieceLenCm ? Math.round(((u.metres || 0) * 100) / u.pieceLenCm) : 0), 0);
   const weight = d.units.reduce((s, u) => s + (unitWeightG(u) || 0), 0);
   const estimated = d.units.some((u) => u.grossG === null);
-  return { boxes, pieces, metres, weight, estimated };
+  return { boxes, pieces, metres, byPiece, weight, estimated };
 }
 const head = (d: DispatchDoc, title: string) => {
   const bar = barSvg(d.no);
@@ -226,7 +229,7 @@ const sigs = (d: DispatchDoc) => d.signature ? `<div class="sig"><div>Packed by 
 
 /** The office's own copy of a note typed from the agent's paper. */
 function printAgent(d: DispatchDoc): boolean {
-  const rows = (d.noteLines || []).map((l) => `<tr><td>${esc(l.productCode)}<br>${esc(l.productName)}</td><td>${esc(l.orderNo || "")}</td><td class="n">${num(l.qty)} ${esc(l.unit)}</td></tr>`).join("");
+  const rows = (d.noteLines || []).map((l) => `<tr><td>${esc(l.productCode)}<br>${esc(l.productName)}</td><td>${esc(l.orderNo || "")}</td><td class="n">${l.pieceLenCm ? qtyOf({ metres: l.qty, pieceLenCm: l.pieceLenCm }) : num(l.qty) + " " + esc(l.unit)}</td></tr>`).join("");
   const body = head(d, "Agent despatch note (internal)") + `<p><b>Their note:</b> ${esc(d.theirRef || "")} &nbsp; <b>Left on:</b> ${dmy(d.leftOn || d.createdAt)}</p><table><tr><th>Product</th><th>Order</th><th class="n">Quantity</th></tr>${rows}</table>`;
   return openAndPrint("Agent note " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
 }
@@ -234,26 +237,26 @@ function printAgent(d: DispatchDoc): boolean {
 export function printDeliveryNote(d: DispatchDoc): boolean {
   if (d.kind === "agent") return printAgent(d);
   const kids = (id: number) => (d.children || []).filter((c) => c.parentId === id);
-  const rows = d.units.map((u) => `<tr><td>${esc(u.label)}</td><td>${esc(u.productCode)}${u.customerCode ? " (" + esc(u.customerCode) + ")" : ""}<br>${esc(u.productName)}</td><td>${esc(u.orderNo)}</td><td>${u.kind === "box" ? "Box " + (u.boxNo ? u.boxNo + " of " + (u.boxOf || u.boxNo) + ", " : "of ") + kids(u.id).length : esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`).join("");
+  const rows = d.units.map((u) => `<tr><td>${esc(u.label)}</td><td>${esc(u.productCode)}${u.customerCode ? " (" + esc(u.customerCode) + ")" : ""}<br>${esc(u.productName)}</td><td>${esc(u.orderNo)}</td><td>${u.kind === "box" ? "Box " + (u.boxNo ? u.boxNo + " of " + (u.boxOf || u.boxNo) + ", " : "of ") + kids(u.id).length : esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${u.pieceLenCm ? qtyOf(u) : num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`).join("");
   const t = docTotals(d);
-  const lines = d.lines && d.lines.length ? `<h2>Order ${esc(d.orderNo)}: ordered, sent and still to come</h2><table><tr><th>Line</th><th>Product</th><th class="n">Ordered m</th><th class="n">Sent before m</th><th class="n">On this note m</th><th class="n">Still short m</th></tr>${d.lines.map((l) => `<tr><td>${l.lineNo}</td><td>${esc(l.productCode)}${l.customerCode ? " (" + esc(l.customerCode) + ")" : ""}<br>${esc(l.productName)}</td><td class="n">${num(l.orderedM)}</td><td class="n">${num(l.earlierM)}</td><td class="n">${num(l.loadedM)}</td><td class="n ${l.shortM > 0 ? "short" : ""}">${l.shortM > 0 ? num(l.shortM) + (l.closedShort ? " will not be sent" : " short") : l.overM > 0 ? "+" + num(l.overM) + " over" : "complete"}</td></tr>`).join("")}</table>` : "";
+  const lines = d.lines && d.lines.length ? `<h2>Order ${esc(d.orderNo)}: ordered, sent and still to come</h2><table><tr><th>Line</th><th>Product</th><th class="n">Ordered</th><th class="n">Sent before</th><th class="n">On this note</th><th class="n">Still short</th></tr>${d.lines.map((l) => { const q = (m: number) => qtyOf({ metres: m, pieceLenCm: l.pieceLenCm }); return `<tr><td>${l.lineNo}</td><td>${esc(l.productCode)}${l.customerCode ? " (" + esc(l.customerCode) + ")" : ""}<br>${esc(l.productName)}</td><td class="n">${q(l.orderedM)}</td><td class="n">${q(l.earlierM)}</td><td class="n">${q(l.loadedM)}</td><td class="n ${l.shortM > 0 ? "short" : ""}">${l.shortM > 0 ? q(l.shortM) + (l.closedShort ? " will not be sent" : " short") : l.overM > 0 ? "+" + q(l.overM) + " over" : "complete"}</td></tr>`; }).join("")}</table>` : "";
   const title = d.kind === "transfer" ? "Transfer note" : "Delivery note";
-  const body = head(d, title) + lines + `<h2>What is on the load</h2><table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres</th><th class="n">Weight</th></tr>${rows}
-<tr><th colspan="4">Total: ${t.boxes} boxes, ${t.pieces} pieces in all</th><th class="n">${num(t.metres)} m</th><th class="n">${weightText(t.weight)}${t.estimated ? " est." : ""}</th></tr></table>${sigs(d)}`;
+  const body = head(d, title) + lines + `<h2>What is on the load</h2><table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres or pieces</th><th class="n">Weight</th></tr>${rows}
+<tr><th colspan="4">Total: ${t.boxes} boxes, ${t.pieces} pieces in all</th><th class="n">${[t.metres ? num(t.metres) + " m" : "", t.byPiece ? num(t.byPiece) + " pieces" : ""].filter(Boolean).join(" and ")}</th><th class="n">${weightText(t.weight)}${t.estimated ? " est." : ""}</th></tr></table>${sigs(d)}`;
   return openAndPrint(title + " " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
 }
 
 /** Every spool inside every box, for checking the load. */
 export function printPackingList(d: DispatchDoc): boolean {
-  const row = (u: Unit, ind: boolean) => `<tr><td${ind ? ' style="padding-left:16px"' : ""}>${esc(u.label)}</td><td>${esc(u.productCode)}</td><td>${esc(u.orderNo)}</td><td>${esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`;
+  const row = (u: Unit, ind: boolean) => `<tr><td${ind ? ' style="padding-left:16px"' : ""}>${esc(u.label)}</td><td>${esc(u.productCode)}</td><td>${esc(u.orderNo)}</td><td>${esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${u.pieceLenCm ? qtyOf(u) : num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`;
   const rows = d.units.map((u) => row(u, false) + (d.children || []).filter((c) => c.parentId === u.id).map((c) => row(c, true)).join("")).join("");
-  const body = head(d, "Packing list") + `<table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres</th><th class="n">Weight</th></tr>${rows}</table>${sigs(d)}`;
+  const body = head(d, "Packing list") + `<table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres or pieces</th><th class="n">Weight</th></tr>${rows}</table>${sigs(d)}`;
   return openAndPrint("Packing list " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
 }
 
 /** A blank sheet for the agent to count on: what is expected there is not shown, so the count is their own. */
-export function printCountSheet(place: string, rows: { productCode: string; productName: string; unit: string }[]): boolean {
-  const lines = rows.map((r) => `<tr><td>${esc(r.productCode)}</td><td>${esc(r.productName)}</td><td>${esc(r.unit)}</td><td style="width:40mm">&nbsp;</td></tr>`).join("");
+export function printCountSheet(place: string, rows: { productCode: string; productName: string; unit: string; pieceLenCm?: number | null }[]): boolean {
+  const lines = rows.map((r) => `<tr><td>${esc(r.productCode)}</td><td>${esc(r.productName)}</td><td>${esc(r.pieceLenCm ? "pieces" : r.unit)}</td><td style="width:40mm">&nbsp;</td></tr>`).join("");
   const blanks = Array.from({ length: 8 }, () => `<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>`).join("");
   const body = `<div class="top"><div>${antexLogoSvg("11mm")}<h1>Stock count: ${esc(place)}</h1></div><div>Date counted: ______________<br>Counted by: ______________</div></div>
 <table><tr><th>Product code</th><th>Product</th><th>Unit</th><th>Counted</th></tr>${lines}${blanks}</table>`;

@@ -7,8 +7,11 @@ import { printCountSheet } from "../labels";
 
 // The count the agent sends once a month, typed beside what the system thinks is there. Posting sets each product to the
 // count and keeps the difference, who posted it and why. The first count is the opening stock.
-type Row = { productCode: string; productName: string; qty: number; unit: string; price?: number | null };
-type Hist = { id: number; day: string; at: string; who: string; reason: string; productCode: string; diff: number; unit: string };
+type Row = { productCode: string; productName: string; qty: number; unit: string; price?: number | null; pieceLenCm?: number | null };
+/** The balance as it is counted: pieces for something sold by the piece. */
+const onShelf = (r: Row) => (r.pieceLenCm ? Math.round((r.qty * 100) / r.pieceLenCm) : r.qty);
+const unitOf = (r: Row) => (r.pieceLenCm ? "pieces" : r.unit);
+type Hist = { id: number; day: string; at: string; who: string; reason: string; productCode: string; diff: number; unit: string; pieceLenCm?: number | null };
 type Data = { place: { key: string; name: string }; rows: Row[]; history: Hist[] };
 const num = (s: string) => Number(s.replace(/\s/g, "").replace(",", "."));
 
@@ -35,9 +38,9 @@ export default function PlaceCount({ place }: { place: string }) {
   };
   const diffCell = (r: Row) => {
     const t = (typed[r.productCode] || "").trim(); if (!t || !(num(t) >= 0)) return "";
-    const d = Math.round((num(t) - r.qty) * 100) / 100;
+    const d = Math.round((num(t) - onShelf(r)) * 100) / 100; const each = r.pieceLenCm ? r.pieceLenCm / 100 : 1; // the price is per metre
     if (!d) return <span className="text-green-700">agrees</span>;
-    return <span className="font-semibold text-red-700">{d > 0 ? "+" : ""}{fmtNum(d)} {r.unit}{r.price ? " (" + (d < 0 ? "-" : "+") + fmtRand(Math.abs(d * r.price)) + ")" : ""}</span>;
+    return <span className="font-semibold text-red-700">{d > 0 ? "+" : ""}{fmtNum(d)} {unitOf(r)}{r.price ? " (" + (d < 0 ? "-" : "+") + fmtRand(Math.abs(d * each * r.price)) + ")" : ""}</span>;
   };
   return (
     <div>
@@ -54,7 +57,7 @@ export default function PlaceCount({ place }: { place: string }) {
             {data.rows.map((r) => (
               <tr key={r.productCode + r.unit} className="border-t border-gray-100">
                 <td className="p-2"><div className="font-medium">{r.productCode}</div><div className="max-w-xs truncate text-xs text-gray-500">{r.productName}</div></td>
-                <td className={"p-2 " + (r.qty < 0 ? "font-semibold text-red-700" : "")}>{fmtNum(r.qty)} {r.unit}</td>
+                <td className={"p-2 " + (r.qty < 0 ? "font-semibold text-red-700" : "")}>{fmtNum(onShelf(r))} {unitOf(r)}</td>
                 <td className="p-2"><input aria-label={"Counted for " + r.productCode} inputMode="decimal" className={inputCls + " !w-28 text-right"} value={typed[r.productCode] || ""} onChange={(e) => setTyped((v) => ({ ...v, [r.productCode]: e.target.value }))} /></td>
                 <td className="p-2">{diffCell(r)}</td>
               </tr>
@@ -77,7 +80,7 @@ export default function PlaceCount({ place }: { place: string }) {
             <div className="mt-5">
               <h2 className="mb-2 text-lg font-display font-semibold">Counts already posted</h2>
               <Table head={["When", "Product", "Difference", "Who", "Why"]} empty="">
-                {data.history.map((h) => <tr key={h.id} className="border-t border-gray-100"><td className="p-2">{fmtDateTime(h.at)}</td><td className="p-2">{h.productCode}</td><td className="p-2">{h.diff > 0 ? "+" : ""}{fmtNum(h.diff)} {h.unit}</td><td className="p-2">{h.who}</td><td className="p-2">{h.reason}</td></tr>)}
+                {data.history.map((h) => <tr key={h.id} className="border-t border-gray-100"><td className="p-2">{fmtDateTime(h.at)}</td><td className="p-2">{h.productCode}</td><td className="p-2">{h.diff > 0 ? "+" : ""}{h.pieceLenCm ? fmtNum(Math.round((h.diff * 100) / h.pieceLenCm)) + " pieces" : fmtNum(h.diff) + " " + h.unit}</td><td className="p-2">{h.who}</td><td className="p-2">{h.reason}</td></tr>)}
               </Table>
             </div>
           ) : null}

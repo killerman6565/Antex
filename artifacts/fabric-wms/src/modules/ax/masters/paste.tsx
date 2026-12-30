@@ -8,8 +8,8 @@ type Look = { lines: number; same: number; total: number; ignored: string[]; pro
 type Last = { id: number; at: string; by: string; summary: string } | null;
 const show = (v: number | string | null) => (v === null || v === "" ? "nothing" : String(v));
 
-export function PasteModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [text, setText] = useState(""); const [look, setLook] = useState<Look | null>(null); const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false); const [stamp, setStamp] = useState(0);
+export function PasteModal({ onClose, onDone, initial = "" }: { onClose: () => void; onDone: () => void; initial?: string }) {
+  const [text, setText] = useState(initial); const [look, setLook] = useState<Look | null>(null); const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false); const [stamp, setStamp] = useState(0);
   const last = useLoad<Last>(() => axApi("/imports/last"), [stamp]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(""); setOk(""); try { await fn(); } catch (e: any) { setErr(e.message || "That did not work"); } finally { setBusy(false); } };
   const file = async (f: File | undefined) => { if (f) { setText(await f.text()); setLook(null); } };

@@ -222,6 +222,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | PUT /products/:code/bom | edit | x |  | x | x | x |  |  |  |  |  |
 | POST /products/:code/rate | edit | x |  | x | x | x |  |  |  |  |  |
 | POST /products/bulk | edit | x |  | x | x | x |  |  |  |  |  |
+| GET /products/piece-suggestions | view | x | x | x | x | x | x | x | x | x | x |
 | GET /purchasing/pos | view | x | x | x | x | x | x | x | x | x | x |
 | POST /purchasing/pos | stock | x |  | x | x | x | x | x |  |  |  |
 | GET /purchasing/pos/:id | view | x | x | x | x | x | x | x | x | x | x |

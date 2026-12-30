@@ -2,9 +2,9 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm, can } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { targetGrossG, metresFromGross, weightCheck, stockState, saToday } from "@workspace/production-calc/antex";
+import { targetGrossG, metresFromGross, weightCheck, stockState, saToday, piecesOf, metresOfPieces } from "@workspace/production-calc/antex";
 import { heldAmong, activeHold, assertNotHeld } from "./holds";
-import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
+import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q, perMetre } from "./util";
 import { writeDispatchLines } from "./sent";
 import { addMove, allPlaces, balances, quantityPlace, reverseNote } from "./places";
 import { refreshClosed } from "./close";
@@ -16,14 +16,16 @@ const view = requirePerm("ax.view");
 const pack = requirePerm("ax.pack");
 const stock = requirePerm("ax.stock");
 
-const UNIT_COLS = "id, label, kind, product_code AS \"productCode\", product_name AS \"productName\", packaging, metres, gross_g AS \"grossG\", tare_g AS \"tareG\", net_g AS \"netG\", piece_weight_gpm AS \"pieceWeightGpm\", job_no AS \"jobNo\", order_id AS \"orderId\", line_id AS \"lineId\", order_no AS \"orderNo\", customer, machine, operator, packer, location, status, parent_id AS \"parentId\", dispatch_id AS \"dispatchId\", packed_at AS \"packedAt\", note, customer_code AS \"customerCode\", box_no AS \"boxNo\", box_of AS \"boxOf\"";
+/** Metres for the office, or pieces for a product sold by the piece. */
+const qtyText = (m: number, lenCm?: number | null) => (lenCm ? piecesOf(m, lenCm) + " pieces" : r1(m) + " m");
+const UNIT_COLS = "id, label, kind, product_code AS \"productCode\", product_name AS \"productName\", packaging, metres, gross_g AS \"grossG\", tare_g AS \"tareG\", net_g AS \"netG\", piece_weight_gpm AS \"pieceWeightGpm\", job_no AS \"jobNo\", order_id AS \"orderId\", line_id AS \"lineId\", order_no AS \"orderNo\", customer, machine, operator, packer, location, status, parent_id AS \"parentId\", dispatch_id AS \"dispatchId\", packed_at AS \"packedAt\", note, customer_code AS \"customerCode\", box_no AS \"boxNo\", box_of AS \"boxOf\", (SELECT ol.piece_len_cm::float FROM ax_order_lines ol WHERE ol.id = line_id) AS \"pieceLenCm\"";
 
 // Lines with metres made and not yet packed, newest orders last. availableM = made - packed - packing rejects.
 const READY_SQL = `
 WITH made AS (SELECT line_id, sum(produced_m) AS m, max(machine) AS machine, string_agg(DISTINCT no, ', ') AS jobs, max(piece_weight_gpm) AS gpm FROM ax_jobs WHERE kind = 'main' AND status <> 'cancelled' GROUP BY line_id),
 packed AS (SELECT line_id, sum(metres) AS m, count(*) AS n FROM ax_units WHERE kind = 'unit' AND (status <> 'void' OR void_outcome = 'lost') GROUP BY line_id),
 rej AS (SELECT line_id, sum(metres) AS m FROM ax_rejects WHERE stage = 'packing' GROUP BY line_id)
-SELECT l.id AS "lineId", o.id AS "orderId", o.no AS "orderNo", o.customer, o.due, o.stock_order AS "stockOrder", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty AS "orderedM", l.unit, l.customer_code AS "customerCode",
+SELECT l.id AS "lineId", o.id AS "orderId", o.no AS "orderNo", o.customer, o.due, o.stock_order AS "stockOrder", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty AS "orderedM", l.unit, l.piece_len_cm::float AS "pieceLenCm", l.customer_code AS "customerCode",
   coalesce(made.m,0)::float AS "madeM", coalesce(packed.m,0)::float AS "packedM", coalesce(packed.n,0)::int AS "units", coalesce(rej.m,0)::float AS "rejectedM",
   greatest(0, coalesce(made.m,0) - coalesce(packed.m,0) - coalesce(rej.m,0))::float AS "availableM", made.machine, made.jobs,
   coalesce(nullif(made.gpm, 0), nullif(l.piece_weight_gpm, 0), nullif(p.piece_weight_gpm, 0))::float AS "pieceWeightGpm", coalesce(nullif(l.packaging,''), p.packaging) AS packaging, p.box_qty AS "boxQty"
@@ -67,7 +69,7 @@ router.post("/packing/units", pack, async (req, res) => {
     let check: any = null;
     if (gross && gpm) { check = weightCheck(gross, metres, gpm, tare, settingNum(st, "weightTolerancePct", 1.5)); if ((check.status === "low" || check.status === "high") && !bool(b.confirm)) throw Object.assign(new Error("The weight is " + (check.status === "low" ? "below" : "above") + " what " + metres + " m should weigh (" + check.lowG + " to " + check.highG + " g). Weigh again, or confirm to pack it as it is."), { status: 409, needsConfirm: true, check }); }
     const total = metres * copies;
-    if (total > ln.availableM + Math.max(0.5, ln.availableM * 0.005) && !bool(b.force)) throw Object.assign(new Error("Only " + r1(ln.availableM) + " m has been made and not yet packed on this line, and you are packing " + r1(total) + " m. Ask the operator to enter the metres made, or confirm to pack it anyway."), { status: 409, needsConfirm: true });
+    if (total > ln.availableM + Math.max(0.5, ln.availableM * 0.005) && !bool(b.force)) throw Object.assign(new Error("Only " + qtyText(ln.availableM, ln.pieceLenCm) + " has been made and not yet packed on this line, and you are packing " + qtyText(total, ln.pieceLenCm) + ". Ask the operator to enter the metres made, or confirm to pack it anyway."), { status: 409, needsConfirm: true });
     const location = text(b.location, 60) || (String(ln.dept) ? ((await query("SELECT name FROM ax_departments WHERE key = $1", [ln.dept]))[0] || { name: "" }).name + " packing" : "");
     const status = ln.stockOrder ? "stock" : "allocated";
     const made = await withTx(async (q: Q) => {
@@ -204,11 +206,11 @@ router.get("/finished/summary", view, async (_req, res) => {
   try {
     const st = await settings(); const slow = settingNum(st, "slowDays", 60);
     const byCustomer = await query(`SELECT u.customer, count(*) FILTER (WHERE u.kind = 'box')::int AS boxes, count(*) FILTER (WHERE u.kind = 'unit' AND u.parent_id IS NULL)::int AS loose, count(*) FILTER (WHERE u.kind = 'unit')::int AS units,
-      sum(u.metres) FILTER (WHERE u.kind = 'unit')::float AS metres, sum(u.metres * p.price_per_m) FILTER (WHERE u.kind = 'unit' AND p.price_per_m IS NOT NULL)::float AS value,
+      sum(u.metres) FILTER (WHERE u.kind = 'unit')::float AS metres, sum(u.metres * ${perMetre("p")}) FILTER (WHERE u.kind = 'unit' AND p.price_per_m IS NOT NULL)::float AS value,
       sum(u.metres) FILTER (WHERE u.kind = 'unit' AND p.price_per_m IS NULL)::float AS "unpricedM", min(u.packed_at) AS oldest
       FROM ax_units u LEFT JOIN ax_products p ON p.code = u.product_code WHERE u.status IN ('stock','allocated') GROUP BY u.customer ORDER BY metres DESC NULLS LAST`);
     const byProduct = await query(`SELECT u.product_code AS code, max(u.product_name) AS name, sum(u.metres) FILTER (WHERE u.kind = 'unit')::float AS "onHandM", sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'stock')::float AS "freeM",
-      sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'allocated')::float AS "allocatedM", count(*) FILTER (WHERE u.kind = 'unit')::int AS units, min(u.packed_at) AS oldest, max(u.packed_at) AS newest, max(p.min_stock_m)::float AS min, max(p.max_stock_m)::float AS max, max(p.price_per_m)::float AS price
+      sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'allocated')::float AS "allocatedM", count(*) FILTER (WHERE u.kind = 'unit')::int AS units, min(u.packed_at) AS oldest, max(u.packed_at) AS newest, max(p.min_stock_m)::float AS min, max(p.max_stock_m)::float AS max, max(${perMetre("p")})::float AS price, max(CASE WHEN p.unit = 'each' THEN p.piece_len_cm END)::float AS "pieceLenCm"
       FROM ax_units u LEFT JOIN ax_products p ON p.code = u.product_code WHERE u.status IN ('stock','allocated') GROUP BY u.product_code ORDER BY "onHandM" DESC`);
     const lastOut = new Map((await query("SELECT product_code, max(d.created_at) AS at FROM ax_units u JOIN ax_dispatches d ON d.id = u.dispatch_id GROUP BY product_code")).map((r: any) => [r.product_code, r.at]));
     // other stock places (kept by quantity) count too: moving goods there must not change the total or its value
@@ -252,7 +254,7 @@ router.get("/dispatch/ready-orders", view, async (req, res) => {
 router.get("/dispatch/order/:orderId", view, async (req, res) => {
   try {
     const o = (await query("SELECT id, no, customer, po, due::text AS due FROM ax_orders WHERE id = $1", [int(req.params.orderId)]))[0]; if (!o) throw missing("Order");
-    const lines = await query(`SELECT l.id AS "lineId", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
+    const lines = await query(`SELECT l.id AS "lineId", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.piece_len_cm::float AS "pieceLenCm", l.qty::float AS "orderedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status IN ('stock','allocated')),0)::float AS "readyM",
       coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.line_id = l.id),0)::float AS "dispatchedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status <> 'void'),0)::float AS "packedM",
@@ -277,13 +279,13 @@ router.get("/dispatch/:id", view, async (req, res) => {
     const kids = await query("SELECT " + UNIT_COLS + " FROM ax_units WHERE " + on + " AND parent_id IS NOT NULL ORDER BY id", [d.id, was]);
     // ordered, loaded on this note, sent on earlier notes and still short, for each line of the order
     let lines: any[] = [];
-    if (d.order_id) lines = await query(`SELECT l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
+    if (d.order_id) lines = await query(`SELECT l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.piece_len_cm::float AS "pieceLenCm", l.qty::float AS "orderedM",
       coalesce((SELECT sum(x.qty) FROM ax_dispatch_lines x JOIN ax_dispatches e ON e.id = x.dispatch_id WHERE x.line_id = l.id AND e.id = $2 AND e.cancelled_at IS NULL),0)::float AS "loadedM",
       coalesce((SELECT sum(x.qty) FROM ax_dispatch_lines x JOIN ax_dispatches e ON e.id = x.dispatch_id WHERE x.line_id = l.id AND e.id < $2 AND e.cancelled_at IS NULL AND e.kind <> 'transfer'),0)::float AS "earlierM",
       l.closed_short_at IS NOT NULL AS "closedShort", l.closed_short_reason AS "closedReason"
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [d.order_id, d.id]);
     const orderNo = d.order_id ? ((await query("SELECT no FROM ax_orders WHERE id = $1", [d.order_id]))[0] || {}).no || "" : "";
-    const noteLines = await query("SELECT l.id, l.product_code AS \"productCode\", l.product_name AS \"productName\", l.qty::float AS qty, l.unit, (SELECT o.no FROM ax_orders o WHERE o.id = l.order_id) AS \"orderNo\" FROM ax_dispatch_lines l WHERE l.dispatch_id = $1 ORDER BY l.id", [d.id]);
+    const noteLines = await query("SELECT l.id, l.product_code AS \"productCode\", l.product_name AS \"productName\", l.qty::float AS qty, l.unit, (SELECT p.piece_len_cm::float FROM ax_products p WHERE p.code = l.product_code AND p.unit = 'each') AS \"pieceLenCm\", (SELECT o.no FROM ax_orders o WHERE o.id = l.order_id) AS \"orderNo\" FROM ax_dispatch_lines l WHERE l.dispatch_id = $1 ORDER BY l.id", [d.id]);
     res.json({ kind: d.kind, theirRef: d.their_ref, leftOn: d.left_on ? String(d.left_on).slice(0, 10) : null, toWarehouse: d.to_warehouse, warehouse: d.warehouse, noteLines, id: d.id, no: d.no, customer: d.customer, courier: d.courier, waybill: d.waybill, note: d.note, createdBy: d.created_by, createdAt: d.created_at, units, children: kids,
       cancelledAt: d.cancelled_at, cancelReason: d.cancel_reason, cancelledBy: d.cancelled_by,
       orderId: d.order_id, orderNo, mode: d.mode, vehicle: d.vehicle, driver: d.driver, address: d.address, signedBy: d.signed_by, signedAt: d.signed_at, signature: d.signature, signedCopyName: d.signed_copy_name,
@@ -376,9 +378,10 @@ async function returnByQuantity(q: Q, d: any, b: any, why: string, who: string):
   if (!picks.length) throw bad("Type how much came back.");
   const orders = new Set<number>();
   for (const p of picks) {
-    const l = (await q("SELECT id, order_id, product_code, qty::float AS qty, unit FROM ax_dispatch_lines WHERE id = $1 AND dispatch_id = $2 FOR UPDATE", [p.id, d.id]))[0];
+    const l = (await q("SELECT id, order_id, product_code, qty::float AS qty, unit, (SELECT x.piece_len_cm::float FROM ax_products x WHERE x.code = product_code AND x.unit = 'each') AS len FROM ax_dispatch_lines WHERE id = $1 AND dispatch_id = $2 FOR UPDATE", [p.id, d.id]))[0];
     if (!l) throw bad("That line is not on " + d.no + ".");
-    if (p.qty > l.qty + 0.001) throw bad("More of " + l.product_code + " cannot come back than the note carried (" + l.qty + " " + l.unit + ").");
+    if (l.len) p.qty = metresOfPieces(p.qty, l.len); // typed in pieces, kept in metres
+    if (p.qty > l.qty + 0.001) throw bad("More of " + l.product_code + " cannot come back than the note carried (" + qtyText(l.qty, l.len) + ").");
     if (l.qty - p.qty <= 0.001) await q("DELETE FROM ax_dispatch_lines WHERE id = $1", [l.id]);
     else await q("UPDATE ax_dispatch_lines SET qty = $2 WHERE id = $1", [l.id, l.qty - p.qty]);
     await addMove(q, { warehouse: d.warehouse, productCode: l.product_code, qty: p.qty, unit: l.unit, kind: "return", dispatchId: d.id, reason: why, who });

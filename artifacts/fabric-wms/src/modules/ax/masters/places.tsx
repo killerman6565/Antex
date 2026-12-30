@@ -5,7 +5,7 @@ import { axApi, send, fmtM } from "../shared";
 // Settings, Stock places. Durban is kept by scanning every box. A place run by someone else is kept by quantity: goods sent
 // there add to its balance, its own despatch notes and counts take from it.
 export type Place = { key: string; name: string; mode: "scan" | "quantity"; active: boolean };
-export type PlacesData = { places: Place[]; stock: { warehouse: string; productCode: string; qty: number; unit: string }[] };
+export type PlacesData = { places: Place[]; stock: { warehouse: string; productCode: string; qty: number; unit: string; pieceLenCm?: number | null }[] };
 
 export default function Places() {
   const { data, err, reload } = useLoad<PlacesData>(() => axApi("/places"), []);

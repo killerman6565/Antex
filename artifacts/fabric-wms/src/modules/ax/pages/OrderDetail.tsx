@@ -4,7 +4,7 @@ import { useConfirm } from "@/components/confirm";
 import { Link, useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, useLoad, inputCls, fmtDate } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
-import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago } from "../shared";
+import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago, fmtQty, pieceLen, fmtNum } from "../shared";
 import { ProductBox, type Product } from "../orders/ProductBox";
 import type { Risk } from "../types";
 import { isoDue, daysFromToday } from "../orders/dates";
@@ -12,7 +12,7 @@ import { StepTracker, type Step } from "../orders/StepTracker";
 import { FilesCard, StatusLinkCard } from "../orders/OrderExtras";
 import { Advanced } from "../mode";
 
-type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string; closedShort?: boolean; closedReason?: string; notSentM?: number };
+type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; pieceLenCm?: number | null; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string; closedShort?: boolean; closedReason?: string; notSentM?: number };
 type JobV = { id: number; no: string; kind: "main" | "prep"; prepType: string; lineId: number | null; dept: string; machine: string; status: string; metres: number; producedM: number; plannedStart: string | null; plannedEnd: string | null };
 type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null; steps?: Step[] };
 
@@ -21,9 +21,9 @@ const JOB_WORD: Record<string, string> = { draft: "Draft plan", queued: "Waiting
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
 
-function Bar({ value, total, label }: { value: number; total: number; label: string }) {
+function Bar({ value, total, label, len }: { value: number; total: number; label: string; len?: number | null }) {
   const p = pct(value, total);
-  return <div className="flex items-center gap-2"><span className="h-2 w-24 overflow-hidden rounded bg-gray-200" role="progressbar" aria-label={label} aria-valuenow={p} aria-valuemin={0} aria-valuemax={100}><span className="block h-full bg-primary" style={{ width: p + "%" }} /></span><span className="text-xs tabular-nums">{fmtM(value)} ({p}%)</span></div>;
+  return <div className="flex items-center gap-2"><span className="h-2 w-24 overflow-hidden rounded bg-gray-200" role="progressbar" aria-label={label} aria-valuenow={p} aria-valuemin={0} aria-valuemax={100}><span className="block h-full bg-primary" style={{ width: p + "%" }} /></span><span className="text-xs tabular-nums">{fmtQty(value, len)} ({p}%)</span></div>;
 }
 
 export default function OrderDetail({ id }: { id: string }) {
@@ -96,7 +96,7 @@ export default function OrderDetail({ id }: { id: string }) {
   const stageWord = !o ? "" : o.stage === "dispatched" && o.lines.some((l) => l.closedShort) ? "Closed short" : STAGE_WORD[o.stage] || o.stage;
   const print = () => {
     if (!o) return;
-    const rows = o.lines.map((l) => "<tr><td>" + l.lineNo + "</td><td>" + esc(l.productCode) + "<br>" + esc(l.productName) + "</td><td>" + esc(deptName(l.dept)) + "</td><td class=r>" + fmtM(l.qty) + "</td><td class=r>" + fmtM(l.producedM) + "</td><td class=r>" + fmtM(l.packedM) + "</td><td class=r>" + fmtM(l.dispatchedM) + "</td><td>" + (l.cancelled ? "Cancelled" : esc(STAGE_WORD[l.stage] || l.stage)) + "</td></tr>").join("");
+    const rows = o.lines.map((l) => "<tr><td>" + l.lineNo + "</td><td>" + esc(l.productCode) + "<br>" + esc(l.productName) + "</td><td>" + esc(deptName(l.dept)) + "</td><td class=r>" + fmtQty(l.qty, l.pieceLenCm) + "</td><td class=r>" + fmtQty(l.producedM, l.pieceLenCm) + "</td><td class=r>" + fmtQty(l.packedM, l.pieceLenCm) + "</td><td class=r>" + fmtQty(l.dispatchedM, l.pieceLenCm) + "</td><td>" + (l.cancelled ? "Cancelled" : esc(STAGE_WORD[l.stage] || l.stage)) + "</td></tr>").join("");
     const ok2 = openAndPrint("Order " + o.no, "body{font:12px Arial,sans-serif;margin:12mm}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.r{text-align:right}.m{color:#444;margin:2px 0}",
       antexLogoSvg("10mm") + "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(stageWord) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
       "<table><thead><tr><th>Line</th><th>Product</th><th>Department</th><th>Ordered</th><th>Made</th><th>Packed</th><th>Despatched</th><th>Stage</th></tr></thead><tbody>" + rows + "</tbody></table><p class=m>Printed " + esc(new Date().toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })) + "</p>");
@@ -108,7 +108,12 @@ export default function OrderDetail({ id }: { id: string }) {
 
   const live = o.lines.filter((l) => !l.cancelled);
   const tot = (f: (l: LineV) => number) => live.reduce((s, l) => s + f(l), 0);
-  const ordered = tot((l) => l.qty), made = tot((l) => l.producedM), packed = tot((l) => l.packedM), sent = tot((l) => l.dispatchedM), over = tot((l) => l.overM), rej = tot((l) => l.rejectedM);
+  // metres and pieces are shown apart and never added together
+  const both = (f: (l: LineV) => number) => {
+    const m = live.filter((l) => !l.pieceLenCm).reduce((s, l) => s + f(l), 0), pc = live.filter((l) => l.pieceLenCm).reduce((s, l) => s + Math.round((f(l) * 100) / l.pieceLenCm!), 0);
+    const anyM = live.some((l) => !l.pieceLenCm), anyPc = live.some((l) => l.pieceLenCm);
+    return [anyM || !anyPc ? fmtM(m) : "", anyPc ? fmtNum(pc) + " pieces" : ""].filter(Boolean).join(" and ");
+  };
   const cancelled = o.status === "cancelled"; const daysToDue = daysFromToday(isoDue(o.due));
   const jobsOf = (l: LineV) => o.jobs.filter((j) => j.lineId === l.id);
 
@@ -127,7 +132,7 @@ export default function OrderDetail({ id }: { id: string }) {
       {closing && !closing.lineId ? <div className="mb-3">{closeForm}</div> : null}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {[["Ordered", fmtM(ordered)], ["Made", fmtM(made)], ["Packed", fmtM(packed)], ["Dispatched", fmtM(sent)], ["Over made", fmtM(over)], ["Rejected", fmtM(rej)]].map(([k, v]) => <div key={k} className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">{k}</div><div className="text-xl font-semibold">{v}</div></div>)}
+        {[["Ordered", both((l) => l.qty)], ["Made", both((l) => l.producedM)], ["Packed", both((l) => l.packedM)], ["Despatched", both((l) => l.dispatchedM)], ["Over made", both((l) => l.overM)], ["Rejected", both((l) => l.rejectedM)]].map(([k, v]) => <div key={k} className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">{k}</div><div className="text-xl font-semibold">{v}</div></div>)}
       </div>
 
       <Card title="Order details" className="mb-3">
@@ -167,14 +172,14 @@ export default function OrderDetail({ id }: { id: string }) {
             <div className="grid gap-3 p-3 md:grid-cols-[16rem_minmax(0,1fr)]">
               <div className="space-y-1.5 text-sm">
                 {qtyEdit?.id === l.id ? (
-                  <div><Field label={"Ordered (" + l.unit + ")"}><input type="number" min="0" step="any" className={inputCls} autoFocus value={qtyEdit.qty} onChange={(e) => setQtyEdit({ id: l.id, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void saveQty(); if (e.key === "Escape") setQtyEdit(null); }} /></Field>
+                  <div><Field label={"Ordered (" + (l.pieceLenCm ? "pieces" : l.unit) + ")"}><input type="number" min="0" step="any" className={inputCls} autoFocus value={qtyEdit.qty} onChange={(e) => setQtyEdit({ id: l.id, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void saveQty(); if (e.key === "Escape") setQtyEdit(null); }} /></Field>
                     <div className="mt-1 flex gap-2"><Btn disabled={busy} onClick={saveQty}>Save</Btn><Btn kind="plain" onClick={() => setQtyEdit(null)}>Cancel</Btn></div></div>
-                ) : <div>Ordered <b>{fmtM(l.qty)}</b></div>}
-                <div className="text-xs text-gray-500">Made</div><Bar value={l.producedM} total={l.qty} label={"Line " + l.lineNo + " made"} />
-                <div className="text-xs text-gray-500">Packed</div><Bar value={l.packedM} total={l.qty} label={"Line " + l.lineNo + " packed"} />
-                <div className="text-xs text-gray-500">Despatched {fmtM(l.dispatchedM)}{l.overM > 0 ? ", over made " + fmtM(l.overM) : ""}{l.rejectedM > 0 ? ", rejected " + fmtM(l.rejectedM) : ""}</div>
-                {l.closedShort ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">Not being sent: <b>{fmtM(l.notSentM || 0)}</b>. {l.closedReason}<div className="mt-1"><Btn kind="plain" disabled={busy} onClick={() => reopenLine(l)}>Reopen line</Btn></div></div> : null}
-                {!l.cancelled && !cancelled && !l.closedShort && qtyEdit?.id !== l.id && <div className="flex flex-wrap gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.qty) })}>Change quantity</Btn>{l.stage !== "dispatched" ? <Btn kind="plain" disabled={busy} onClick={() => setClosing({ lineId: l.id, reason: "" })}>Close short</Btn> : null}<Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
+                ) : <div>Ordered <b>{fmtQty(l.qty, l.pieceLenCm)}</b>{l.pieceLenCm ? <span className="text-xs text-gray-500"> ({fmtM(l.qty)} of cord at {l.pieceLenCm} cm)</span> : null}</div>}
+                <div className="text-xs text-gray-500">Made</div><Bar value={l.producedM} total={l.qty} len={l.pieceLenCm} label={"Line " + l.lineNo + " made"} />
+                <div className="text-xs text-gray-500">Packed</div><Bar value={l.packedM} total={l.qty} len={l.pieceLenCm} label={"Line " + l.lineNo + " packed"} />
+                <div className="text-xs text-gray-500">Despatched {fmtQty(l.dispatchedM, l.pieceLenCm)}{l.overM > 0 ? ", over made " + fmtQty(l.overM, l.pieceLenCm) : ""}{l.rejectedM > 0 ? ", rejected " + fmtQty(l.rejectedM, l.pieceLenCm) : ""}</div>
+                {l.closedShort ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">Not being sent: <b>{fmtQty(l.notSentM || 0, l.pieceLenCm)}</b>. {l.closedReason}<div className="mt-1"><Btn kind="plain" disabled={busy} onClick={() => reopenLine(l)}>Reopen line</Btn></div></div> : null}
+                {!l.cancelled && !cancelled && !l.closedShort && qtyEdit?.id !== l.id && <div className="flex flex-wrap gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.pieceLenCm ? Math.round((l.qty * 100) / l.pieceLenCm) : l.qty) })}>Change quantity</Btn>{l.stage !== "dispatched" ? <Btn kind="plain" disabled={busy} onClick={() => setClosing({ lineId: l.id, reason: "" })}>Close short</Btn> : null}<Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
                 {closing && closing.lineId === l.id ? closeForm : null}
               </div>
               <div>
@@ -202,7 +207,7 @@ export default function OrderDetail({ id }: { id: string }) {
         <Card title="Add a line" className="mt-3">
           <div className="grid items-end gap-3 md:grid-cols-[1fr_10rem_14rem_auto]">
             <Field label="Product"><ProductBox id={0} autoFocus code={adding.code} product={adding.product} onCode={(s) => setAdding({ ...adding, code: s, product: null })} onPick={(p) => setAdding({ ...adding, code: p.code, product: p })} /></Field>
-            <Field label={"Quantity (" + (adding.product?.unit || "m") + ")"}><input type="number" min="0" step="any" className={inputCls} value={adding.qty} onChange={(e) => setAdding({ ...adding, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void addLine(); }} /></Field>
+            <Field label={"Quantity (" + (pieceLen(adding.product) ? "pieces" : "m") + ")"}><input type="number" min="0" step="any" className={inputCls} value={adding.qty} onChange={(e) => setAdding({ ...adding, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void addLine(); }} /></Field>
             <Field label="Note (optional)"><input className={inputCls} value={adding.note} onChange={(e) => setAdding({ ...adding, note: e.target.value })} /></Field>
             <div className="flex gap-2"><Btn disabled={busy} onClick={addLine}>{busy ? "Saving..." : "Add line"}</Btn><Btn kind="plain" onClick={() => setAdding(null)}>Cancel</Btn></div>
           </div>

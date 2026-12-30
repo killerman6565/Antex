@@ -65,6 +65,8 @@ Done (30 December): shifts for each department, closed, short and extra days (20
 **Trap:** Used so far = recipe x metres made. A job that got too much yarn must not make another job's need smaller.
 **Proven when:** F08 says GONE. Issue all of it: need for that job is 0. Issue half: need is half.
 
+Done (30 December): each open job's need is its recipe for the metres left less yarn already issued to it (or to its warping job) and not used yet, never below zero; the list, shortages, capacity and cover use the one query. F08 says GONE. Not proved: issues booked against an order with no job are not taken off any job.
+
 ### A7. Undoing things properly (M)
 **Why:** F09, F14, F15, F16, F22.
 **Do:**

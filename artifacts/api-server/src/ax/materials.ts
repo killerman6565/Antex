@@ -15,10 +15,18 @@ const stock = requirePerm("ax.stock");
 const NOT_HELD = "NOT EXISTS (SELECT 1 FROM ax_holds h WHERE h.target_kind = 'lot' AND h.target_id = ax_mat_lots.id AND h.status = 'held')";
 const ON_ORDER = (a: string) => "coalesce((SELECT sum(greatest(0, pl.qty_kg - pl.received_kg)) FROM ax_po_lines pl JOIN ax_purchase_orders p ON p.id = pl.po_id WHERE pl.material_code = " + a + ".code AND p.status IN ('sent','part')),0)::float";
 
-// What the open jobs still need of each material: kg per 100 m x metres left (made so far taken off), plus the allowance for waste.
-const NEED_SQL = `
-SELECT b.material_code AS code, sum(b.kg_per_100m * greatest(0, j.metres - CASE WHEN j.status IN ('running','stopped') THEN j.produced_m ELSE 0 END) / 100 * (1 + $1::numeric / 100))::float AS kg
-FROM ax_jobs j JOIN ax_bom b ON b.product_code = j.product_code WHERE j.kind = 'main' AND j.status IN ('queued','draft','planned','ready','running','stopped') GROUP BY b.material_code`;
+// What each open job still needs of each material: the recipe for the metres left (plus the waste allowance), less what has been issued to that job and not used yet, never below
+// zero. Yarn issued to the warping or winding job that feeds it counts for it. A job that got too much never makes another job's need smaller.
+const OPEN_JOB = "status IN ('queued','draft','planned','ready','running','stopped')";
+const JOB_NEED_SQL = `
+SELECT j.id, j.no, j.product_code, j.due, b.material_code AS code,
+  greatest(0, b.kg_per_100m * greatest(0, j.metres - j.produced_m) / 100 * (1 + $1::numeric / 100)
+    - greatest(0, coalesce(i.kg, 0) - b.kg_per_100m * j.produced_m / 100 * (1 + $1::numeric / 100))) AS kg
+FROM ax_jobs j JOIN ax_bom b ON b.product_code = j.product_code
+LEFT JOIN (SELECT coalesce(x.feeds_job, x.id) AS job, t.material_code, -sum(t.qty) AS kg FROM ax_mat_txns t JOIN ax_jobs x ON x.id = t.job_id
+  WHERE t.kind IN ('issue','return') AND coalesce(x.feeds_job, x.id) IN (SELECT id FROM ax_jobs WHERE kind = 'main' AND ${OPEN_JOB}) GROUP BY 1, 2) i ON i.job = j.id AND i.material_code = b.material_code
+WHERE j.kind = 'main' AND j.${OPEN_JOB}`;
+const NEED_SQL = `SELECT code, sum(kg)::float AS kg FROM (${JOB_NEED_SQL}) jn GROUP BY code`;
 
 router.get("/", view, async (req, res) => {
   try {
@@ -43,9 +51,9 @@ router.get("/shortages", view, async (_req, res) => {
   try {
     const st = await settings(); const allow = settingNum(st, "yarnAllowancePct", 5);
     const rows = await query(`SELECT m.code, m.name, m.kind, n.kg::float AS needed, coalesce(l.onhand,0)::float AS "onHand", ${ON_ORDER("m")} AS "onOrder",
-      (SELECT json_agg(json_build_object('job', j.no, 'product', j.product_code, 'due', j.due, 'kg', round((b.kg_per_100m * j.metres / 100 * (1 + $1::numeric / 100))::numeric, 1)) ORDER BY j.due NULLS LAST) FROM ax_jobs j JOIN ax_bom b ON b.product_code = j.product_code AND b.material_code = m.code WHERE j.kind = 'main' AND j.status IN ('queued','draft','planned','ready','running','stopped')) AS jobs
+      (SELECT json_agg(json_build_object('job', jn.no, 'product', jn.product_code, 'due', jn.due, 'kg', round(jn.kg::numeric, 1)) ORDER BY jn.due NULLS LAST) FROM (${JOB_NEED_SQL}) jn WHERE jn.code = m.code AND jn.kg > 0) AS jobs
       FROM (${NEED_SQL}) n JOIN ax_materials m ON m.code = n.code LEFT JOIN (SELECT material_code, sum(qty) AS onhand FROM ax_mat_lots WHERE status <> 'quarantine' AND ${NOT_HELD} GROUP BY material_code) l ON l.material_code = m.code WHERE n.kg > coalesce(l.onhand,0) ORDER BY (n.kg - coalesce(l.onhand,0)) DESC`, [allow]);
-    const noBom = await query("SELECT j.product_code AS code, count(*)::int AS jobs FROM ax_jobs j WHERE j.kind = 'main' AND j.status IN ('queued','draft','planned','ready','running','stopped') AND NOT EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = j.product_code) GROUP BY j.product_code ORDER BY 2 DESC LIMIT 50");
+    const noBom = await query("SELECT j.product_code AS code, count(*)::int AS jobs FROM ax_jobs j WHERE j.kind = 'main' AND j." + OPEN_JOB + " AND NOT EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = j.product_code) GROUP BY j.product_code ORDER BY 2 DESC LIMIT 50");
     res.json({ shortages: rows.map((r: any) => ({ ...r, short: r2(r.needed - r.onHand), needed: r2(r.needed), onHand: r2(r.onHand), onOrder: r2(r.onOrder) })), unchecked: noBom, note: "Only products with a recipe can be checked. The others are listed so someone can fill them in (Raw materials, Recipes)." });
   } catch (e) { fail(res, e); }
 });
@@ -335,11 +343,11 @@ router.post("/count", stock, async (req, res) => {
 router.get("/job/:id", view, async (req, res) => {
   try {
     const st = await settings(); const allow = settingNum(st, "yarnAllowancePct", 5);
-    const j = (await query("SELECT id, no, product_code, metres, setup FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
+    const j = (await query("SELECT id, no, product_code, metres, setup, coalesce(feeds_job, id) AS main FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
     const bom = await query(`SELECT b.material_code AS code, m.name, b.kg_per_100m::float AS per100, coalesce((SELECT sum(qty) FROM ax_mat_lots WHERE ax_mat_lots.material_code = b.material_code AND status = 'in_stock' AND ${NOT_HELD}),0)::float AS "onHand",
       (SELECT json_agg(json_build_object('dyeLot', d.dye_lot, 'kg', d.kg) ORDER BY d.dye_lot) FROM (SELECT dye_lot, round(sum(qty)::numeric, 1)::float AS kg FROM ax_mat_lots WHERE ax_mat_lots.material_code = b.material_code AND status = 'in_stock' AND qty > 0 AND ${NOT_HELD} GROUP BY dye_lot) d) AS "dyeLots",
-      coalesce((SELECT -sum(qty) FROM ax_mat_txns t WHERE t.job_id = $1 AND t.material_code = b.material_code AND t.kind IN ('issue','return')),0)::float AS issued
-      FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $2 ORDER BY 1`, [j.id, j.product_code]);
+      coalesce((SELECT -sum(qty) FROM ax_mat_txns t WHERE t.job_id IN (SELECT id FROM ax_jobs x WHERE x.id = $1 OR x.feeds_job = $1) AND t.material_code = b.material_code AND t.kind IN ('issue','return')),0)::float AS issued
+      FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $2 ORDER BY 1`, [j.main, j.product_code]);
     const lines = bom.map((r: any) => { const need = yarnKg(Number(j.metres), r.per100 * 10, allow); return { code: r.code, name: r.name, needKg: r2(need), issuedKg: r2(r.issued), toIssueKg: r2(Math.max(0, need - r.issued)), onHand: r2(r.onHand), dyeLots: r.dyeLots || [], wastePct: allow, short: r.onHand + 1e-9 < Math.max(0, need - r.issued) }; });
     res.json({ job: j.no, metres: Number(j.metres), lines, hasBom: lines.length > 0, setupYarnKg: j.setup && j.setup.yarnKg ? Number(j.setup.yarnKg) : null });
   } catch (e) { fail(res, e); }

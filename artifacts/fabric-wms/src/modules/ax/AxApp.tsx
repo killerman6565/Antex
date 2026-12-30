@@ -40,6 +40,7 @@ const AgentNote = lazyRetry(() => import("./packing/AgentNote"));
 const PlaceCount = lazyRetry(() => import("./packing/PlaceCount"));
 const Materials = lazyRetry(() => import("./pages/Materials"));
 const Reports = lazyRetry(() => import("./pages/Reports"));
+const WeeklySheet = lazyRetry(() => import("./pages/WeeklySheet"));
 const Masters = lazyRetry(() => import("./pages/Masters"));
 const People = lazyRetry(() => import("./pages/People"));
 const Shift = lazyRetry(() => import("./pages/Shift"));
@@ -70,7 +71,7 @@ function Shell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
   }, []);
   return (
-    <div className="flex min-h-screen overflow-x-clip text-gray-900" style={{ background: "var(--canvas, #f7f8f6)" }} onPointerOver={warmFromEvent} onFocusCapture={warmFromEvent} onTouchStart={warmFromEvent}>
+    <div className="flex min-h-screen overflow-x-clip bg-[var(--canvas,#f7f8f6)] text-gray-900 print:min-h-0 print:bg-white" onPointerOver={warmFromEvent} onFocusCapture={warmFromEvent} onTouchStart={warmFromEvent}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[90] focus:rounded focus:bg-white focus:p-2">Skip to the page</a>
       <aside className="sticky top-0 hidden h-screen w-[240px] shrink-0 flex-col self-start overflow-y-auto border-r bg-white md:flex print:hidden" style={{ borderColor: "rgba(12,21,16,0.08)" }}>
         <Link href="/" className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: "rgba(12,21,16,0.08)" }} aria-label={BRAND_NAME + " home"}><AntexLogo height={24} colour="#006600" /><span className="text-xs text-gray-600">production</span></Link>
@@ -136,6 +137,7 @@ export default function AxApp() {
               <Route path="/dispatch/agent"><AgentNote /></Route>
               <Route path="/dispatch/:id?">{(p: { id?: string }) => <Dispatch id={p.id || ""} />}</Route>
               <Route path="/reports/:tab?">{(p: { tab?: string }) => <Reports tab={p.tab || ""} />}</Route>
+              <Route path="/weekly"><WeeklySheet /></Route>
               <Route path="/masters/:tab?">{(p: { tab?: string }) => <Masters tab={p.tab || ""} />}</Route>
               <Route path="/admin"><Admin /></Route>
               <Route path="/quality/:tab?">{(p: { tab?: string }) => <Quality tab={p.tab || ""} />}</Route>

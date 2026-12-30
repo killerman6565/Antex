@@ -355,6 +355,8 @@ Done (30 December): `scripts/antex/walk-pages.mjs` walks 39 pages at 1400, 1024 
 **Do:** the wall screen shows changeovers running over, and its limits come from Targets. The weekly report prints on one page, the way Antex's own Friday sheet looks, so it can replace it on day one.
 **Proven when:** the printed page sits next to their sheet and nothing they use is missing.
 
+Done (30 December): the wall screen shows a changeover on its tile, red once it is half as long again as the target in Settings, Targets (`scripts/antex/check-changeover.mjs`), and "Stopped 30+ min" is gone. Performance, Weekly sheet prints the six reports the proposal lists on one A4 page with the sample data; `check-smoke.mjs` shows its figures are the same as the Reports tabs. Not proved: we have not seen their typed sheet, so nobody has laid the two side by side. Ask for a copy (question 9).
+
 ---
 
 ## Wave F. Worth talking about

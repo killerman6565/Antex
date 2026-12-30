@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
+import { machineCapacityM, shareOfCapacity, poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -425,4 +425,13 @@ test("a PO number is not given a second PO", () => {
   assert.equal(poText("po-7"), "po-7");
   assert.equal(poText("89648"), "PO 89648");
   assert.equal(poText("POOL-3"), "PO POOL-3");
+});
+
+test("metres at 100%: planned minutes at the speed of what ran, weighted by how long, on every head", () => {
+  assert.equal(machineCapacityM(2000, 1, [{ metresPerMin: 3, weight: 60 }, { metresPerMin: 6, weight: 30 }]), 8000);
+  assert.equal(machineCapacityM(1000, 6, [{ metresPerMin: 2, weight: 0 }]), 12000);
+  assert.equal(machineCapacityM(1000, 1, []), null);
+  assert.equal(shareOfCapacity(4000, 8000, 900, 1000), 50);
+  assert.equal(shareOfCapacity(4000, 8000, 500, 1000), null);
+  assert.equal(shareOfCapacity(0, 0, 0, 0), null);
 });

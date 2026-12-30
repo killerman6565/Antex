@@ -40,7 +40,7 @@ The first four change figures all through the app.
 6. **Which Sage, exactly?** Pastel Partner, Evolution or Sage Accounting, and the version. Can they send the import template and one real example of a delivery note and an invoice? Do they invoice from the delivery note? (C9)
 7. **Cape Town.** How many products are held there? Is it one agent? Are customer orders sent to Antex first, or sold off the shelf? Who sends us the agent's notes, how and how often? When was it last counted? Does "overall stock quantities" mean Cape Town only, or Durban as well? (B3, B4)
 8. **Words.** See the list below. (B8)
-9. What does "metres at 100%" on their weekly sheet mean? (E6)
+9. What does "metres at 100%" on their weekly sheet mean? Please bring a copy of the sheet. Our reading, on the Weekly sheet now: every machine running all its planned time at the speed of what it ran. (E6)
 10. What do the endings -1-1 and -2-1 on their order numbers mean?
 11. Which customers accept over or under delivery, and by how much? Is there a limit on joins in a roll? (F8)
 12. How long may rubber and spandex be kept? Do they work oldest first? (F6)

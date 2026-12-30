@@ -198,6 +198,12 @@ Overview, Management. Three questions: are we delivering on time, are we losing 
 - Report charts are bars in the page itself, so the words stay 12 px or more on any screen.
 - `scripts/antex/walk-pages.mjs` checks sizes and sideways scroll on every main page.
 
+### Wall screen and the weekly sheet (30 December)
+
+- The wall screen shows a machine that is between jobs as **Changeover**, with the minutes and the target. Amber while running, red once it is half as long again as the target (the same line at which the tablet asks why). The header counts those over the target.
+- Performance, **Weekly sheet**: the six reports Antex types by hand (uptime by machine, rejects in kg, reject % on knitted elastic, yarn waste, packed metres per packer per day, packed metres against capacity) for one week, Monday to Sunday, on one A4 page. It opens on the last whole week. A star marks a figure that misses its target.
+- Capacity is our reading of "metres at 100%": planned minutes on each machine at the speed of what it ran that week (or last ran), on all its heads. Under 60% of planned time with a known speed it says "Cannot say". Speeds are estimates until measured.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

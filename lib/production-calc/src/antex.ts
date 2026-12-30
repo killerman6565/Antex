@@ -779,3 +779,20 @@ export function onTimeShare(orders: { due: string; sentOn: string | null }[]): {
 
 /** A customer's order number as people read it: "PO 123" for 123, but an entry already written "PO123" is not given a second PO. */
 export const poText = (po: string): string => (/^p\.?\s?o\.?[\s.:#_-]*\d/i.test(po.trim()) ? po.trim() : "PO " + po.trim());
+
+/**
+ * What one machine would have made in a period running every planned minute ("metres at 100%", our reading): planned minutes x metres a minute on one head x its heads.
+ * The speed is that of what it ran, weighted by how long each thing ran. Null when nothing says what speed it runs at.
+ */
+export function machineCapacityM(plannedMin: number, heads: number, ran: { metresPerMin: number; weight: number }[]): number | null {
+  const used = ran.filter((r) => r.metresPerMin > 0), total = used.reduce((s, r) => s + Math.max(0, r.weight), 0);
+  if (!used.length) return null;
+  const speed = total > 0 ? used.reduce((s, r) => s + r.metresPerMin * Math.max(0, r.weight), 0) / total : used[0].metresPerMin;
+  return Math.round(Math.max(0, plannedMin) * speed * Math.max(1, heads));
+}
+
+/** Packed metres as a percent of capacity, or null ("cannot say") when the machines with a known speed cover under 60% of the planned minutes. */
+export function shareOfCapacity(packedM: number, capacityM: number, coveredMin: number, plannedMin: number): number | null {
+  if (!(capacityM > 0) || !(plannedMin > 0) || coveredMin / plannedMin < 0.6) return null;
+  return Math.round((packedM / capacityM) * 1000) / 10;
+}

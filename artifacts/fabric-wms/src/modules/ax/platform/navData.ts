@@ -35,7 +35,8 @@ export const GROUPS: NavGroup[] = [
   { key: "money", label: "Performance", items: [
     { to: "/dash/money", label: "Dashboard", match: /^\/dash\/money/, words: "dashboard kpi insight overview performance cost minute rate efficiency" },
     { to: "/costing", label: "Costing", money: true, match: /^\/costing/, words: "cost minute rate price margin" },
-    { to: "/reports", label: "Reports", match: /^\/reports/, words: "uptime lost time rejects overproduction report" }] },
+    { to: "/reports", label: "Reports", match: /^\/reports/, words: "uptime lost time rejects overproduction report" },
+    { to: "/weekly", label: "Weekly sheet", match: /^\/weekly/, words: "weekly friday print sheet uptime rejects waste packers capacity" }] },
   { key: "people", label: "People", items: [
     { to: "/dash/people", label: "Dashboard", match: /^\/dash\/people/, words: "dashboard kpi insight overview people attendance skills operators" },
     { to: "/people", label: "People", match: /^\/people/, words: "operators clock pin skills attendance roster" },

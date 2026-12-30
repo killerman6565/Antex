@@ -15,3 +15,13 @@ r = await call("GET", "/plan/board"); show("board all", r, (j) => j.machines.len
 r = await call("GET", "/plan/board?dept=weaving"); show("board weaving", r, (j) => j.machines.length + " machines " + j.jobs.length + " jobs");
 r = await call("GET", "/floor/machines?dept=weaving"); show("floor machines", r, (j) => j.length + " tiles " + JSON.stringify(j.reduce((a, o) => (a[o.state] = (a[o.state] || 0) + 1, a), {})));
 for (const p of ["/reports/uptime", "/reports/lost-time", "/reports/rejects", "/reports/overproduction", "/reports/output", "/reports/heads", "/reports/rates", "/reports/value", "/home", "/tv?dept=weaving", "/finished/summary", "/packing/ready", "/dispatch", "/materials?show=stocked", "/materials/shortages", "/materials/capacity", "/units", "/admin/export"]) { r = await call("GET", p); show(p, r, (j) => JSON.stringify(j).slice(0, 160)); }
+// the weekly sheet says what the report tabs say for the same week
+{
+  const w = (await call("GET", "/reports/weekly")).j, q = "?from=" + w.from + "&to=" + w.to, same = (n, good, seen) => console.log((good ? "ok   " : "FAIL ") + n + (good ? "" : " " + seen));
+  const [up, rej, out] = await Promise.all(["uptime", "rejects", "output"].map(async (p) => (await call("GET", "/reports/" + p + q)).j));
+  same("weekly sheet: Monday to Sunday", new Date(w.from + "T12:00:00Z").getUTCDay() === 1 && new Date(w.to + "T12:00:00Z").getUTCDay() === 0, w.from + " " + w.to);
+  same("weekly sheet: uptime as on the Uptime tab", w.uptime.pct === up.total.uptimePct && w.uptime.machines.length === up.machines.filter((m) => m.plannedMin > 0).length, w.uptime.pct + " v " + up.total.uptimePct);
+  same("weekly sheet: rejects as on the Rejects tab", JSON.stringify(w.rejects.byDept.map((d) => [d.dept, d.kg, d.pct])) === JSON.stringify(rej.byDept.map((d) => [d.dept, d.kg, d.pct])), JSON.stringify(w.rejects.byDept));
+  const packed = out.packers.reduce((s, p) => s + Number(p.metres || 0), 0);
+  same("weekly sheet: packed metres as on the Output tab, and against capacity", Math.abs(w.packers.totalM - packed) < 1 && Math.abs(w.capacity.total.packedM - packed) < 1 && w.capacity.total.capacityM > 0, w.packers.totalM + " v " + packed + " / " + w.capacity.total.packedM);
+}

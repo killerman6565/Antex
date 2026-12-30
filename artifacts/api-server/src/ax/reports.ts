@@ -8,6 +8,7 @@ import { weightSql } from "./weight";
 import { loadTargets } from "./targets";
 import { totalOf, yarnBalanceFor } from "./yarnBalance";
 import { mondayOf } from "./hr";
+import { weeklyReport } from "./weekly";
 import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
 import { tiles } from "./floor";
@@ -104,9 +105,8 @@ export async function rejectSums(lo: number, hi: number, dept: string) {
 // Rejects and rework: by day, department, machine, reason and stage, against the targets in Settings (percent by department, kg a week for each machine).
 // Reject % = running reject kg / kg made. Set-up rejects (before the job's set-up was signed off or it was started) and rework are shown apart.
 // Products with no weight a metre are left out of both sides, and the figure says how much of the metres it covers; under 60% it is not given.
-router.get("/rejects", view, async (req, res) => {
-  try {
-    const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30);
+export async function rejectReport(w: ReturnType<typeof span>, dept = "") {
+    const st = await settings();
     const base = "FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3)"; const p = [w.lo, w.hi, dept];
     const monday = mondayOf(w.to), weekLo = new Date(monday + "T00:00:00+02:00").getTime(), weekHi = weekLo + 7 * 86400000;
     const weighed = weightSql("j", "l", "pr");
@@ -131,11 +131,11 @@ router.get("/rejects", view, async (req, res) => {
       const coverage = m.metres > 0 ? Math.round((m.weighed / m.metres) * 100) : 0;
       return { dept: k, kg: r2(d.kg), n: d.n, reworkKg: r2(d.reworkKg || 0), runningKg: r2(sp.running), setupKg: r2(sp.setup), madeKg: r1(m.kg), madeM: r1(m.metres), coveragePct: coverage, pct: coverage >= 60 && m.kg > 0 ? rejectPct(sp.running, m.kg) : null, target: pctOf(k)?.value ?? null, targetEst: !!pctOf(k)?.est };
     }).sort((a, b) => b.kg - a.kg);
-    res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage, byDept: depts, noWeight: noWeight.map((x: any) => x.code),
+    return { from: w.from, to: w.to, daily, byReason, byMachine, byStage, byDept: depts, noWeight: noWeight.map((x: any) => x.code),
       // the weekly kg target is checked for each machine over Monday to Sunday; a department is over when any of its machines is
-      weekly: { capKg: cap, basis: "machine", from: monday, byMachine: week.map((x: any) => { const c = capOf(x.machine, x.dept); return { machine: x.machine, dept: x.dept, kg: r2(x.kg), capKg: c, over: c !== null && x.kg > c }; }), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)).length, over: ms.some((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + Number(d.kg), 0)) });
-  } catch (e) { fail(res, e); }
-});
+      weekly: { capKg: cap, basis: "machine", from: monday, byMachine: week.map((x: any) => { const c = capOf(x.machine, x.dept); return { machine: x.machine, dept: x.dept, kg: r2(x.kg), capKg: c, over: c !== null && x.kg > c }; }), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)).length, over: ms.some((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + Number(d.kg), 0)) };
+}
+router.get("/rejects", view, async (req, res) => { try { res.json(await rejectReport(span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 
 // Overproduction: lines where more was made or packed than was ordered.
 router.get("/overproduction", view, async (req, res) => {
@@ -154,16 +154,16 @@ router.get("/overproduction", view, async (req, res) => {
 });
 
 // Output: metres packed per packer per day, and metres recorded per department per day.
-router.get("/output", view, async (req, res) => {
-  try {
-    const w = span(req.query);
+export async function outputReport(w: ReturnType<typeof span>) {
     const [packers, depts] = await Promise.all([
       query("SELECT to_char(packed_at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, packer, sum(metres) FILTER (WHERE kind = 'unit')::float AS metres, count(*) FILTER (WHERE kind = 'unit')::int AS units, count(*) FILTER (WHERE kind = 'box')::int AS boxes FROM ax_units WHERE status <> 'void' AND packed_at >= to_timestamp($1/1000.0) AND packed_at <= to_timestamp($2/1000.0) GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC", [w.lo, w.hi]),
       query("SELECT to_char(o.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, m.dept, sum(o.metres)::float AS metres FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) GROUP BY 1, 2 ORDER BY 1, 2", [w.lo, w.hi]),
     ]);
-    res.json({ from: w.from, to: w.to, packers, depts });
-  } catch (e) { fail(res, e); }
-});
+    return { from: w.from, to: w.to, packers, depts };
+}
+// the weekly sheet: the six reports on one page (ax/weekly.ts)
+router.get("/weekly", view, async (req, res) => { try { res.json(await weeklyReport(dayStr(req.query.week) || "", saToday())); } catch (e) { fail(res, e); } });
+router.get("/output", view, async (req, res) => { try { res.json(await outputReport(span(req.query))); } catch (e) { fail(res, e); } });
 
 /** Waste written off at the machines, by department, category and week (Monday), for a span. */
 export async function wasteRows(lo: number, hi: number, dept: string) {
@@ -172,9 +172,8 @@ export async function wasteRows(lo: number, hi: number, dept: string) {
 
 // Yarn waste: the yarn balance for order lines finished in the range (ax/yarnBalance.ts), against the target in Settings, Targets, beside the waste weighed at the machines.
 // Weeks start on Monday.
-router.get("/waste", view, async (req, res) => {
-  try {
-    const w = span(req.query); const dept = text(req.query.dept, 30); const targets = await loadTargets();
+export async function wasteReport(w: ReturnType<typeof span>, dept = "") {
+    const targets = await loadTargets();
     const t = pickTarget(targets, "waste_pct", dept ? { dept } : {}, w.to), target = t ? t.value : null;
     const [bal, { rows }, loose] = await Promise.all([
       yarnBalanceFor(w.lo, w.hi, dept), wasteRows(w.lo, w.hi, dept),
@@ -188,11 +187,11 @@ router.get("/waste", view, async (req, res) => {
     const agg = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const r of rows as any[]) m.set(key(r), (m.get(key(r)) || 0) + r.kg); return m; };
     const byCategory = [...agg((x) => x.category)].map(([category, kg]) => ({ category, kg: r2(kg) })).sort((a, b) => b.kg - a.kg);
     const byWeek = [...agg((x) => x.week)].map(([week, kg]) => ({ week, kg: r2(kg) })).sort((a, b) => a.week.localeCompare(b.week));
-    res.json({ from: w.from, to: w.to, dept, targetPct: target, targetEst: !!t?.est, pct: total.pct, total, byDept, lines: bal.lines.slice(0, 60), lineCount: bal.lines.length, materials: bal.materials, waiting: bal.waiting, noIssue: bal.noIssue,
+    return { from: w.from, to: w.to, dept, targetPct: target, targetEst: !!t?.est, pct: total.pct, total, byDept, lines: bal.lines.slice(0, 60), lineCount: bal.lines.length, materials: bal.materials, waiting: bal.waiting, noIssue: bal.noIssue,
       loggedKg: r2((rows as any[]).reduce((s, x) => s + x.kg, 0)), looseKg: r2((loose[0] as any).kg), byCategory, byWeek, matrix: (rows as any[]).map((x) => ({ week: x.week, dept: x.dept, category: x.category, kg: r2(x.kg), n: x.n })),
-      note: "Issued less returned = good product packed + rejects weighed + waste weighed + not explained. Waste % is everything but the good product, out of what was issued. Only order lines whose jobs are all finished and packed are judged." });
-  } catch (e) { fail(res, e); }
-});
+      note: "Issued less returned = good product packed + rejects weighed + waste weighed + not explained. Waste % is everything but the good product, out of what was issued. Only order lines whose jobs are all finished and packed are judged." };
+}
+router.get("/waste", view, async (req, res) => { try { res.json(await wasteReport(span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 
 // Heads per machine: how many of a machine's heads were in use while it ran, by product.
 router.get("/heads", view, async (req, res) => {
@@ -266,9 +265,22 @@ router.get("/value", seesMoney, async (req, res) => {
 // ---------------------------------------------------------------- home and the factory floor screens
 const mins = (since: unknown) => since ? Math.max(0, Math.round((Date.now() - new Date(since as string).getTime()) / 60000)) : 0;
 
-/** Green, amber or red for a machine tile, with the words for it. Rules: stopped past the red line (Settings, Targets), down, or a job that will be late is red; any other stop, a head stop, a paused job or a job at risk is amber. */
+/**
+ * The changeover a wall screen tile should show: the one going on, when the machine is not making anything yet or it has run past its target (Settings, Targets).
+ * A stop for some other reason is the better thing to show. A restart of the same product is never called over.
+ */
+export function tileChangeover(t: any): { minutes: number; target: number | null; over: boolean; late: boolean } | null {
+  const co = t.changeover; if (!co || !co.going || t.state === "down") return null;
+  if ((t.stops || []).some((s: any) => s.scope === "machine" && !/^changeover/i.test(s.reason))) return null;
+  const over = !co.restart && co.target !== null && co.minutes > co.target;
+  return over || t.state !== "running" ? { minutes: co.minutes, target: co.target, over, late: !!co.late } : null;
+}
+
+/** Green, amber or red for a machine tile, with the words for it. Rules: stopped past the red line (Settings, Targets), down, a changeover half as long again as its target, or a job that will be late is red; any other stop or changeover, a head stop, a paused job or a job at risk is amber. */
 export function tileColour(t: any, risk: string, redAfter: number | null): { colour: "green" | "amber" | "red" | "grey"; why: string } {
   if (t.state === "down") return { colour: "red", why: "Machine down" };
+  const co = tileChangeover(t);
+  if (co) return { colour: co.late ? "red" : "amber", why: (co.over ? "Changeover running over: " : "Changeover: ") + co.minutes + " min" + (co.target === null ? "" : ", target " + co.target) };
   const stop = (t.stops || []).find((s: any) => s.scope === "machine");
   if (stop) { const m = mins(stop.startedAt); return redAfter !== null && m >= redAfter ? { colour: "red", why: "Stopped " + m + " min: " + stop.reason } : { colour: "amber", why: "Stopped: " + stop.reason }; }
   if ((t.stops || []).length) return { colour: "amber", why: "Head stopped: " + t.stops[0].reason };
@@ -288,7 +300,7 @@ router.get("/tv", view, async (req, res) => {
     const [up, metres, rej] = await Promise.all([uptimeReport(ctx, w, dept), query("SELECT coalesce(sum(o.metres),0)::float AS m FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND ($2::text = '' OR m.dept = $2)", [w.lo, dept]), query("SELECT coalesce(sum(kg),0)::float AS kg FROM ax_rejects WHERE at >= to_timestamp($1/1000.0) AND ($2::text = '' OR dept = $2)", [w.lo, dept])]);
     const tiles2 = t.map((x: any) => { const j = x.running.find((r: any) => r.status === "running") || x.running[0]; const rk = j ? (risk.get(j.id) as string) || "no_date" : "no_date"; const sm = pickTarget(ctx.targets, "stop_min", { machine: x.code, dept: x.dept }, saToday()); const c = tileColour(x, rk, sm ? sm.warn ?? sm.value : null); const stop = (x.stops || []).find((s: any) => s.scope === "machine") || (x.stops || [])[0];
       return { code: x.code, name: x.name, dept: x.dept, heads: x.heads, state: x.state, colour: c.colour, why: c.why, jobs: x.running.map((r: any) => ({ no: r.no, productCode: r.productCode, customer: r.customer, metres: Number(r.metres), producedM: r1(Number(r.producedM)), pct: Number(r.metres) ? Math.min(100, Math.round((Number(r.producedM) / Number(r.metres)) * 100)) : 0, plannedEnd: r.plannedEnd, due: r.due, status: r.status, operator: r.operator, lane: r.lane, heads: r.heads })), risk: rk,
-        stop: stop ? { reason: stop.reason, minutes: mins(stop.startedAt), scope: stop.scope } : null, next: x.next.slice(0, 1).map((n: any) => ({ no: n.no, productCode: n.productCode })) }; });
+        stop: stop ? { reason: stop.reason, minutes: mins(stop.startedAt), scope: stop.scope } : null, changeover: tileChangeover(x), next: x.next.slice(0, 1).map((n: any) => ({ no: n.no, productCode: n.productCode })) }; });
     const c = (k: string) => tiles2.filter((x) => x.colour === k).length;
     res.json({ now: today.toISOString(), dept, kpis: { green: c("green"), amber: c("amber"), red: c("red"), grey: c("grey"), running: tiles2.filter((x) => x.state === "running").length, metresToday: r1(metres[0].m), rejectKgToday: r2(rej[0].kg), uptimeToday: up.total.uptimePct, target: up.total.target, warn: up.total.warn }, machines: tiles2 });
   } catch (e) { fail(res, e); }

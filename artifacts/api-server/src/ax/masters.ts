@@ -373,7 +373,7 @@ router.post("/people/:clock/pin", edit, async (req, res) => {
 router.get("/customers", view, async (req, res) => {
   try {
     const q = text(req.query.q, 60);
-    res.json(await query("SELECT id, name, codes, active, sage_code AS \"sageCode\" FROM ax_customers WHERE active AND ($1 = '' OR name ILIKE '%' || $1 || '%') ORDER BY name LIMIT $2", [q, Math.min(500, int(req.query.limit, 60))]));
+    res.json(await query("SELECT id, name, codes, active, sage_code AS \"sageCode\", over_pct::float AS \"overPct\" FROM ax_customers WHERE active AND ($1 = '' OR name ILIKE '%' || $1 || '%') ORDER BY name LIMIT $2", [q, Math.min(500, int(req.query.limit, 60))]));
   } catch (e) { fail(res, e); }
 });
 router.post("/customers", edit, async (req, res) => {
@@ -387,7 +387,10 @@ router.post("/customers", edit, async (req, res) => {
 router.put("/customers/:id", edit, tracked("Customer", "ax_customers", "id", (req) => req.params.id), async (req, res) => {
   try {
     const b = req.body || {};
-    const r = await query("UPDATE ax_customers SET name = coalesce(nullif($2,''), name), active = coalesce($3, active), codes = coalesce($4::jsonb, codes), sage_code = coalesce($5, sage_code) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 120), "active" in b ? bool(b.active) : null, b.codes && typeof b.codes === "object" ? JSON.stringify(b.codes) : null, "sageCode" in b ? text(b.sageCode, 40) : null]);
+    // how much over an order they take; empty means no rule
+    const over = b.overPct === null || b.overPct === undefined || b.overPct === "" ? null : num(b.overPct);
+    if ("overPct" in b && b.overPct !== null && b.overPct !== "" && (over === null || over < 0 || over > 100)) throw bad("The most over an order is a percent from 0 to 100, or left empty.");
+    const r = await query("UPDATE ax_customers SET name = coalesce(nullif($2,''), name), active = coalesce($3, active), codes = coalesce($4::jsonb, codes), sage_code = coalesce($5, sage_code), over_pct = CASE WHEN $6::boolean THEN $7::numeric ELSE over_pct END WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 120), "active" in b ? bool(b.active) : null, b.codes && typeof b.codes === "object" ? JSON.stringify(b.codes) : null, "sageCode" in b ? text(b.sageCode, 40) : null, "overPct" in b, over]);
     if (!r.length) throw missing("Customer");
     res.json({ ok: true });
   } catch (e) { fail(res, e); }

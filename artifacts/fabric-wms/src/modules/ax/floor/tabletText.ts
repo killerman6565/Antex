@@ -58,6 +58,8 @@ const T: Record<string, [string, string, string]> = {
   "Customer": ["Kliënt", "Ikhasimende", "Moreki"],
   "Target": ["Teiken", "Okuhlosiwe", "Sepheo"],
   "Made": ["Gemaak", "Okwenziwe", "Tse entsoeng"],
+  "Stop at": ["Stop by", "Misa ku-", "Emisa ho"], // check
+  "whole order line": ["hele bestellyn", "umugqa we-oda wonke", "mola oohle wa taelo"], // check
   "Left": ["Oor", "Okusele", "Tse setseng"],
   "Due": ["Verval", "Kumele", "Letsatsi la ho fela"], // check zu,st
   "Heads": ["Koppe", "Amakhanda", "Lihlooho"],

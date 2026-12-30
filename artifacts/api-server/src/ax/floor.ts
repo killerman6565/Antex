@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "./perm";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck, badgeFrom } from "@workspace/production-calc/antex";
+import { overStopM, weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck, badgeFrom } from "@workspace/production-calc/antex";
 import { mondayOf } from "./hr";
 import { loadCals } from "./calendar";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q, assertDept } from "./util";
@@ -58,7 +58,7 @@ router.post("/language", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- machine tiles
-const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\", CASE WHEN j.actual_start IS NOT NULL THEN j.tapes_across ELSE coalesce((SELECT pr.tapes_across FROM ax_products pr WHERE pr.code = j.product_code), 1) END AS \"tapesAcross\"";
+const JOBCOLS = "(SELECT round(l.qty * (1 + c.over_pct / 100))::float FROM ax_order_lines l JOIN ax_orders lo ON lo.id = l.order_id JOIN ax_customers c ON c.name = lo.customer WHERE l.id = j.line_id AND c.over_pct IS NOT NULL AND j.kind = 'main') AS \"stopAt\", j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\", CASE WHEN j.actual_start IS NOT NULL THEN j.tapes_across ELSE coalesce((SELECT pr.tapes_across FROM ax_products pr WHERE pr.code = j.product_code), 1) END AS \"tapesAcross\"";
 
 /** One tile per machine: what it is doing now, what is stopped, what comes next. */
 export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<any[]> {
@@ -187,6 +187,16 @@ router.post("/jobs/:id/setup", floor, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+/** For a customer with an over-delivery limit: judged on the whole order line, however many jobs it was split into. Empty when there is nothing to say. */
+async function customerWarning(j: any): Promise<string> {
+  if (j.kind !== "main" || !j.line_id) return "";
+  const r = (await query(`SELECT l.qty::float AS qty, c.over_pct::float AS pct, c.name, (SELECT coalesce(sum(x.produced_m), 0)::float FROM ax_jobs x WHERE x.line_id = l.id AND x.kind = 'main' AND x.status <> 'cancelled') AS made
+    FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id JOIN ax_customers c ON c.name = o.customer WHERE l.id = $1 AND c.over_pct IS NOT NULL`, [j.line_id]))[0];
+  const stop = r ? overStopM(r.qty, r.pct) : null; if (!r || stop === null || r.made <= r.qty) return "";
+  return r.made > stop ? r.name + " takes no more than " + r.pct + "% over (" + stop + " m for this order line). You are " + Math.round(r.made - stop) + " m past it. Stop now."
+    : "Past the " + r.qty + " m ordered. " + r.name + " takes up to " + stop + " m for this order line.";
+}
+
 /**
  * Is this booking possible on this job? Compared with what the machine could make since the last booking (at least an hour; a whole working day for the first one, as the start may
  * be pressed late). Far more than possible is refused, somewhat more is asked about. `machineM` is metres of machine, before tapes across.
@@ -231,7 +241,7 @@ router.post("/jobs/:id/output", floor, async (req, res) => {
     });
     const now = Number(j.produced_m) + (add || 0);
     const over = Number(j.metres) > 0 ? Math.max(0, now - Number(j.metres)) : 0;
-    res.json({ ok: true, producedM: now, overM: r1(over), warn: over > 0 ? "Past the " + Number(j.metres) + " m ordered. Stop here unless the supervisor says to carry on." : "" });
+    res.json({ ok: true, producedM: now, overM: r1(over), warn: (await customerWarning(j)) || (over > 0 ? "Past the " + Number(j.metres) + " m ordered. Stop here unless the supervisor says to carry on." : "") });
   } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 

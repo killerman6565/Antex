@@ -166,5 +166,23 @@ ok("an impossible date is refused, with the earliest one", huge.meets === false 
 ok("and nothing was saved", (await count()) === n0, n0 + " and " + (await count()));
 expectFail("date check without metres", await call("POST", "/plan/promise", { product: code }), 400);
 
+// a customer's over-delivery limit: the tablet says stop at the right metre
+const cust = (await call("GET", "/customers?q=" + encodeURIComponent("Sample customer F"))).j[0];
+if (cust) {
+  expectFail("a limit over 100 percent", await call("PUT", "/customers/" + cust.id, { overPct: 500 }), 400);
+  step("set the limit to 10%", await call("PUT", "/customers/" + cust.id, { overPct: 10 }), () => "");
+  const o = (await call("POST", "/orders", { customer: cust.name, po: "OV-" + tag, lines: [{ productCode: code, qty: 1000 }] })).j;
+  const job = (await call("GET", "/orders/" + o.id)).j.jobs.find((j) => j.kind === "main");
+  const loom = (await call("GET", "/floor/machines?dept=weaving")).j.find((m) => !m.running.length && !m.next.length && m.kind === "production" && m.status !== "down") || (await call("GET", "/floor/machines?dept=weaving")).j.find((m) => !m.running.length);
+  await call("POST", "/plan/jobs/" + job.id + "/assign", { machine: loom.code });
+  await call("POST", "/floor/jobs/" + job.id + "/start", { operator: "Check", machine: loom.code });
+  const book = async (m) => (await call("POST", "/floor/jobs/" + job.id + "/output", { operator: "Check", metres: m, confirm: true })).j;
+  const b1 = await book(1050); ok("past the order but inside the limit says how far it may go", /takes up to 1100 m/.test(b1.warn), b1.warn);
+  const b2 = await book(100); ok("past the limit says stop", /takes no more than 10% over.*50 m past it.*Stop now/.test(b2.warn), b2.warn);
+  step("clear the limit", await call("PUT", "/customers/" + cust.id, { overPct: "" }), () => "");
+  ok("an empty limit is no rule", (await call("GET", "/customers?q=" + encodeURIComponent(cust.name))).j[0].overPct === null);
+  await call("POST", "/floor/jobs/" + job.id + "/finish", { operator: "Check" });
+}
+
 console.log(fails ? "\n" + fails + " FAILED" : "\nALL OK");
 process.exit(fails ? 1 : 0);

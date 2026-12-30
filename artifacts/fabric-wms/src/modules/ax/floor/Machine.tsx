@@ -106,6 +106,7 @@ function JobCard({ job, next }: { job?: TileJob; next?: TileJob }) {
       <div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold leading-tight">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
       <div className="my-3 h-8 overflow-hidden rounded-lg bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div>
       <div className="grid grid-cols-3 gap-2 text-center"><Fig l={t("Target")} v={fmtM(job.metres)} /><Fig l={t("Made")} v={fmtM(job.producedM)} /><Fig l={t("Left")} v={fmtM(left)} /></div>
+      {job.stopAt ? <div className="mt-2 rounded-lg bg-amber-50 p-2 text-xl font-semibold">{t("Stop at")} {fmtM(job.stopAt)} ({t("whole order line")})</div> : null}
       <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xl"><span>{t("Due")}: <b>{fmtDay(job.due)}</b></span><span>{t("Heads")}: <b>{job.heads}</b></span></div>
     </Panel>
   );

@@ -796,3 +796,6 @@ export function shareOfCapacity(packedM: number, capacityM: number, coveredMin: 
   if (!(capacityM > 0) || !(plannedMin > 0) || coveredMin / plannedMin < 0.6) return null;
   return Math.round((packedM / capacityM) * 1000) / 10;
 }
+
+/** The metres at which to stop an order line for a customer who takes at most so many percent over. Null when they have no rule. */
+export const overStopM = (orderedM: number, overPct: number | null | undefined): number | null => (overPct === null || overPct === undefined || !(orderedM > 0) || overPct < 0 ? null : Math.round(orderedM * (1 + overPct / 100)));

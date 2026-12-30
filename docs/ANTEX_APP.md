@@ -208,6 +208,10 @@ Overview, Management. Three questions: are we delivering on time, are we losing 
 
 New order, **Check the date** on a line. The line goes into the department's queue, the real planner drafts it (queue, changeovers, splits, warping and winding), the finish plus the pack days is the date it can leave, and the whole draft is rolled back, so nothing is saved. It says whether the due date is met, what comes from finished stock (stock held elsewhere is named, not counted), which machines after how many jobs, yarn that would be short and what is on order, and which waiting jobs it would make late.
 
+### Over-delivery limit for each customer (30 December)
+
+Settings, Customers: "Most they take over an order, %". Empty means they have no rule. With a number, the tablet shows where to stop for the whole order line (split jobs included), and a booking past it says so. The booking is still saved: what was made is what was made.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

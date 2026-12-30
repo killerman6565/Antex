@@ -60,7 +60,7 @@ function EditPerson({ p, lk, onClose, onSaved }: { p: Person | null; lk: Lookups
 }
 
 // ---------------------------------------------------------------- customers
-type Cust = { id: number; name: string; active: boolean; sageCode?: string };
+type Cust = { id: number; name: string; active: boolean; sageCode?: string; overPct?: number | null };
 export function Customers() {
   const [q, setQ] = useState(""); const dq = useDebounced(q); const [edit, setEdit] = useState<Cust | "new" | null>(null); const [sage, setSage] = useState(false);
   const { data, err, reload } = useLoad<Cust[]>(() => axApi("/customers?limit=500&q=" + encodeURIComponent(dq.trim())), [dq]);
@@ -70,7 +70,7 @@ export function Customers() {
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <>
-          <Table head={["Customer", "Sage code", ""]} empty="No customer matches.">{(data || []).map((c) => <tr key={c.id} className="border-t border-gray-100"><td className={td}>{c.name}</td><td className={td + " font-mono text-xs"}>{c.sageCode || <span className="font-sans text-gray-400">none</span>}</td><td className={td + " text-right"}><Btn kind="plain" type="button" onClick={() => setEdit(c)} aria-label={"Edit " + c.name}>Edit</Btn></td></tr>)}</Table>
+          <Table head={["Customer", "Sage code", "Most over an order", ""]} empty="No customer matches.">{(data || []).map((c) => <tr key={c.id} className="border-t border-gray-100"><td className={td}>{c.name}</td><td className={td + " font-mono text-xs"}>{c.sageCode || <span className="font-sans text-gray-400">none</span>}</td><td className={td}>{c.overPct === null || c.overPct === undefined ? "" : c.overPct + "%"}</td><td className={td + " text-right"}><Btn kind="plain" type="button" onClick={() => setEdit(c)} aria-label={"Edit " + c.name}>Edit</Btn></td></tr>)}</Table>
           <p className="mt-2 text-xs text-gray-500">{(data || []).length} shown{(data || []).length >= 500 ? " (the first 500; search to narrow)" : ""}. Only active customers are listed.</p>
         </>
       )}
@@ -80,13 +80,14 @@ export function Customers() {
   );
 }
 function EditCustomer({ c, onClose, onSaved }: { c: Cust | null; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(c?.name || ""); const [sageCode, setSageCode] = useState(c?.sageCode || ""); const s = useSaver(); const { ask: sure, dialog } = useConfirm();
-  const save = (active?: boolean) => s.run(async () => { if (!name.trim()) throw new Error("A name is required."); if (c) await axApi("/customers/" + c.id, send("PUT", { name: name.trim(), sageCode: sageCode.trim(), ...(active === undefined ? {} : { active }) })); else await axApi("/customers", send("POST", { name: name.trim() })); onSaved(); onClose(); });
+  const [name, setName] = useState(c?.name || ""); const [sageCode, setSageCode] = useState(c?.sageCode || ""); const [overPct, setOverPct] = useState(c?.overPct === null || c?.overPct === undefined ? "" : String(c.overPct)); const s = useSaver(); const { ask: sure, dialog } = useConfirm();
+  const save = (active?: boolean) => s.run(async () => { if (!name.trim()) throw new Error("A name is required."); if (c) await axApi("/customers/" + c.id, send("PUT", { name: name.trim(), sageCode: sageCode.trim(), overPct: overPct.trim() === "" ? null : Number(overPct), ...(active === undefined ? {} : { active }) })); else await axApi("/customers", send("POST", { name: name.trim() })); onSaved(); onClose(); });
   return (
     <Modal title={c ? "Edit customer" : "Add a customer"} onClose={onClose}>
       {dialog}
       <Notice>{s.err}</Notice><Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
       {c && <Field label="Sage code (optional)"><input className={inputCls} value={sageCode} onChange={(e) => setSageCode(e.target.value)} maxLength={40} /></Field>}
+      {c && <Field label="Most they take over an order, % (empty if they have no rule)"><input className={inputCls} type="number" min="0" max="100" step="any" inputMode="decimal" value={overPct} onChange={(e) => setOverPct(e.target.value)} /></Field>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">{c && <Btn kind="danger" type="button" disabled={s.busy} onClick={async () => { if (await sure({ title: "Hide " + c.name + "?", body: "They come off the customer lists. Their orders stay as they are.", confirm: "Hide " + c.name, cancel: "Keep " + c.name, danger: true })) save(false); }}>Hide this customer</Btn>}<Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={s.busy} onClick={() => save()}>{s.busy ? "Saving..." : "Save"}</Btn></div>
     </Modal>
   );

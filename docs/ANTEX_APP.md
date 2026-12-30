@@ -22,7 +22,7 @@ Built by BMA for Antex cc, replacing Autodesk Fusion Operations. This is the fir
 ## What came from where
 
 - **Real Antex data, loaded at start-up (idempotent):** 2,554 products, 700 raw materials, 453 customers, 43 workers with clock numbers, the machine list, departments, routes, stop and reject reasons, checklist definitions. Built from the Fusion exports by `scripts/antex/build-data.cjs`. Fusion contact names, phones and emails are not stored.
-- **Sample data (labelled, can be cleared):** customers named "Sample customer A to F", 29 orders, runs, stops, rejects, packed stock, raw material lots with a bill of materials, one delivery note. Load and clear in Settings, Admin. Never leave it in the live system.
+- **Sample data (labelled, can be cleared):** customers named "Sample customer A to F" and a busy factory worked out from the machines up (see "Sample data that adds up" below). Load and clear in Settings, Admin. Never leave it in the live system.
 
 ## Estimates to confirm on site (all marked "est." in the app)
 
@@ -155,6 +155,18 @@ Settings, Health. Each night after the backup, and whenever "Check now" is press
 
 The garment modules are gone from the code. What is left beside Antex: sign-in and roles, the whole-database backup (weekly, and it holds the roles and audit trail that the Antex nightly copy does not), and seven shared tables made by `migrations/0000_shared.sql`. A database that ran the base system keeps every old table and row; nothing is dropped, and its old backups still restore with `scripts/restore-backup.mjs`. The last commit with the old code is `f3516aa`.
 
+### Sample data that adds up (30 December)
+
+The sample is made from the machines up (`ax/sampleFactory.ts`), so a client who does the sums in their head gets the same answer as the screen:
+
+- Each machine works the last 20 days its own department worked, on its own calendar, so it is right the day after a shutdown. Run time is working time less stops; metres are run time x speed x heads; kilograms are metres x grams a metre.
+- Each machine runs a string of jobs (a few days each) with changeovers between them: about 300 orders, 200 changeovers and 1,900 packs.
+- Yarn issued is what went into good product plus rejects plus weighed waste plus a little unexplained (about 2.5% against the 3% target). Rejects run at about 0.5%.
+- Now: 78 machines running, 3 stopped with a reason, 1 down, about 28 idle (including the winders and warpers, which the sample does not use). One order is late because its loom is down, two are tight, and one yarn is short for planned work.
+- Cape Town holds stock sent from Durban, with two of the agent's notes typed against it.
+- It is a picture of the moment it was loaded. Load it (or clear and load again) on the day you show it: left alone for days, open runs make uptime creep up and finish dates move.
+- Clearing puts back every product weight, speed, price and stock level the sample filled in. (The earlier loader could wipe a real weight or minimum level on clearing.)
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).
@@ -174,7 +186,7 @@ The garment modules are gone from the code. What is left beside Antex: sign-in a
 
 - **Workshop tablet** (`/workshop`, Shop floor menu, Workshop tablet): a full-screen tablet for the maintenance engineer. Four big tiles: Machines waiting (breakdowns still open, with "Fixed, back in service"), Report a breakdown (department, machine, fault, note; the machine is marked down), Service due (overdue and due soon, with Done) and Find a machine (scan or type a code to see its services and breakdowns). English only; reports made while offline are not saved.
 - **Settings** is the old Masters page. Menu names: Overview, Orders, Production planning, Shop floor, Quality, Stores and despatch, Performance and costing, People, Settings.
-- **Demo data:** loading sample data now also fills suppliers, purchase orders, spares, breakdowns, planned services, calls for help, five days of roster and attendance, skills, quotes, yarn waste and issues, checklist entries, goods-in inspections, shift notes, huddle actions, a factory holiday, a stock count and four order requests in the inbox, on top of 30 finished and 21 open orders. Clear sample data removes all of it. Not filled: holds (the quality sample adds one only when a packed unit exists), scans, backups, report schedules and user scopes.
+- **Demo data:** loading sample data now also fills suppliers, purchase orders, spares, breakdowns, planned services, calls for help, five days of roster and attendance, skills, quotes, yarn waste and issues, checklist entries, goods-in inspections, shift notes, huddle actions, a factory holiday, a stock count and four order requests in the inbox, on top of the orders and runs described under "Sample data that adds up". Clear sample data removes all of it. Not filled: holds (the quality sample adds one only when a packed unit exists), scans, backups, report schedules and user scopes.
 
 ## Tablet look (18 Dec 2026)
 The production tablet follows the proposal screens: a green bar (ANTEX badge, screen name, Who are you?, department, language), a My machines list (code, order, status chip, metres today, scan to switch), a machine home (status card with heads running and metres today, four colour tiles Start job / Stop machine / Break down / Book metres, then Set-up sheet, Heads, Rejects, Waste, Checks, Finish job, Call someone, Machine board), icon tiles on the stop screen, per-head metres steppers ("Save hour") and a key/value set-up sheet with Sign off. The left menu has icons again. `metresToday` comes from `GET /floor/machines`. Book metres steps are 5 m; a typed total is under "Type a total or counter reading".

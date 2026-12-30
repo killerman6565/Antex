@@ -373,6 +373,7 @@ test("the open-order figures: one set for tiles, Home and dashboards", () => {
   assert.equal(s.open, 5); assert.equal(s.openM, 500); assert.equal(s.unplanned, 1);
   assert.deepEqual([s.late, s.atRisk], [2, 1]); assert.deepEqual(s.lateList.map((x) => x.no), ["SO-2", "SO-1"]);
   assert.deepEqual(s.noDue, { n: 1, first: "SO-5" });
+  assert.equal(orderSummary([o(9, null, "on_track", "running", { stockOrder: true })], "2026-12-30").noDue.n, 0, "a make-to-stock order is not missing a date");
   assert.deepEqual(s.thisWeek, { n: 1, m: 100, notOnTrack: 1 }); assert.deepEqual(s.nextWeek, { n: 1, m: 100 });
   assert.deepEqual(s.depts.knitting, { open: 5, late: 2, atRisk: 1 }); assert.deepEqual(s.depts.weaving, { open: 1, late: 0, atRisk: 0 });
   assert.deepEqual(s.steps.main, { at: 5, running: 1, late: 2 }); assert.equal(s.steps.prep, undefined);

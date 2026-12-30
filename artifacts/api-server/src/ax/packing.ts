@@ -33,10 +33,13 @@ SELECT l.id AS "lineId", o.id AS "orderId", o.no AS "orderNo", o.customer, o.due
 FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id JOIN made ON made.line_id = l.id LEFT JOIN packed ON packed.line_id = l.id LEFT JOIN rej ON rej.line_id = l.id LEFT JOIN ax_products p ON p.code = l.product_code
 WHERE NOT l.cancelled AND o.status <> 'cancelled'`;
 
+// The lines with something made and not yet packed, soonest due first. all=1 adds the ones with nothing left to pack, after them.
+// line=<id> gets one line whatever its state: a scanned run label must find its line however many others there are.
 router.get("/packing/ready", view, async (req, res) => {
   try {
-    const dept = text(req.query.dept, 30), q = text(req.query.q, 60);
-    const rows = await query("SELECT * FROM (" + READY_SQL + ") x WHERE (\"availableM\" > 0.0001" + (text(req.query.all) === "1" ? " OR true" : "") + ") AND ($1::text = '' OR dept = $1) AND ($2::text = '' OR \"orderNo\" ILIKE '%' || $2 || '%' OR customer ILIKE '%' || $2 || '%' OR \"productCode\" ILIKE '%' || $2 || '%') ORDER BY due NULLS LAST, \"orderNo\", \"lineNo\" LIMIT 300", [dept, q]);
+    const dept = text(req.query.dept, 30), q = text(req.query.q, 60), line = int(req.query.line);
+    const everything = text(req.query.all) === "1" || line > 0;
+    const rows = await query("SELECT * FROM (" + READY_SQL + ") x WHERE (\"availableM\" > 0.0001 OR $3) AND ($1::text = '' OR dept = $1) AND ($2::text = '' OR \"orderNo\" ILIKE '%' || $2 || '%' OR customer ILIKE '%' || $2 || '%' OR \"productCode\" ILIKE '%' || $2 || '%') AND ($4 = 0 OR \"lineId\" = $4) ORDER BY (\"availableM\" > 0.0001) DESC, due NULLS LAST, \"orderNo\", \"lineNo\" LIMIT 300", [dept, q, everything, line]);
     const tares = await query("SELECT key, name, tare_g AS \"tareG\", default_m AS \"defaultM\", can_hold AS \"canHold\" FROM ax_packaging ORDER BY sort");
     res.json({ lines: rows, packaging: tares });
   } catch (e) { fail(res, e); }

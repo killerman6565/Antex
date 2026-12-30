@@ -14,6 +14,11 @@ const run = Date.now().toString(36); let n = 0; const code = (await get("/lookup
 const op = "T Tester";
 const products = async (dept, k) => (await q("SELECT code FROM ax_products p WHERE dept = $1 AND active IS NOT FALSE AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.product_code = p.code) ORDER BY code LIMIT $2", [dept, k]).catch(() => q("SELECT code FROM ax_products p WHERE dept = $1 AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.product_code = p.code) ORDER BY code LIMIT $2", [dept, k]))).map((x) => x.code);
 const pool = await products("knitting", 40); const nextProduct = () => pool.shift();
+// the sample keeps most machines busy, and these replays need free knitting machines (this database is thrown away)
+await q("UPDATE ax_runs SET ended_at = now(), end_kind = 'finished' WHERE ended_at IS NULL AND job_id IN (SELECT id FROM ax_jobs WHERE dept = 'knitting' AND created_by = 'sample')");
+await q("UPDATE ax_stops SET ended_at = now() WHERE ended_at IS NULL AND dept = 'knitting'");
+await q("UPDATE ax_jobs SET status = 'done', actual_end = coalesce(actual_end, now()) WHERE dept = 'knitting' AND created_by = 'sample' AND status NOT IN ('done','cancelled')");
+await q("DELETE FROM ax_changeovers WHERE first_good_at IS NULL AND dept = 'knitting'");
 const machine = async () => (await one("SELECT code FROM ax_machines m WHERE dept = 'knitting' AND kind = 'production' AND active AND status <> 'down' AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.machine = m.code AND j.status NOT IN ('done','cancelled')) AND NOT EXISTS (SELECT 1 FROM ax_stops s WHERE s.machine = m.code AND s.ended_at IS NULL) AND NOT EXISTS (SELECT 1 FROM ax_blocks b WHERE b.machine = m.code AND b.ends_at > now()) ORDER BY sort LIMIT 1")).code;
 /** An order with one line, its job on a machine, and (when `made` is given) that many metres booked on it. */
 async function job({ product = nextProduct(), qty = 1000, due = "2027-06-30", made = 0, place = true, dept } = {}) {
@@ -59,7 +64,7 @@ const F = {
     const b = await one("SELECT product_code AS p, material_code AS m FROM ax_bom LIMIT 1"); if (!b.p) return [null, "needs a product with a recipe (load the sample)"]; await call("POST", "/materials/receive", { code: b.m, qty: 500, lot: "RF" + run }); const j = await job({ product: b.p, qty: 20000 }); const av = async () => (await get("/materials?limit=1000")).rows.find((r) => r.code === b.m).available;
     const a = await av(), need = (await get("/materials/job/" + j.id)).lines.find((l) => l.code === b.m).toIssueKg; await call("POST", "/materials/issue", { code: b.m, qty: need, jobId: j.id }); const c = await av(); return [Math.abs(a - c) > 0.2, "free to use " + a + " kg before the issue, " + c + " kg after (" + need + " kg issued to a job already counted)"]; }],
   F09: ["Scrapped metres come back as ready to pack", async () => {
-    const j = await job({ qty: 1000, made: 1000 }); const u = await pack(j, 1000); await call("POST", "/units/" + u.j.units[0].id + "/void", { reason: "scrapped", outcome: "scrapped" }); const l = (await get("/packing/ready?all=1")).lines.find((x) => x.lineId === j.line); return [!!l && l.availableM > 0, "ready to pack after scrapping all of it: " + (l ? l.availableM : 0) + " m"]; }],
+    const j = await job({ qty: 1000, made: 1000 }); const u = await pack(j, 1000); await call("POST", "/units/" + u.j.units[0].id + "/void", { reason: "scrapped", outcome: "scrapped" }); const l = (await get("/packing/ready?line=" + j.line)).lines[0]; return [!!l && l.availableM > 0, "ready to pack after scrapping all of it: " + (l ? l.availableM : 0) + " m"]; }],
   F10: ["Lost time is charged on more machines than the minute rate was worked out for", async () => {
     const m = await one("SELECT code, dept FROM ax_machines WHERE kind = 'production' AND active AND NOT in_rate LIMIT 1"); const before = await get("/reports/lost-time");
     await q("INSERT INTO ax_stops (machine, dept, scope, reason, started_at, ended_at) VALUES ($1, $2, 'machine', 'Other', now() - interval '5 days', now() - interval '1 day')", [m.code, m.dept]);
@@ -85,7 +90,7 @@ const F = {
   F32: ["One roll has different weights a metre on different screens", async () => {
     const p = nextProduct(); await q("UPDATE ax_products SET piece_weight_gpm = 10 WHERE code = $1", [p]); const j = await job({ product: p, qty: 3000, made: 1000 });
     await call("PUT", "/orders/lines/" + j.line, { pieceWeightGpm: 12 });
-    const see = async () => { const card = (await get("/plan/jobs/" + j.id + "/card")).pieceWeightGpm; const ready = (await get("/packing/ready?q=" + encodeURIComponent(p))); const line = ready.lines.find((x) => x.lineId === j.line); const r = await call("POST", "/floor/rejects", { jobId: j.id, kg: 1.2, reason: "Wavey", operator: op }); const m = Number((await one("SELECT metres FROM ax_rejects WHERE job_id = $1 ORDER BY id DESC LIMIT 1", [j.id])).metres); return [card, line && line.pieceWeightGpm, Math.round(1200 / m)]; };
+    const see = async () => { const card = (await get("/plan/jobs/" + j.id + "/card")).pieceWeightGpm; const line = (await get("/packing/ready?line=" + j.line)).lines[0]; const r = await call("POST", "/floor/rejects", { jobId: j.id, kg: 1.2, reason: "Wavey", operator: op }); const m = Number((await one("SELECT metres FROM ax_rejects WHERE job_id = $1 ORDER BY id DESC LIMIT 1", [j.id])).metres); return [card, line && line.pieceWeightGpm, Math.round(1200 / m)]; };
     const before = await see(); await call("POST", "/floor/jobs/" + j.id + "/setup", { operator: op, values: {}, sampleG: 75, sampleM: 5 }); const after = await see();
     return [!(before.every((x) => x === 12) && after.every((x) => x === 15)), "line weight 12: " + before.join("/") + ", after a 15 g sample: " + after.join("/")]; }],
   F35: ["A job with no yarn issued shows yarn cost R0 and a margin on it", async () => {

@@ -4,11 +4,10 @@ import { setSetting, settings, type Q } from "./util";
 import { parseOrderText } from "./orders";
 
 // The rest of the sample data: everything outside the orders themselves, so no page in the app is empty in a demo.
-// Suppliers and purchase orders, spares, breakdowns, planned services, calls, today's roster and attendance, skills, quotes, yarn waste, yarn issued to jobs, checklist entries and order requests in the inbox.
+// Suppliers and purchase orders, spares, older breakdowns, planned services, calls, today's roster and attendance, skills, quotes, checklist entries and order requests in the inbox. Runs, stops, yarn and waste come from the sample factory.
 // Every row's id is remembered in the setting sampleExtra so Clear sample data removes exactly these rows.
 type Rng = () => number;
 const MARK = "sample";
-const WASTE_CATS = ["Beam row", "Weft", "Warping", "Bobbins", "Spandex tail", "Yarn ends"];
 const SUPPLIERS = ["Sample supplier A", "Sample supplier B", "Sample supplier C", "Sample supplier D"];
 const SPARES: [string, string, string, number, number, number][] = [
   ["SP-001", "Knitting needles, box of 50", "Knitting", 4, 6, 480], ["SP-002", "Latch hooks, box of 100", "Knitting", 9, 4, 350], ["SP-003", "Drive belt 12 mm", "Drives", 2, 5, 220],
@@ -28,15 +27,6 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   const machines: any[] = await q("SELECT code, name, dept, grp FROM ax_machines WHERE active AND kind = 'production' ORDER BY code");
   const personFor = (dept: string) => { const l = people.filter((p) => p.dept === dept); return pick(l.length ? l : people); };
   const workdays: string[] = []; for (let d = 0; workdays.length < 5; d++) { const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow !== 0 && dow !== 6) workdays.push(day); }
-
-  const rot: Record<string, number> = {};
-  // the people running the sample jobs: real names on the tablet's My machines, and today's machine assignments
-  for (const r of await q("SELECT r.id, r.machine, j.dept, (r.ended_at IS NULL) AS live FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.operator = 'sample'")) {
-    // shortcut: three operators for each department share its running machines, so the tablet shows one person with several machines
-    const pool = people.filter((x) => x.dept === r.dept).slice(0, 3); const p = (pool.length ? pool : people)[(rot[r.dept] = (rot[r.dept] || 0) + 1) % (pool.length || people.length)];
-    await q("UPDATE ax_runs SET operator = $2 WHERE id = $1", [r.id, p.clock + " " + p.name]);
-    if (r.live) await q("INSERT INTO ax_assignments (day, shift, machine, operator, by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [today, p.shift || "Day A", r.machine, p.clock, MARK]);
-  }
 
   // suppliers, prices and purchase orders (some received, some open, one late)
   for (const [i, name] of SUPPLIERS.entries()) await ins("ax_suppliers", { name, lead_days: 5 + i * 3, terms: i % 2 ? "30 days" : "Cash on delivery", rating: 3 + (i % 3), contact: "", phone: "", notes: MARK });
@@ -58,16 +48,18 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
 
   // spares, breakdowns (a few machines repeat the same fault), planned services and the stops booked for them
   const spareIds: number[] = []; for (const [code, name, grp, onHand, min, cost] of SPARES) spareIds.push(await ins("ax_spares", { code, name, grp, on_hand: onHand, min_qty: min, unit_cost: cost, location: "Workshop store" }));
-  const repeat = machines.slice(0, 3); let bd = 0;
-  for (let i = 0; i < 18; i++) {
-    const m = i < 9 ? repeat[i % 3] : pick(machines); const modes: any[] = await q("SELECT name FROM ax_failure_modes WHERE grp = $1 AND active ORDER BY sort", [m.grp]); if (!modes.length) continue;
-    const mode = i < 9 ? modes[i % 3 % modes.length].name : pick(modes).name; const start = new Date(ago(Math.floor(between(1, 88)), between(6, 15)).getTime()); const mins = Math.round(between(20, 260));
-    const open = i === 17; const who = personFor(m.dept);
-    const id = await ins("ax_breakdowns", { machine: m.code, dept: m.dept, failure_mode: mode, description: open ? "Reported by the operator" : "", reported_by: who.name, fixed_by: open ? "" : "Workshop", started_at: open ? new Date(Date.now() - 50 * 60e3) : start, ended_at: open ? null : new Date(start.getTime() + mins * 60e3), root_cause: open ? "" : pick(["Wear", "Dirt build-up", "Loose fitting", "Operator error", "Old part"]), action: open ? "" : "Replaced and tested", cost: open ? null : Math.round(between(0, 1800)), marked_down: false });
-    if (!open && R() < 0.6) { const si = Math.floor(R() * SPARES.length); await ins("ax_breakdown_parts", { breakdown_id: id, spare_id: spareIds[si], name: SPARES[si][1], qty: 1 + Math.floor(R() * 2), unit_cost: SPARES[si][5] }); }
+  // older faults, before the four weeks of runs (the recent ones come from the factory's own stops): a few machines repeat the same one
+  const repeat = machines.filter((m) => m.dept === "knitting").slice(0, 3); let bd = 0;
+  for (let i = 0; i < 16; i++) {
+    const m = i < 9 ? repeat[i % 3] : pick(machines); if (!m) continue;
+    const modes: any[] = await q("SELECT name FROM ax_failure_modes WHERE grp = $1 AND active ORDER BY sort", [m.grp]); if (!modes.length) continue;
+    const mode = i < 9 ? modes[(i % 3) % modes.length].name : pick(modes).name; const start = new Date(ago(Math.floor(between(31, 88)), between(6, 15)).getTime()); const mins = Math.round(between(20, 260));
+    const who = personFor(m.dept);
+    const id = await ins("ax_breakdowns", { machine: m.code, dept: m.dept, failure_mode: mode, description: "", reported_by: who.name, fixed_by: "Workshop", started_at: start, ended_at: new Date(start.getTime() + mins * 60e3), root_cause: pick(["Wear", "Dirt build-up", "Loose fitting", "Operator error", "Old part"]), action: "Replaced and tested", cost: Math.round(between(0, 1800)), marked_down: false });
+    if (R() < 0.6) { const si = Math.floor(R() * SPARES.length); await ins("ax_breakdown_parts", { breakdown_id: id, spare_id: spareIds[si], name: SPARES[si][1], qty: 1 + Math.floor(R() * 2), unit_cost: SPARES[si][5] }); }
     bd++;
   }
-  out.breakdowns = bd;
+  out.breakdownsOlder = bd;
   const svc: { id: number; machine: string }[] = [];
   for (const [i, m] of machines.slice(3, 15).entries()) {
     const every = 30; const since = [8, 12, 21, 27, 33, 44][i % 6]; const last = ago(since);
@@ -98,17 +90,6 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   for (const l of await q("SELECT l.id, l.order_id, l.product_code FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE o.created_by = $1 ORDER BY l.id LIMIT 12", [MARK])) {
     const p = Math.round(between(2.2, 9) * 100) / 100; await ins("ax_quotes", { line_id: l.id, order_id: l.order_id, product_code: l.product_code, price_per_m: p, est_cost_per_m: Math.round(p * between(0.55, 0.85) * 100) / 100, note: MARK, by: MARK });
   }
-  for (let i = 0; i < 32; i++) { const m = pick(machines); await ins("ax_waste", { dept: m.dept, machine: m.code, category: pick(WASTE_CATS), kg: Math.round(between(0.4, 9) * 10) / 10, operator: MARK, at: ago(Math.floor(between(0, 29)), between(7, 15)), note: MARK }); }
-  for (const j of await q("SELECT j.id, j.order_id, j.metres, j.product_code, j.actual_end FROM ax_jobs j JOIN ax_orders o ON o.id = j.order_id WHERE o.created_by = $1 AND j.status = 'done' AND j.kind = 'main'", [MARK])) {
-    for (const b of await q("SELECT material_code, kg_per_100m FROM ax_bom WHERE product_code = $1", [j.product_code])) {
-      const lot = (await q("SELECT id FROM ax_mat_lots WHERE material_code = $1 ORDER BY id LIMIT 1", [b.material_code]))[0];
-      await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, at, note) VALUES ($1,$2,'issue',$3,$4,$5,'',$6,$7,$6)", [b.material_code, lot ? lot.id : null, -Math.round(Number(j.metres) * Number(b.kg_per_100m) * 1.04) / 100, j.id, j.order_id, MARK, j.actual_end || new Date()]);
-    }
-  }
-  // what was issued comes off the lot, as it does in real use; a lot that would run out was simply received bigger
-  await q("UPDATE ax_mat_lots l SET qty_in = l.qty_in + greatest(0, 50 - (l.qty_in + x.used)) FROM (SELECT lot_id, sum(qty) AS used FROM ax_mat_txns WHERE kind = 'issue' AND by = $1 GROUP BY lot_id) x WHERE x.lot_id = l.id", [MARK]);
-  await q("UPDATE ax_mat_txns t SET qty = l.qty_in FROM ax_mat_lots l WHERE t.lot_id = l.id AND t.kind = 'receive' AND l.id IN (SELECT lot_id FROM ax_mat_txns WHERE kind = 'issue' AND by = $1)", [MARK]);
-  await q("UPDATE ax_mat_lots l SET qty = l.qty_in + x.used FROM (SELECT lot_id, sum(qty) AS used FROM ax_mat_txns WHERE kind = 'issue' AND by = $1 GROUP BY lot_id) x WHERE x.lot_id = l.id", [MARK]);
   const defs: any[] = await q("SELECT code, dept, parameters FROM ax_checklist_defs ORDER BY code");
   for (let i = 0; i < 24 && defs.length; i++) {
     const d = pick(defs); const ms = machines.filter((m) => !d.dept || m.dept === d.dept); const m = pick(ms.length ? ms : machines);
@@ -138,34 +119,6 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   }
   out.inbox = prods.slice(0, 4).length;
 
-  // Four weeks of run history so the dashboards show real figures: one run each working day on every production machine, covering about 75 to 100 percent of the working day, with a few stops
-  // (the lost time chart) and some rejects (the rejects chart). The rows hang on finished sample jobs, so Clear sample data removes them with those jobs.
-  // shortcut: history rows are not tracked in the sampleExtra setting, they go with their jobs; they do not count towards a job's metres.
-  const hist: any[] = await q("SELECT j.id, j.product_code, j.dept, p.run_rate_mpm::float AS rate, p.piece_weight_gpm::float AS gpm FROM ax_jobs j JOIN ax_products p ON p.code = j.product_code WHERE j.created_by = 'sample' AND j.status = 'done' AND j.kind = 'main'");
-  const timeJob = new Map<string, number>(); // one job per department that only holds machine time: it made nothing, so it is never costed
-  const STOP_WORDS: [string, number][] = [["Yarn break", 4], ["Mechanical breakdown", 3], ["Changeover", 3], ["Waiting for material", 2], ["No operator", 2], ["Beam change", 2], ["Quality check", 1]];
-  const bag = STOP_WORDS.flatMap(([w, n]) => Array(n).fill(w) as string[]); const REJ = ["Wavey", "Double yarn", "Missing rubber", "Dirty yarn", "Broken ends"];
-  let histRuns = 0;
-  if (hist.length) for (const m of machines) {
-    const pool = hist.filter((j) => j.dept === m.dept); const job = pick(pool.length ? pool : hist);
-    const base = between(0.74, 1.0);
-    let own = timeJob.get(m.dept);
-    if (!own) { own = (await q("INSERT INTO ax_jobs (no, kind, product_code, product_name, customer, dept, metres, status, actual_start, created_by) VALUES ($1,'main',$2,'Sample machine history','',$3,0,'done', now() - interval '30 days','sample') RETURNING id", ["SH-" + m.dept, job.product_code, m.dept]))[0].id as number; timeJob.set(m.dept, own); }
-    for (let d = 0; d <= 28; d++) {
-      const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow === 0 || dow === 6) continue;
-      const day0 = new Date(day + "T00:00:00+02:00").getTime(); const start = new Date(day0 + 7 * 3600e3);
-      const f = Math.max(0.5, Math.min(1, base + between(-0.1, 0.06))); const end = new Date(Math.min(start.getTime() + f * 8.6 * 3600e3, Date.now() - 300e3)); if (end.getTime() <= start.getTime() + 600e3) continue;
-      // a day the machine was already on a sample job gets no history: one head cannot run two jobs at once
-      if ((await q("SELECT 1 FROM ax_runs WHERE machine = $1 AND started_at < $3 AND coalesce(ended_at, now()) > $2 LIMIT 1", [m.code, start, end])).length) continue;
-      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at, ended_at, metres, end_kind) VALUES ($1,$2,1,1,$3,$4,$5,0,'finished')", [own, m.code, "history", start, end]); histRuns++;
-      for (let k = Math.floor(R() * 3); k > 0; k--) { const s0 = new Date(start.getTime() + between(30, 400) * 60e3); const len = Math.round(between(5, 40)); await q("INSERT INTO ax_stops (machine, job_id, scope, dept, reason, off_standard, operator, started_at, ended_at) VALUES ($1,$2,'machine',$3,$4,false,$5,$6,$7)", [m.code, job.id, m.dept, pick(bag), MARK, s0, new Date(s0.getTime() + len * 60e3)]); }
-      // what that run made, and a few rejects in proportion to it, so the reject rate on the sample is a believable one
-      const made = Math.round(((end.getTime() - start.getTime()) / 60e3) * (job.rate || 4) * between(0.75, 0.9));
-      await q("INSERT INTO ax_output (job_id, machine, metres, operator, at) VALUES ($1,$2,$3,$4,$5)", [own, m.code, made, "history", end]);
-      if (R() < 0.3) await q("INSERT INTO ax_rejects (job_id, product_code, machine, dept, stage, kg, metres, reason, operator, at) VALUES ($1,$2,$3,$4,'machine',$5,0,$6,$7,$8)", [own, job.product_code, m.code, m.dept, Math.max(0.1, Math.round((made * (job.gpm || 2) / 1000) * between(0.004, 0.025) * 10) / 10), pick(REJ), MARK, new Date(start.getTime() + between(60, 480) * 60e3)]);
-    }
-  }
-  out.historyRuns = histRuns;
   await setSetting("sampleExtra", ids);
   return out;
 }

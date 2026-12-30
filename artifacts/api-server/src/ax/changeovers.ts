@@ -18,7 +18,7 @@ type Job = { id: number; product_code: string; dept: string; ready_at: Date | st
 type Place = { machine: string; lane: number; heads: number };
 const OVERLAP = "lane <= $2::int + $3::int - 1 AND lane + heads - 1 >= $2::int";
 
-async function sides(q: Q, from: string, to: string) {
+export async function sides(q: Q, from: string, to: string) {
   const rows = await q("SELECT code, family, width_mm FROM ax_products WHERE code = ANY($1::text[])", [[from, to]]);
   const side = (code: string) => { const p = rows.find((r: any) => r.code === code); return { code, family: p?.family || "", widthMm: p?.width_mm == null ? null : Number(p.width_mm) }; };
   return changeoverSize(side(from), side(to));

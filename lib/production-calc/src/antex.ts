@@ -695,6 +695,7 @@ export function matchSage(ours: { key: string; name: string; code?: string }[], 
 export type SummaryOrder = {
   id: number; no: string; customer: string; due: string | null; stage: string; risk: string; lateStep: string | null;
   orderedM: number; producedM: number; packedM: number; depts: string[]; steps: { key: string; state: string; late: boolean }[];
+  stockOrder?: boolean;
 };
 type Count = { n: number; m: number };
 const mondayAfter = (day: string, weeks: number): string => { const d = new Date(day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + weeks * 7); return d.toISOString().slice(0, 10); };
@@ -724,7 +725,7 @@ export function orderSummary(all: SummaryOrder[], today: string) {
     const mine = o.steps.filter((x) => x.state !== "na"); const next = mine.find((x) => x.state !== "done");
     for (const x of mine) if (x.state === "running" || (x === next && x.state === "waiting")) { const c = (steps[x.key] ||= { at: 0, running: 0, late: 0 }); c.at++; if (x.state === "running") c.running++; if (x.late) c.late++; }
   }
-  const noDue = open.filter((o) => !o.due);
+  const noDue = open.filter((o) => !o.due && !o.stockOrder); // made to stock: there is no customer date to miss
   const brief = (o: SummaryOrder) => ({ id: o.id, no: o.no, customer: o.customer, due: o.due, lateStep: o.lateStep, producedM: o.producedM, orderedM: o.orderedM });
   return {
     open: open.length, openM: metres(open), unplanned: open.filter((o) => o.stage === "waiting").length, late: late.length, atRisk: atRisk.length,

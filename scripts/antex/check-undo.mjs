@@ -18,7 +18,7 @@ async function running(product, qty, made) {
   if (made) await call("POST", "/floor/jobs/" + job.id + "/output", { operator: op, metres: made });
   return { id: o.id, no: o.no, line: line.id, job: job.id, machine };
 }
-const ready = async (lineId) => ((await get("/packing/ready?all=1")).lines.find((l) => l.lineId === lineId) || { availableM: 0 }).availableM;
+const ready = async (lineId) => ((await get("/packing/ready?line=" + lineId)).lines[0] || { availableM: 0 }).availableM;
 const pack = async (lineId, metres, copies = 1) => (await call("POST", "/packing/units", { lineId, packaging: pk, metres, packer: op, copies, force: true })).j.units;
 const sent = async (orderId) => (await get("/orders/" + orderId)).lines[0].dispatchedM;
 
@@ -30,7 +30,7 @@ await call("POST", "/units/" + units[0].id + "/void", { reason: "printed the wro
 check("wrong label: the metres are ready to pack again", (await ready(a.line)) === 500, (await ready(a.line)) + " m");
 check("a voided pack cannot be voided again", (await call("POST", "/units/" + units[0].id + "/void", { reason: "again", outcome: "scrapped" })).s === 400);
 const again = await pack(a.line, 500);
-const rejected = async () => (await get("/packing/ready?all=1")).lines.find((l) => l.lineId === a.line).rejectedM;
+const rejected = async () => (await get("/packing/ready?line=" + a.line)).lines[0].rejectedM;
 await call("POST", "/units/" + again[0].id + "/void", { reason: "fell in the oil", outcome: "scrapped" });
 check("scrapped: not ready to pack again", (await ready(a.line)) === 0, (await ready(a.line)) + " m ready");
 check("scrapped: booked as a packing reject", (await rejected()) === 500, (await rejected()) + " m rejected");

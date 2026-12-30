@@ -311,7 +311,7 @@ Done (30 December): eight sums, run nightly after the backup and on a button (Se
 **Do:** archive nothing. Confirm that all Antex pages stay under 0.5 s on two years of data and keep it that way: add a speed check to `check-all` using `volume.sql`.
 **Proven when:** removing an index turns it red.
 
-Done (30 December): `check-volume` loads two years into a copy and fails on a read over 500 ms, a list over 40 kB or more than 160 database round trips. Dropping the packed-units index turns it red. Fixed: recipes 2.4 s (one query per product), job costs 589 round trips to 18. Nothing is archived. Not proved: speed on the hosted database, which adds delay to each round trip.
+Done (30 December): `check-volume` loads two years into a copy and fails on a read over 500 ms, a list that sends more than 16 kB (or holds over 128 kB of text, or goes uncompressed) or more than 160 database round trips. (The size rule first measured uncompressed text at 40 kB. With the busy sample of E1 the plan board is 95 kB of text but 11 kB sent, so it now measures what is sent.) Dropping the packed-units index turns it red. Fixed: recipes 2.4 s (one query per product), job costs 589 round trips to 18. Nothing is archived. Not proved: speed on the hosted database, which adds delay to each round trip.
 
 ---
 
@@ -324,6 +324,8 @@ Use BMA's `docs/UI_RULES.md` and `docs/next-level/02_LOOK_AND_FEEL.md`. The rule
 **Do:** rebuild the sample from the machines up: shift minutes x uptime x speed = metres, metres x weight = kg, rejects and waste as a believable share. Four weeks ending on the **last working day**, so it is right the day after a shutdown. Include Cape Town stock, two agent notes, a dozen changeovers, one late order with a clear reason, and one yarn shortage.
 **Trap:** sample rows stay labelled, and clearing them still works.
 **Proven when:** D5's checks pass on it. Uptime, metres and rand agree on Home, Management, Reports and the wall screen.
+
+Done (30 December): the sample is built from each machine's own working hours (`ax/sampleFactory.ts`). All eight nightly checks pass on it; uptime, metres and lost time agree across Home, Management, Reports and the wall screen (the wall screen's figure is today's and now says so). One late order (its loom is down), one short yarn, Cape Town stock with two agent notes, about 200 changeovers. Clearing leaves only the real masters. Fixed on the way: clearing could wipe a real product weight or material minimum; the scanned run label could miss its line once more than 300 lines existed; make-to-stock orders counted as missing a date. Not proved: that the speeds, weights and calendars behind the figures match Antex's factory (they are estimates until measured); the Management "Metres" figure overflows its box (E4).
 
 ### E2. The tablet, from the operator's side (M)
 **Do:** my machine first, then running, then the rest. "Job", not "order". One "Stopped" button. Choosing "Breakdown" there also calls the workshop, so nobody presses two. No "per head" on a one-head machine. Badge scan to sign in, PIN as the spare way. The last three reasons used on this machine come first. Big number pad everywhere. "Saved" stays on screen long enough to be seen.

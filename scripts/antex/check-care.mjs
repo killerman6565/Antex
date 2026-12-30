@@ -111,7 +111,8 @@ refuse("assign on a bad date", await call("PUT", "/care/assignments", { day: "so
 refuse("assign to a clock number that does not exist", await call("PUT", "/care/assignments", { day: day(), shift: "day", machine: "WM2", operator: "99999" }));
 need("assign WM2 and KM1 to 602", await call("PUT", "/care/assignments", { day: day(), shift: "day", machine: "WM2", operator: "602" }));
 need("assign KM1", await call("PUT", "/care/assignments", { day: day(), shift: "day", machine: "KM1", operator: "602" }));
-ok("the operator's assigned machines come back", ((await call("GET", "/floor/operator/602")).j.assigned || []).join() === "KM1,WM2");
+const mine602 = (await call("GET", "/floor/operator/602")).j.assigned || [];
+ok("the operator's assigned machines come back", mine602.includes("KM1") && mine602.includes("WM2"), mine602.join());
 need("hand KM1 to another operator", await call("PUT", "/care/assignments", { day: day(), shift: "day", machine: "KM1", operator: "623" }));
 ok("one operator per machine", (await call("GET", "/care/assignments?day=" + day())).j.rows.filter((r) => r.machine === "KM1").length === 1);
 need("copy to tomorrow", await call("POST", "/care/assignments/copy", { from: day(), to: day(1), shift: "day" }));

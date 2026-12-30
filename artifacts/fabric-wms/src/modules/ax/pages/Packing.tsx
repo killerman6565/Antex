@@ -88,7 +88,7 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
     const r = parseRunLabel(scan); setScan("");
     if (!r) { setScanMsg("That is not a run label."); return; }
     try {
-      const found = (await axApi<{ lines: Ready[] }>("/packing/ready?all=1&q=" + encodeURIComponent(r.productCode))).lines.find((l) => l.lineId === r.lineId);
+      const found = (await axApi<{ lines: Ready[] }>("/packing/ready?line=" + r.lineId)).lines[0];
       if (!found) { setScanMsg("Nothing from that run has been made yet, so there is nothing to pack."); return; }
       setScanMsg(""); setRun(r); setSel(found);
     } catch (e: any) { setScanMsg(e.message || "Could not look that up."); }

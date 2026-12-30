@@ -80,7 +80,7 @@ export default function Tv({ dept }: { dept: string }) {
       <header style={{ background: th.panel, borderBottom: "2px solid " + th.line }} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
         <AntexLogo height={44} colour={th.text} /><div><div style={{ color: th.sub }} className="text-lg">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
         <Kpi th={th} label="Metres today" value={k ? fmtM(k.metresToday) : "..."} />
-        <Kpi th={th} label={judged ? "Uptime, target " + k!.target + "%" : "Uptime"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={judged ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={judged ? (meets ? "▲ " : "▼ ") : ""} />
+        <Kpi th={th} label={judged ? "Uptime today, target " + k!.target + "%" : "Uptime today"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={judged ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={judged ? (meets ? "▲ " : "▼ ") : ""} />
         <Kpi th={th} label="Running" value={String(count((m) => m.state === "running"))} colour="#22c55e" />
         <Kpi th={th} label="Stopped" value={String(count((m) => m.state === "stopped"))} colour="#f59e0b" />
         <Kpi th={th} label="Down" value={String(count((m) => m.state === "down"))} colour="#ef4444" />

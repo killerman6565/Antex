@@ -5,7 +5,7 @@ const dir = new URL("../../artifacts/api-server/src/ax/", import.meta.url);
 const check = (name, good, seen = "") => { console.log((good ? "ok   " : "FAIL ") + name + (seen ? " (" + seen + ")" : "")); };
 
 // fact: the tables it lives in, and the only places that may write it. Loading start-up data and sample data is not editing.
-const LOADERS = ["seed.ts", "sample.ts", "sampleExtra.ts"];
+const LOADERS = ["seed.ts", "sample.ts", "sampleExtra.ts", "sampleFactory.ts"];
 const HOMES = {
   "Product figures (weight, speed, price, packaging, unit, made from)": { tables: ["ax_products"], home: "Settings, Products", writers: ["sage.ts (top)", "masters.ts post /products", "masters.ts post /products/:code/rate", "masters.ts post /products/bulk", "masters.ts put /products/:code", "imports.ts post /", "imports.ts post /:id/undo", "floor.ts post /jobs/:id/setup"] },
   "Recipe (yarn per 100 m)": { tables: ["ax_bom"], home: "Stores, Recipes", writers: ["materials.ts put /recipes/:code", "materials.ts post /recipes/import", "imports.ts setRecipe"] },

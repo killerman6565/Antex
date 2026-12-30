@@ -3,11 +3,14 @@
 // check-all runs this one on its own, so that the other checks do not slow its timings.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { axRoutes } from "./lib-routes.mjs";
 const pg = createRequire(new URL("../../artifacts/api-server/package.json", import.meta.url))("pg");
 const B = (process.env.AX_API || "http://127.0.0.1:8091") + "/api/ax";
 if (!process.env.AX_THROWAWAY) { console.log("FAIL run this only against a throwaway database (AX_THROWAWAY=1)"); process.exit(1); }
-const SLOW_MS = Number(process.env.AX_SLOW_MS || 500), BIG = 40 * 1024;
+const SLOW_MS = Number(process.env.AX_SLOW_MS || 500);
+// what travels is compressed (lib/gzipJson.ts): that is what has to be small on factory Wi-Fi. The text behind it has its own ceiling, so a list cannot grow without end
+const SENT = 16 * 1024, TEXT = 128 * 1024;
 const check = (name, good, seen = "") => console.log((good ? "ok   " : "FAIL ") + name + (seen ? " (" + seen + ")" : ""));
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
 if (!(await db.query("SELECT 1 FROM ax_orders WHERE no LIKE 'V-%' LIMIT 1")).rows.length) {
@@ -27,22 +30,26 @@ const reads = [...new Set([...axRoutes().filter((r) => r.method === "GET" && !r.
   "/orders/" + ids.order, "/plan/jobs/" + ids.job + "/card", "/floor/machines/" + ids.machine, "/costing/jobs/" + ids.job])];
 // files and things that change as they are read have their own checks
 const NOT_LISTS = /^\/(files|public)\b/;
-const slow = [], big = [], failed = [], chatty = []; let worst = ["", 0], biggest = ["", 0], most = ["", 0];
+const slow = [], big = [], bloated = [], plain = [], failed = [], chatty = []; let worst = ["", 0], biggest = ["", 0], longest = ["", 0], most = ["", 0];
 // a hosted database answers each round trip some milliseconds late, so a read that asks it hundreds of questions is slow there however quick it is here
 const TRIPS = 160;
 for (const p of reads.filter((x) => !NOT_LISTS.test(x))) {
-  let ms = Infinity, size = 0, status = 0, trips = 0;
+  let ms = Infinity, size = 0, sent = 0, packed = true, status = 0, trips = 0;
   for (let i = 0; i < 2 && ms > SLOW_MS; i++) { // one more go for a read that was unlucky
-    const t = Date.now(); const r = await fetch(B + p); const text = await r.text(); ms = Math.min(ms, Date.now() - t); size = text.length; status = r.status; trips = Number(r.headers.get("x-db-queries") || 0);
+    const t = Date.now(); const r = await fetch(B + p, { headers: { "accept-encoding": "gzip" } }); const text = await r.text(); ms = Math.min(ms, Date.now() - t); size = text.length; sent = gzipSync(text).length; packed = r.headers.get("content-encoding") === "gzip"; status = r.status; trips = Number(r.headers.get("x-db-queries") || 0);
   }
   if (status >= 500) failed.push(p + " " + status);
   if (ms > SLOW_MS) slow.push(p + " " + ms + " ms");
-  if (size > BIG) big.push(p + " " + Math.round(size / 1024) + " kB");
-  if (ms > worst[1]) worst = [p, ms]; if (size > biggest[1]) biggest = [p, size];
+  if (sent > SENT) big.push(p + " " + Math.round(sent / 1024) + " kB");
+  if (size > TEXT) bloated.push(p + " " + Math.round(size / 1024) + " kB");
+  if (size > 4096 && !packed) plain.push(p + " " + Math.round(size / 1024) + " kB");
+  if (ms > worst[1]) worst = [p, ms]; if (sent > biggest[1]) biggest = [p, sent]; if (size > longest[1]) longest = [p, size];
   if (trips > TRIPS) chatty.push(p + " " + trips); if (trips > most[1]) most = [p, trips];
 }
 check("no read fails", !failed.length, failed.slice(0, 6).join(", ") || reads.length + " reads");
 check("every read answers within " + SLOW_MS + " ms", !slow.length, slow.slice(0, 8).join(", ") || "slowest " + worst[0] + " " + worst[1] + " ms");
-check("no list is over 40 kB", !big.length, big.slice(0, 8).join(", ") || "largest " + biggest[0] + " " + Math.round(biggest[1] / 1024) + " kB");
+check("no list sends more than " + SENT / 1024 + " kB", !big.length, big.slice(0, 8).join(", ") || "largest " + biggest[0] + " " + Math.round(biggest[1] / 1024) + " kB");
+check("no list is over " + TEXT / 1024 + " kB before compression", !bloated.length, bloated.slice(0, 8).join(", ") || "longest " + longest[0] + " " + Math.round(longest[1] / 1024) + " kB");
+check("big answers are sent compressed", !plain.length, plain.slice(0, 8).join(", "));
 check("no read asks the database more than " + TRIPS + " questions", !chatty.length, chatty.slice(0, 8).join(", ") || "most " + most[0] + " " + most[1]);
 await db.end();

@@ -81,7 +81,9 @@ if (!job) { ok("found a planned job to test planned stops", false); } else {
   const b2 = (await call("GET", "/plan/board?dept=weaving")).j; const after = new Date(b2.jobs.find((j) => j.id === job.id).plannedEnd).getTime();
   ok("the job finishes later and the board carries the block", after > before && b2.blocks.some((x) => x.id === blk.id), "moved by " + Math.round((after - before) / 36e5) + " h");
   need("remove the planned stop", await call("DELETE", "/care/blocks/" + blk.id));
-  ok("the plan goes back", new Date((await call("GET", "/plan/board?dept=weaving")).j.jobs.find((j) => j.id === job.id).plannedEnd).getTime() === before);
+  // the plan is worked out from "now", so it comes back to within the time this check took, not to the millisecond
+  const back = new Date((await call("GET", "/plan/board?dept=weaving")).j.jobs.find((j) => j.id === job.id).plannedEnd).getTime();
+  ok("the plan goes back", Math.abs(back - before) < 120e3, "off by " + Math.round((back - before) / 1000) + " s");
 }
 
 // ---- calls for help

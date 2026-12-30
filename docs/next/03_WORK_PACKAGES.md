@@ -216,6 +216,8 @@ Each one says **Why**, **Do**, **Trap** and **Proven when**. Next free migration
 **Do:** sort the members of printed types before comparing. One command, `node scripts/antex/check-all.mjs`, that makes a throwaway database, starts the API, runs every Antex check at once and stops it all. Look at BMA `scripts/ci/run-server-checks.mjs`.
 **Proven when:** green on a clean tree, red when one plus becomes a minus.
 
+Done (30 December): `node scripts/antex/check-all.mjs` runs the types, sums, small checks and every API check on throwaway databases, all green in under a minute. The type gate now sorts object members, so it no longer fails on print order; API baseline is 0 errors. The drifting care check (A5 step 4) is fixed. Not proved: that a changed sign turns it red (the sum tests cover the pure sums).
+
 ### D2. Take the garment system out (L, bigger model)
 **Why:** F39. 85,000 lines, 195 tables and a 5.3 MB server file that Antex does not use, but that can still break and still answers calls.
 **Do, one session each:**

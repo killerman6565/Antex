@@ -19,14 +19,28 @@ const tsc = path.join(root, "node_modules", "typescript", "lib", "tsc.js");
 const projects = { api: "artifacts/api-server/tsconfig.json", web: "artifacts/fabric-wms/tsconfig.json" };
 const baselineFile = path.join(root, "scripts", "typecheck-baseline.json");
 
+// TypeScript prints the members of an object type in an order that can change when an unrelated file changes, which made the same old error look new.
+// Sorting the members (innermost braces first) gives one form for one type.
+function normalise(msg) {
+  const held = [];
+  let out = msg, m;
+  while ((m = out.match(/\{([^{}]*)\}/))) {
+    const parts = m[1].split(";").map((x) => x.trim()).filter(Boolean).sort();
+    held.push("{ " + parts.join("; ") + " }");
+    out = out.slice(0, m.index) + "\u0001" + (held.length - 1) + "\u0002" + out.slice(m.index + m[0].length);
+  }
+  while (/\u0001\d+\u0002/.test(out)) out = out.replace(/\u0001(\d+)\u0002/g, (_, i) => held[Number(i)]);
+  return out;
+}
+
 function errorsFor(tsconfig) {
-  const r = spawnSync(process.execPath, [tsc, "-p", path.join(root, tsconfig), "--noEmit", "--pretty", "false"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [tsc, "-p", path.join(root, tsconfig), "--noEmit", "--pretty", "false", "--noErrorTruncation"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const out = (r.stdout || "") + (r.stderr || "");
   const counts = {};
   for (const line of out.split(/\r?\n/)) {
     const m = line.match(/^(.+?)\(\d+,\d+\): error (TS\d+): (.*)$/);
     if (!m) continue;
-    const key = m[1].split(String.fromCharCode(92)).join("/") + " | " + m[2] + " | " + m[3].trim();
+    const key = m[1].split(String.fromCharCode(92)).join("/") + " | " + m[2] + " | " + normalise(m[3].trim());
     counts[key] = (counts[key] || 0) + 1;
   }
   return counts;

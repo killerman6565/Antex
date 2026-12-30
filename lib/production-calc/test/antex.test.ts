@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -295,5 +295,21 @@ test("how much the app knows, and grams a metre from weighed packs", () => {
   assert.deepEqual(learnedGpm([7.82, 7.8]), { gpm: 7.81, packs: 2, agree: false });
   assert.deepEqual(learnedGpm([7.82, 7.8, 7.9, 12]), { gpm: 7.86, packs: 4, agree: true });
   assert.equal(learnedGpm([7.8, 9, 7.8])!.agree, false);
+});
+
+test("numbers and lists pasted from Excel", () => {
+  assert.equal(readNumber("2,5"), 2.5);
+  assert.equal(readNumber("1 000"), 1000);
+  assert.equal(readNumber("R 1 234,50"), 1234.5);
+  assert.equal(typeof readNumber("1,500"), "string"); // could be 1500 or 1.5: ask
+  assert.equal(typeof readNumber("about 7"), "string");
+  const p = readPaste("Code\tGrams a metre\tSpeed\tColour\nAB1\t7,82\t\tred\n\nCD2\t\t3.5\t");
+  assert.deepEqual(p.rows, [{ line: 2, cells: { code: "AB1", pieceWeightGpm: "7,82" } }, { line: 4, cells: { code: "CD2", runRateMpm: "3.5" } }]);
+  assert.deepEqual(p.ignored, ["Colour"]);
+  assert.deepEqual(readPaste('code;price\n"A;1";1 000,50').rows[0].cells, { code: "A;1", pricePerM: "1 000,50" });
+  assert.equal(readPaste("code,speed\nA,2.5").rows[0].cells.runRateMpm, "2.5");
+  assert.ok(readPaste("A\t2").problem);
+  assert.ok(readPaste("code\tname\nA\tB").problem);
+  assert.equal(readPaste("material\tprice per kg\nY1\t80").problem, undefined);
 });
 

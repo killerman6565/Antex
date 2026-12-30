@@ -128,6 +128,10 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | PUT /hr/skills/:id | plan | x |  | x | x | x |  |  |  |  |  |
 | GET /hr/skills/check | view | x | x | x | x | x | x | x | x | x | x |
 | POST /hr/skills/from-machines | plan | x |  | x | x | x |  |  |  |  |  |
+| POST /imports/ | admin | x | x |  |  |  |  |  |  |  |  |
+| POST /imports/:id/undo | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /imports/last | admin | x | x |  |  |  |  |  |  |  |  |
+| POST /imports/preview | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /inbox/ | view | x | x | x | x | x | x | x | x | x | x |
 | POST /inbox/ | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /inbox/:id | view | x | x | x | x | x | x | x | x | x | x |

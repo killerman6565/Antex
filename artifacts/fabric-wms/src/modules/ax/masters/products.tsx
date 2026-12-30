@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Btn, Field, Notice, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, fmtNum, send } from "../shared";
 import type { Lookups } from "../types";
-import { Modal, downloadCsv, parseCsv, useDebounced } from "../reports/kit";
+import { Modal, downloadCsv, useDebounced } from "../reports/kit";
+import { PasteModal } from "./paste";
 import { Est, useSaver } from "./common";
 
 // Products: 2,554 of them. Search, edit one, set the stopwatch speed, and change many at once from a CSV file (round trip: download, edit in Excel, import).
@@ -32,7 +33,7 @@ export default function Products({ lk }: { lk: Lookups }) {
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-40"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Route<select className={inputCls + " mt-0.5 !w-40"} value={route} onChange={(e) => setRoute(e.target.value)}><option value="">All</option>{lk.routes.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Missing<select className={inputCls + " mt-0.5 !w-44"} value={missing} onChange={(e) => setMissing(e.target.value)}><option value="">Nothing</option><option value="rate">No run speed</option><option value="weight">No weight per metre</option></select></label>
-        <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Import CSV</Btn></div>
+        <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Paste from Excel</Btn></div>
       </div>
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
@@ -53,7 +54,7 @@ export default function Products({ lk }: { lk: Lookups }) {
         </>
       )}
       {edit && <EditProduct code={edit} lk={lk} onClose={() => setEdit(null)} onSaved={reload} />}
-      {imp && <ImportCsv onClose={() => setImp(false)} onDone={reload} />}
+      {imp && <PasteModal onClose={() => setImp(false)} onDone={reload} />}
     </div>
   );
 }
@@ -117,45 +118,3 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
 }
 const str = (n: number | null) => (n === null || n === undefined ? "" : String(n));
 const LABEL: Record<string, string> = { tapesAcross: "tapes across", widthMm: "width", pieceWeightGpm: "piece weight", boxQty: "default metres per spool", pricePerM: "price per metre", runRateMpm: "speed", minStockM: "minimum stock", maxStockM: "maximum stock" };
-
-// ---------------------------------------------------------------- import from CSV through the bulk endpoint
-// Columns: code, then any of the fields below. Empty cells are left alone. Products that share a value in a column go in one bulk call; the rest are saved one by one.
-const IMPORTABLE: Record<string, { numeric: boolean; label: string }> = { dept: { numeric: false, label: "department" }, route: { numeric: false, label: "route" }, packaging: { numeric: false, label: "packaging" }, pieceWeightGpm: { numeric: true, label: "weight g/m" }, boxQty: { numeric: true, label: "default metres per spool" }, pricePerM: { numeric: true, label: "price per metre" }, runRateMpm: { numeric: true, label: "speed" }, widthMm: { numeric: true, label: "width" }, minStockM: { numeric: true, label: "minimum stock" }, maxStockM: { numeric: true, label: "maximum stock" } };
-function ImportCsv({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [rows, setRows] = useState<Record<string, string>[]>([]); const [ignored, setIgnored] = useState<string[]>([]); const [errs, setErrs] = useState<string[]>([]); const [file, setFile] = useState(""); const [prog, setProg] = useState(""); const [done, setDone] = useState(false); const s = useSaver();
-  const read = async (f: File | undefined) => {
-    if (!f) return; setFile(f.name); setDone(false); setErrs([]);
-    const all = parseCsv(await f.text()); const head = (all[0] || []).map((h) => h.trim());
-    const ci = head.indexOf("code"); if (ci < 0) { setRows([]); setErrs(["The first row must have a column called code."]); return; }
-    const fields = head.filter((h) => IMPORTABLE[h]); setIgnored(head.filter((h) => h && h !== "code" && !IMPORTABLE[h]));
-    const e: string[] = []; const out: Record<string, string>[] = [];
-    all.slice(1).forEach((r, i) => { const code = (r[ci] || "").trim(); if (!code) return; const o: Record<string, string> = { code };
-      for (const k of fields) { const v = (r[head.indexOf(k)] || "").trim(); if (v === "") continue; if (IMPORTABLE[k].numeric && !(Number(v.replace(",", ".")) >= 0)) { e.push("Row " + (i + 2) + " (" + code + "): " + IMPORTABLE[k].label + " \"" + v + "\" is not a number."); continue; } o[k] = v.replace(",", "."); }
-      if (Object.keys(o).length > 1) out.push(o); });
-    setErrs(e.slice(0, 15)); setRows(e.length ? [] : out);
-    if (!e.length && !out.length) setErrs(["No row has anything to change."]);
-  };
-  const apply = () => s.run(async () => {
-    const jobs: { field: string; value: string; codes: string[] }[] = []; const singles = new Map<string, Record<string, unknown>>();
-    for (const k of Object.keys(IMPORTABLE)) {
-      const by = new Map<string, string[]>(); for (const r of rows) if (r[k] !== undefined) by.set(r[k], [...(by.get(r[k]) || []), r.code]);
-      for (const [v, codes] of by) { if (codes.length > 1) jobs.push({ field: k, value: v, codes }); else singles.set(codes[0], { ...(singles.get(codes[0]) || {}), [k]: IMPORTABLE[k].numeric ? Number(v) : v }); }
-    }
-    let n = 0; const total = jobs.length + singles.size;
-    for (const j of jobs) { setProg("Saving " + ++n + " of " + total + "..."); await axApi("/products/bulk", send("POST", { codes: j.codes, field: j.field, value: IMPORTABLE[j.field].numeric ? Number(j.value) : j.value })); }
-    for (const [code, body] of singles) { setProg("Saving " + ++n + " of " + total + "..."); await axApi("/products/" + encodeURIComponent(code), send("PUT", { ...body, ..."runRateMpm" in body ? { rateSource: "confirmed" } : {} })); }
-    setProg(""); setDone(true); onDone();
-  });
-  return (
-    <Modal title="Import products from a CSV file" onClose={onClose} wide>
-      <p className="text-sm text-gray-600">Use Download CSV first, change the values in Excel, save as CSV and choose the file here. The first column must be <strong>code</strong>. Columns that can change: {Object.keys(IMPORTABLE).join(", ")}. An empty cell leaves that value as it is.</p>
-      <input type="file" accept=".csv,text/csv" aria-label="CSV file" className="mt-3 block text-sm" onChange={(e) => read(e.target.files?.[0])} />
-      <Notice>{s.err}</Notice>
-      {errs.length > 0 && <div className="mt-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{errs.map((x) => <div key={x}>{x}</div>)}</div>}
-      {file && rows.length > 0 && !done && <p className="mt-3 text-sm">{rows.length} product{rows.length === 1 ? "" : "s"} will change in {file}.{ignored.length ? " Ignored columns: " + ignored.join(", ") + "." : ""} Products that do not exist are skipped by the server without a warning.</p>}
-      {prog && <p className="mt-2 text-sm text-gray-600" role="status">{prog}</p>}
-      {done && <Notice kind="ok">Done. {rows.length} products were sent to be saved.</Notice>}
-      <div className="mt-4 flex justify-end gap-2"><Btn kind="plain" type="button" onClick={onClose}>{done ? "Close" : "Cancel"}</Btn>{!done && <Btn type="button" disabled={!rows.length || s.busy} onClick={apply}>{s.busy ? "Saving..." : "Apply changes"}</Btn>}</div>
-    </Modal>
-  );
-}

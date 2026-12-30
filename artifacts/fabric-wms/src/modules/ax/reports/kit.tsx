@@ -69,19 +69,6 @@ export function downloadText(filename: string, text: string, mime = "text/csv;ch
   const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 export const downloadCsv = (c: CsvSpec) => downloadText(c.name + "-" + saToday() + ".csv", csvText(c));
-/** A minimal CSV reader for the product import: quoted cells, commas or semicolons, CRLF. */
-export function parseCsv(src: string): string[][] {
-  const text = src.replace(/^﻿/, ""); const first = text.split(/\r?\n/)[0] || ""; const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
-  const rows: string[][] = []; let row: string[] = [], cur = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true; else if (c === sep) { row.push(cur); cur = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cur); cur = ""; if (row.some((x) => x.trim())) rows.push(row); row = []; } else cur += c;
-  }
-  row.push(cur); if (row.some((x) => x.trim())) rows.push(row);
-  return rows;
-}
-
 export function CsvButton({ spec }: { spec: CsvSpec | null }) {
   return <Btn kind="plain" type="button" disabled={!spec || !spec.rows.length} onClick={() => spec && downloadCsv(spec)}>Download CSV</Btn>;
 }

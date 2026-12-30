@@ -214,6 +214,8 @@ Done (30 December): Settings, What is missing, with a box to type each figure in
 **Trap:** decimal commas, "2,5" and "1 000". BMA's `lib/production-calc/src/show.ts` `readNumber` already handles them. `POST /products/bulk` reports the number asked for, not the number changed. Fix that.
 **Proven when:** 200 lines paste in, 3 bad ones are named, undo puts everything back.
 
+Done (30 December): one paste box (Settings, Products and What is missing) replaces the CSV import. Checked: 200 lines with 3 bad ones named, decimal commas and "1 000", nothing saved until Save, undo puts everything back and leaves what was changed since. Bulk change now reports what really changed. Not proved: a paste from their own Excel file.
+
 ### C3. Products sold by the piece (M) DECIDE question 4
 **Why:** F24. 308 tipped products. Orders, labels, stock and Sage would all be wrong.
 **Do:** `unit` is `m` or `each` (the column allows it already). Add `piece_len_cm`, read from the code ("145CM") as a suggestion for a person to accept. Order, pack, stock and price in pieces. Work out cord metres as pieces x length. Weight check in grams a piece.

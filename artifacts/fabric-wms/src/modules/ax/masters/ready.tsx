@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { Btn, Card, Notice, inputCls, useLoad } from "@/components/erp";
 import { axApi, fmtM, send } from "../shared";
+import { PasteModal } from "./paste";
 
 // How much the app knows about what it is making now. Each gap lists its busiest products, with the box to type the figure in right there.
 type Item = { code: string; name: string; dept: string; busyM: number; packaging: string; packs?: { gpm: number; packs: number; agree: boolean } | null };
@@ -50,7 +51,7 @@ function CopyRecipe({ code, onDone }: { code: string; onDone: () => void }) {
 }
 
 export default function ReadyTab() {
-  const [stamp, setStamp] = useState(0); const [open, setOpen] = useState("");
+  const [stamp, setStamp] = useState(0); const [open, setOpen] = useState(""); const [paste, setPaste] = useState(false);
   const { data, err } = useLoad<Ready>(() => axApi("/ready"), [stamp]);
   if (!data) return err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>;
   const done = () => setStamp((s) => s + 1);
@@ -80,7 +81,9 @@ export default function ReadyTab() {
           <div className="mt-2 h-2 overflow-hidden rounded bg-gray-100" role="img" aria-label={data.pct + " percent"}><div className="h-full bg-primary" style={{ width: data.pct + "%" }} /></div>
           <p className="mt-2 text-sm text-gray-600">It counts only the {data.products} product{data.products === 1 ? "" : "s"} on open orders or made in the last 90 days, busiest first.</p>
         </>)}
+        <Btn type="button" className="mt-3 min-h-[44px]" onClick={() => setPaste(true)}>Paste from Excel</Btn>
       </Card>
+      {paste && <PasteModal onClose={() => setPaste(false)} onDone={done} />}
       {data.facts.filter((f) => f.of > 0).map((f) => { const left = f.of - f.have; return (
         <Card key={f.key} className="mb-2">
           <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 px-3 py-2 text-left" aria-expanded={open === f.key} disabled={!left} onClick={() => setOpen(open === f.key ? "" : f.key)}>

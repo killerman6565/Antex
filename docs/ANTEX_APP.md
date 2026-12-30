@@ -109,6 +109,10 @@ The clock runs from a job being finished, with the next one already planned on t
 
 Settings, What is missing shows how much the app knows about the products on open orders or made in the last 90 days: grams a metre, speed, recipe, tapes across, yarn price, selling price and packaging. Each gap lists the busiest products with a box to type the figure in. Home shows one line until it reaches 90%. A speed counts when somebody typed, confirmed or measured it; "tapes across" counts when somebody changed it or pressed "1 is right". After packs have been weighed, their grams a metre is offered for one-tap accept.
 
+### Paste from Excel (30 December)
+
+Settings, Products (or What is missing), Paste from Excel. Copy the cells with their headings: code, then grams a metre, speed, tapes, price, packaging, piece length, material and kg per 100 m. Yarn prices use material and price per kg. It shows what will change and which lines cannot be used before anything is saved. The last save can be undone; a value somebody has changed since is left alone. It replaces the old CSV import (a CSV file can still be chosen).
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

@@ -515,3 +515,85 @@ export function learnedGpm(packs: number[]): { gpm: number; packs: number; agree
   return { gpm: Math.round(mid * 100) / 100, packs: last.length, agree: three.length === 3 && three.every((x) => Math.abs(x - m3) <= m3 * 0.03) };
 }
 
+// ---------------------------------------------------------------- numbers and lists pasted from Excel
+/**
+ * A number as people and Excel write it: "R 1 234,50", "1,234.50", "64,5", "(12.00)".
+ * Gives the number, null when there is nothing there, or a sentence when it cannot be read without guessing.
+ * `whole` is for counts, where "1,200" can only mean 1200.
+ */
+export function readNumber(raw: unknown, o: { whole?: boolean } = {}): number | string | null {
+  const said = String(raw ?? "").trim();
+  if (!said) return null;
+  const no = `"${said}" is not ${o.whole ? "a whole number" : "a number"}.`;
+  const done = (n: number) => (Number.isFinite(n) && (!o.whole || Number.isInteger(n)) ? n : no);
+  if (typeof raw === "number" || /^-?\d+(\.\d+)?e[+-]?\d+$/i.test(said)) return done(Number(said)); // Excel writes very small numbers with an e
+  let s = said.replace(/[\u00a0\u202f\u2009]/g, " "), sign = 1;
+  const minus = () => { if (/^[-\u2212]/.test(s)) { sign = -sign; s = s.slice(1).trim(); } };
+  if (/^\(.*\)$/.test(s)) { sign = -1; s = s.slice(1, -1).trim(); }
+  if (/-$/.test(s)) { sign = -sign; s = s.slice(0, -1).trim(); }
+  minus();
+  s = s.replace(/^(ZAR|USD|EUR|GBP|US\$|R|\$|€|£)\s*/i, "").replace(/\s*(ZAR|USD|EUR|GBP|R|€)$/i, "").replace(/^\+/, "");
+  minus();
+  const spaced = s.includes(" ");
+  if (spaced && !/^\d{1,3}( \d{3})+([.,]\d*)?$/.test(s)) return no;
+  s = s.replace(/ /g, "");
+  if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return no;
+  const grouped = (t: string, mark: string) => new RegExp("^\\d{1,3}(\\" + mark + "\\d{3})+$").test(t);
+  const marks = s.replace(/\d/g, "");
+  if (!marks) return done(sign * Number(s));
+  const last = marks[marks.length - 1], at = s.lastIndexOf(last), int = s.slice(0, at), dec = s.slice(at + 1);
+  if (marks.length > 1 && marks.split(last).length === 2) { // both kinds: the last one is the decimal mark, the other separates thousands
+    const other = marks[0];
+    return grouped(int, other) ? done(sign * Number(int.split(other).join("") + "." + dec)) : no;
+  }
+  if (marks.length > 1) return grouped(s, last) ? done(sign * Number(s.split(last).join(""))) : no;
+  if (last === "," && !spaced && dec.length === 3 && /^[1-9]\d{0,2}$/.test(int)) {
+    if (o.whole) return done(sign * Number(int + dec));
+    return `"${said}" can be read as ${int}${dec} or as ${int}.${dec}. Write it as ${int}${dec}, or with a point as ${int}.${dec}.`;
+  }
+  return done(sign * Number((int || "0") + "." + (dec || "0")));
+}
+
+/** Column headings people use, and the fact each one means. */
+export const PASTE_HEADS: Record<string, string> = {
+  code: "code", productcode: "code", product: "code", stockcode: "code", item: "code",
+  gramsametre: "pieceWeightGpm", gm: "pieceWeightGpm", gpm: "pieceWeightGpm", weight: "pieceWeightGpm", pieceweight: "pieceWeightGpm", pieceweightgpm: "pieceWeightGpm",
+  speed: "runRateMpm", mmin: "runRateMpm", metresaminute: "runRateMpm", runratempm: "runRateMpm",
+  tapes: "tapesAcross", tapesacross: "tapesAcross",
+  price: "pricePerM", pricepermetre: "pricePerM", sellingprice: "pricePerM", priceperm: "pricePerM",
+  packaging: "packaging", boxqty: "boxQty", metresperspool: "boxQty", defaultmetres: "boxQty",
+  piecelength: "pieceLenCm", piecelengthcm: "pieceLenCm", piecelencm: "pieceLenCm",
+  width: "widthMm", widthmm: "widthMm", minstock: "minStockM", minstockm: "minStockM", maxstock: "maxStockM", maxstockm: "maxStockM",
+  dept: "dept", department: "dept", route: "route",
+  material: "material", yarn: "material", materialcode: "material", kgper100m: "kgPer100m", priceperkg: "pricePerKg", rkg: "pricePerKg", rakg: "pricePerKg",
+};
+const headKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** A pasted block: tabs (straight from Excel), else semicolons, else commas. The first line names the columns. */
+export function readPaste(text: string): { rows: { line: number; cells: Record<string, string> }[]; heads: string[]; ignored: string[]; problem?: string } {
+  const none = (problem: string) => ({ rows: [], heads: [], ignored: [], problem });
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.findIndex((l) => l.trim()); if (first < 0) return none("Paste the list first.");
+  const d = lines[first].includes("\t") ? "\t" : lines[first].includes(";") ? ";" : ",";
+  const split = (l: string) => {
+    const out: string[] = []; let cur = "", quoted = false;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (quoted) { if (c === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') quoted = false; else cur += c; }
+      else if (c === '"' && !cur.trim()) { quoted = true; cur = ""; }
+      else if (c === d) { out.push(cur.trim()); cur = ""; } else cur += c;
+    }
+    out.push(cur.trim()); return out;
+  };
+  const head = split(lines[first]); const keys = head.map((h) => PASTE_HEADS[headKey(h)] || "");
+  const heads = keys.filter(Boolean);
+  if (!keys.includes("code") && !keys.includes("material")) return none("The first line must name the columns, starting with code (or material, for yarn prices).");
+  if (heads.filter((k) => k !== "code" && k !== "material").length === 0) return none("Add a column with something to change, for example grams a metre or speed.");
+  const rows = lines.slice(first + 1).map((l, i) => ({ l, line: first + i + 2 })).filter((r) => r.l.trim()).map(({ l, line }) => {
+    const c = split(l); const cells: Record<string, string> = {};
+    keys.forEach((k, i) => { if (k && c[i]) cells[k] = c[i]; });
+    return { line, cells };
+  });
+  return { rows, heads, ignored: head.filter((h, i) => h && !keys[i] && !/^(name|description)$/i.test(h)) };
+}
+

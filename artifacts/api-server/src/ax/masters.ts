@@ -36,7 +36,7 @@ router.get("/lookups", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- products
-const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
+const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, pieceLenCm: p.piece_len_cm === null || p.piece_len_cm === undefined ? null : Number(p.piece_len_cm), packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
 
 // Search by code, name, width and colour words. Each word must appear in the code or the name. A customer's remembered codes are found too.
 router.get("/products", view, async (req, res) => {
@@ -67,8 +67,8 @@ router.get("/products/:code", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-const PRODUCT_COLS: Record<string, string> = { name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
-const NUMERIC = new Set(["widthMm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
+const PRODUCT_COLS: Record<string, string> = { name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", pieceLenCm: "piece_len_cm", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
+const NUMERIC = new Set(["widthMm", "pieceLenCm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
 function productSets(b: any, v: unknown[]) {
   const sets: string[] = [];
   for (const [k, col] of Object.entries(PRODUCT_COLS)) {
@@ -132,8 +132,9 @@ router.post("/products/bulk", edit, async (req, res) => {
     const field = text(req.body && req.body.field, 30); const col = PRODUCT_COLS[field];
     if (!codes.length || !col || field === "name") throw bad("Choose products and a field.");
     const val = NUMERIC.has(field) ? num(req.body.value) : field === "makeToStock" || field === "live" ? bool(req.body.value) : text(req.body.value, 300);
-    const r = await query("UPDATE ax_products SET " + col + " = $2, updated_at = now() WHERE code = ANY($1::text[])", [codes, val]);
-    res.json({ updated: codes.length, r: r.length });
+    const theirs = field === "runRateMpm" ? ", rate_source = 'confirmed'" : field === "tapesAcross" ? ", tapes_checked = TRUE" : "";
+    const r = await query("UPDATE ax_products SET " + col + " = $2" + theirs + ", updated_at = now() WHERE code = ANY($1::text[]) RETURNING code", [codes, val]);
+    res.json({ updated: r.length, asked: codes.length });
   } catch (e) { fail(res, e); }
 });
 

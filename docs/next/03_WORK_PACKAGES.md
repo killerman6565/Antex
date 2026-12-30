@@ -263,6 +263,8 @@ Done (30 December): Settings, Customers and Products have "Match Sage codes": pa
 **Design 7.** Do not start without their template and one real example.
 **Proven when:** Antex imports one real delivery note into a test company in their Sage. Nothing less counts.
 
+Not built (30 December), on purpose: we do not have their Sage import template or an example file (question 6), and a made-up layout would only look finished.
+
 ---
 
 ## Wave D. Smaller and quicker

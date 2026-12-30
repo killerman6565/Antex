@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal, pickTarget } from "@workspace/production-calc/antex";
 import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event, perMetre } from "./util";
 import { ratesOf, countedLabel } from "./rates";

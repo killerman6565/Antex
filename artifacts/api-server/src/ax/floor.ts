@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
 import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
 import { mondayOf } from "./hr";

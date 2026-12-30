@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { tracked, added } from "./history";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, isDay, actor, event, assertDept, r1, r2, type Q, when, scopeOf } from "./util";
 import { recalcDept, loadCtx } from "./engine";

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { text, fail, bad, missing, int, actor, event, settings, settingNum, when } from "./util";
 
 // Calls for help (andon): an operator presses Call on the tablet and chooses who is needed. The call shows on the bell in the app and on the floor screen.

@@ -131,6 +131,13 @@ for (const r of reads) { const got = await call("supervisor", "GET", r.url); fou
 check("packing, tablet, stores, despatch and look-only are never sent a price or a cost", !shown.size, some([...shown]));
 check("a supervisor still sees them (so the check above is looking in the right places)", seenBySupervisor.size >= 10, "only " + seenBySupervisor.size);
 
+// ---- several reads asked in one request go through the same gates
+const together = ["/admin/audit", ...reads.filter((r) => holds("packer", r.perm) && !r.path.startsWith("/batch")).slice(0, 22).map((r) => r.url.slice(3))];
+const joined = await call("packer", "GET", "/ax/batch?" + together.map((p) => "p=" + encodeURIComponent(p)).join("&"));
+check("asked together, a read the role does not hold is still refused", joined.status === 200 && joined.body.length === together.length && joined.body[0].s === 403 && !joined.body[0].h, joined.status + " " + JSON.stringify(joined.body?.[0]));
+const inside = new Set(); found(joined.body, "together", inside);
+check("and no price or cost comes with the others", joined.status === 200 && joined.body.filter((x) => x.s === 200).length > 10 && !inside.size, some([...inside]));
+
 // ---- a supervisor of one department
 await db.query("INSERT INTO ax_user_scope (user_id, depts) VALUES ('user_supervisor', '{knitting}')");
 const weaving = await one("SELECT id AS v FROM ax_jobs WHERE dept = 'weaving' ORDER BY (status IN ('queued','planned','ready')) DESC, id LIMIT 1");

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useGetPermissions, getGetPermissionsQueryKey } from "@workspace/api-client-react";
 
 const PermissionContext = createContext({ isAdmin: false, checking: true, failed: false, refresh: () => {} });
@@ -49,17 +49,10 @@ export function AdminOnly({ children }: { children: ReactNode }) {
 type PermInfo = { roles: string[]; perms: string[]; stationId: string };
 export function usePerms() {
   const { isAdmin } = usePermissions();
-  const q = useQuery<PermInfo>({
-    queryKey: ["auth-perms"],
-    queryFn: async () => {
-      const r = await fetch("/api/auth/permissions");
-      if (!r.ok) throw new Error("Permissions could not be read");
-      const j = await r.json();
-      return { roles: j.roles || [], perms: j.perms || [], stationId: j.stationId || "" };
-    },
-    staleTime: 60_000,
-    retry: false,
-  });
+  // the same request the administrator check already makes: one call, read two ways
+  const read = useGetPermissions({ query: { queryKey: getGetPermissionsQueryKey(), staleTime: 60_000, retry: false } });
+  const raw = read.data as unknown as Partial<PermInfo> | undefined;
+  const q = { data: raw ? { roles: raw.roles || [], perms: raw.perms || [], stationId: raw.stationId || "" } : undefined, isPending: read.isPending };
   const perms = q.data?.perms || [];
   const can = (perm: string) => isAdmin || perms.includes("*") || perms.includes(perm) || perms.includes(perm.split(".")[0] + ".*");
   return { roles: q.data?.roles || [], perms, stationId: q.data?.stationId || "", can, loading: q.isPending };

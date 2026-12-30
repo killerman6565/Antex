@@ -3,7 +3,7 @@ import { sampleChangeovers } from "./changeovers";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { loadQualitySample, clearQualitySample } from "./qualityData";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { addDays, saToday } from "@workspace/production-calc/antex";
 import { fail, bad, setSetting, settings, clearSettingsCache, type Q } from "./util";

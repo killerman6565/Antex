@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm, can } from "../lib/authorization";
+import { can } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { targetGrossG, metresFromGross, weightCheck, stockState, saToday, piecesOf, metresOfPieces } from "@workspace/production-calc/antex";
 import { heldAmong, activeHold, assertNotHeld } from "./holds";
@@ -459,7 +460,7 @@ router.post("/dispatch/:id/sign", stock, async (req, res) => {
 router.get("/dispatch/:id/signed-copy", view, async (req, res) => {
   try {
     const d = (await query("SELECT signed_copy, signed_copy_name FROM ax_dispatches WHERE id = $1", [int(req.params.id)]))[0]; if (!d || !d.signed_copy) throw missing("Signed copy");
-    res.setHeader("Content-Type", "application/octet-stream"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Content-Disposition", "attachment; filename=\"" + String(d.signed_copy_name || "signed-copy").replace(/[^\w. -]/g, "_") + "\"");
+    res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Type", "application/octet-stream"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Content-Disposition", "attachment; filename=\"" + String(d.signed_copy_name || "signed-copy").replace(/[^\w. -]/g, "_") + "\"");
     res.send(Buffer.from(d.signed_copy, "base64"));
   } catch (e) { fail(res, e); }
 });

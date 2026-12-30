@@ -20,6 +20,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /admin/sample/status | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /admin/scopes | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /admin/scopes/:userId | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /batch/ | view | x | x | x | x | x | x | x | x | x | x |
 | DELETE /calendar | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /calendar | view | x | x | x | x | x | x | x | x | x | x |
 | PUT /calendar | admin | x | x |  |  |  |  |  |  |  |  |

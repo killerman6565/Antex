@@ -2,7 +2,7 @@ import { loadTargets } from "./targets";
 import { pickTarget } from "@workspace/production-calc/antex";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { fail, bad, missing, text, int, isDay, saToday, actor, event, assertDept, scopeOf } from "./util";
 
 // People: skills matrix, attendance and shift roster. Mounted at /api/ax/hr. Anyone who can see Antex can read; a supervisor (ax.plan) writes,

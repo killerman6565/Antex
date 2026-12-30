@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { matchSage, readSageList } from "@workspace/production-calc/antex";
 import { actor, bad, event, fail, text, type Q } from "./util";
 

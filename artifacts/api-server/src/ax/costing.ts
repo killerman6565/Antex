@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { metreCost, marginPct, durationMin, runMinutes, saToday, addDays } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1, perMetre } from "./util";
 import { loadCtx, rateFor, mainStep, type Ctx } from "./engine";

@@ -2,7 +2,7 @@ import { loadTargets } from "./targets";
 import { pickTarget } from "@workspace/production-calc/antex";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { text, num, fail, bad, missing, int, bool, actor, event, dayStr, mustText, saToday, r1, type Q } from "./util";
 import { activeHold, type HoldKind } from "./holds";

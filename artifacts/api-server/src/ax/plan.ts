@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";

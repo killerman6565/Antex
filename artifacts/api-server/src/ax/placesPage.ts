@@ -5,7 +5,7 @@ import { nextDocNo } from "../lib/docNumbers";
 import { saToday, metresOfPieces, piecesOf } from "@workspace/production-calc/antex";
 import { refreshClosed } from "./close";
 import { assertNotHeld } from "./holds";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { addMove, allPlaces, balances, quantityPlace } from "./places";
 import { fail, bad, missing, text, bool, actor, event, int, num, dayStr, r1, type Q } from "./util";
 

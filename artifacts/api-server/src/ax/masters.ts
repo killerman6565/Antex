@@ -2,7 +2,7 @@ import { loadTargets, targetsFor } from "./targets";
 import { Router, type IRouter } from "express";
 import { tracked, added } from "./history";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { hashPin, isValidPin } from "../lib/tabletPin";
 import { text, num, fail, bad, missing, int, bool, dayStr, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
 import { shiftOf, daysBetween, saToday, pieceLenFromText, cordCodeFromLace } from "@workspace/production-calc/antex";

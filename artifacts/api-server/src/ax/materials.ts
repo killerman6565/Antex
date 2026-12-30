@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { stockState, metresFromKg, yarnKg, daysOfCover, metreCost, addDays, saToday as saTodayCalc } from "@workspace/production-calc/antex";
 import { heldAmong, assertNotHeld } from "./holds";

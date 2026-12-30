@@ -1,7 +1,7 @@
 // Settings, Targets. Mounted at /api/ax/targets: what applies today, what was really done week by week, and setting a new target from today.
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { addDays, pickTarget, rejectPct, saDay, saToday, TARGET_KINDS, type TargetKind, type TargetRow } from "@workspace/production-calc/antex";
 import { fail, bad, text, num, bool, actor, event } from "./util";
 import { loadCtx } from "./engine";

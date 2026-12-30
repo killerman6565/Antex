@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
@@ -28,13 +28,13 @@ router.get("/export", admin, async (_req, res) => {
 router.get("/export/:table.csv", admin, async (req, res) => {
   try {
     const sql = TABLES[text(req.params.table, 30)]; if (!sql) throw bad("Unknown table.");
-    res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=antex-" + req.params.table + "-" + saToday() + ".csv");
+    res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=antex-" + req.params.table + "-" + saToday() + ".csv");
     res.send(toCsv(await query(sql)));
   } catch (e) { fail(res, e); }
 });
 // All of it in one JSON file, for a weekly copy kept on Antex's own computer.
 router.get("/export-all.json", admin, async (_req, res) => {
-  try { const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out); } catch (e) { fail(res, e); }
+  try { res.setHeader("Cache-Control", "no-store"); const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out); } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- server backups

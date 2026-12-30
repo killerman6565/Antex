@@ -2,7 +2,7 @@ import { loadTargets } from "./targets";
 import { Router, type IRouter } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf, cordLate, cordMetres, saDay } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
@@ -170,7 +170,9 @@ router.get("/", view, async (req, res) => {
       const live = ls.filter((l) => !l.cancelled);
       const stage = orderStage(ls);
       const ordered = live.reduce((s, l) => s + l.qty, 0), packed = live.reduce((s, l) => s + l.packedM, 0), produced = live.reduce((s, l) => s + l.producedM, 0);
-      return { id: o.id, no: o.no, customer: o.customer, po: o.po, due: o.due ? String(o.due).slice(0, 10) : null, source: o.source, stockOrder: o.stock_order, createdAt: o.created_at, closedAt: o.closed_at, lines: ls.length, depts: [...new Set(ls.map((l) => l.dept))], stage, risk: worstRisk(live), orderedM: r1(ordered), producedM: r1(produced), packedM: r1(packed), progressPct: ordered > 0 ? Math.min(100, Math.round((packed / ordered) * 100)) : 0, overM: r1(ls.reduce((s, l) => s + l.overM, 0)), closedShort: live.some((l) => l.closedShort), notSentM: r1(live.reduce((s, l) => s + l.notSentM, 0)), steps: (stepMap.get(o.id) || []).map((x) => ({ key: x.key, state: x.state, late: x.late && x.state !== "done" })), lateStep: (lateStepOf(stepMap.get(o.id) || []) || { key: null }).key };
+      return { id: o.id, no: o.no, customer: o.customer, po: o.po, due: o.due ? String(o.due).slice(0, 10) : null, source: o.source, stockOrder: o.stock_order, createdAt: o.created_at, closedAt: o.closed_at, lines: ls.length, depts: [...new Set(ls.map((l) => l.dept))], stage, risk: worstRisk(live), orderedM: r1(ordered), producedM: r1(produced), packedM: r1(packed), progressPct: ordered > 0 ? Math.min(100, Math.round((packed / ordered) * 100)) : 0, overM: r1(ls.reduce((s, l) => s + l.overM, 0)), closedShort: live.some((l) => l.closedShort), notSentM: r1(live.reduce((s, l) => s + l.notSentM, 0)), steps: (stepMap.get(o.id) || []).map((x) => ({ key: x.key, state: x.state, late: x.late && x.state !== "done" })), lateStep: (lateStepOf(stepMap.get(o.id) || []) || { key: null }).key,
+        // metres ordered and made in each department, for the strips on the Orders page
+        ...(text(req.query.parts) === "1" ? { byDept: Object.fromEntries([...new Set(live.map((l) => l.dept))].map((d) => { const mine = live.filter((l) => l.dept === d); return [d, [r1(mine.reduce((s, l) => s + l.qty, 0)), r1(mine.reduce((s, l) => s + l.producedM, 0))]]; })) } : {}) };
     });
     if (status === "open") out = out.filter((o) => o.stage !== "dispatched" && o.stage !== "cancelled");
     else if (status && status !== "dispatched") out = out.filter((o) => o.stage === status);
@@ -421,7 +423,7 @@ router.post("/:id/files", edit, async (req, res) => {
 router.get("/files/:fid", view, async (req, res) => {
   try {
     const f = (await query("SELECT * FROM ax_order_files WHERE id = $1", [int(req.params.fid)]))[0]; if (!f) throw missing("File");
-    res.setHeader("Content-Type", "application/octet-stream"); res.setHeader("Content-Disposition", "attachment; filename=\"" + String(f.name).replace(/[^\w. -]/g, "_") + "\""); res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Type", "application/octet-stream"); res.setHeader("Content-Disposition", "attachment; filename=\"" + String(f.name).replace(/[^\w. -]/g, "_") + "\""); res.setHeader("X-Content-Type-Options", "nosniff");
     res.send(Buffer.from(f.data, "base64"));
   } catch (e) { fail(res, e); }
 });

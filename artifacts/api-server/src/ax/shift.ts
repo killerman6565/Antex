@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { saToday, addDays, shiftWindow } from "@workspace/production-calc/antex";
 import { logger } from "../lib/logger";
 import { text, fail, bad, missing, int, dayStr, actor, event, mustText } from "./util";

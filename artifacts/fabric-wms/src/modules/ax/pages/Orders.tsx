@@ -7,8 +7,7 @@ import { isoDue } from "../orders/dates";
 import { StepTracker, STEP_KEYS, type Step } from "../orders/StepTracker";
 import { Advanced, useMode } from "../mode";
 
-type Row = { id: number; closedShort?: boolean; notSentM?: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; lines: number; depts: string[]; stage: string; risk: Risk; orderedM: number; producedM: number; packedM: number; progressPct: number; overM: number; steps?: { key: string; state: string; late: boolean }[]; lateStep?: string | null };
-type Part = { orderedM: number; producedM: number };
+type Row = { byDept?: Record<string, [number, number]>; id: number; closedShort?: boolean; notSentM?: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; lines: number; depts: string[]; stage: string; risk: Risk; orderedM: number; producedM: number; packedM: number; progressPct: number; overM: number; steps?: { key: string; state: string; late: boolean }[]; lateStep?: string | null };
 type Otif = { days: number; totalPct: number | null; orders: number; rows: { customer: string; orders: number; onTime: number; inFull: number; otif: number; otifPct: number | null }[] };
 
 // The drill-down under an order: its five steps with dates and the late one marked.
@@ -58,19 +57,11 @@ export default function Orders(_p: any) {
   const wantPast = (status === "done" || status === "all") && !lateStep;
   const qs = (extra: string) => "?x=1" + (q ? "&q=" + encodeURIComponent(q) : "") + extra;
   const narrow = (d: string) => (d ? "&dept=" + encodeURIComponent(d) : "");
-  const openPath = (d: string) => "/orders" + qs("&status=open&limit=5000" + narrow(d) + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : ""));
-  const pastPath = (d: string) => "/orders" + qs("&withTotal=1&limit=" + take + (status === "done" ? "&status=dispatched" : "") + narrow(d));
+  const openPath = (d: string) => "/orders" + qs("&parts=1&status=open&limit=5000" + narrow(d) + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : ""));
+  const pastPath = (d: string) => "/orders" + qs("&parts=1&withTotal=1&limit=" + take + (status === "done" ? "&status=dispatched" : "") + narrow(d));
   const list = useLoad<Row[]>(() => axApi(openPath(dept)), [q, dept, lateStep]);
   const past = useLoad<{ rows: Row[]; total: number }>(() => (wantPast ? axApi(pastPath(dept)) : Promise.resolve({ rows: [], total: 0 })), [q, dept, status, take, wantPast]);
-  // The list gives one total per order. For the per-department strip we ask once for each department (the server then counts only that department's lines).
   const depts = lookups?.departments || [];
-  const deptKeys = depts.map((d) => d.key).join(",");
-  const parts = useLoad<Record<string, Record<number, Part>>>(async () => {
-    const all = await Promise.all(deptKeys.split(",").filter(Boolean).map(async (k) => [k, [...(await axApi<Row[]>(openPath(k))), ...(wantPast ? (await axApi<{ rows: Row[] }>(pastPath(k))).rows : [])]] as const));
-    const out: Record<string, Record<number, Part>> = {};
-    for (const [k, rows] of all) for (const r of rows) (out[k] ||= {})[r.id] = { orderedM: r.orderedM, producedM: r.producedM };
-    return out;
-  }, [q, deptKeys, status, take, lateStep]);
 
   const rows = list.data || [];
   const tiles = useMemo(() => ({ open: rows.filter(isOpen).length, late: rows.filter((r) => isOpen(r) && r.risk === "late").length, risk: rows.filter((r) => isOpen(r) && r.risk === "at_risk").length, unplanned: rows.filter((r) => r.stage === "waiting").length }), [rows]);
@@ -123,7 +114,7 @@ export default function Orders(_p: any) {
               <td className="p-2"><StatusChip r={r} /></td>
               {adv && <td className="p-2 min-w-[11rem]">
                 {r.depts.map((k) => {
-                  const p = parts.data?.[k]?.[r.id]; const pct = p && p.orderedM > 0 ? Math.min(100, Math.round((p.producedM / p.orderedM) * 100)) : 0;
+                  const p = r.byDept?.[k]; const pct = p && p[0] > 0 ? Math.min(100, Math.round((p[1] / p[0]) * 100)) : 0;
                   return <div key={k} className="mb-1 flex items-center gap-2 text-xs"><span className="w-16 shrink-0 truncate" title={deptName(k)}>{deptName(k)}</span>
                     <span className="h-2 flex-1 overflow-hidden rounded bg-gray-200" role="progressbar" aria-label={deptName(k) + " made"} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span className="block h-full" style={{ width: pct + "%", background: deptColour(k) }} /></span>
                     <span className="w-9 text-right tabular-nums">{p ? pct + "%" : ""}</span></div>;

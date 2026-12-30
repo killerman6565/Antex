@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { readNumber, readPaste } from "@workspace/production-calc/antex";
 import { actor, bad, event, fail, type Q } from "./util";
 import { PRICE_NOW } from "./costing";

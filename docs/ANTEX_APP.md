@@ -137,6 +137,10 @@ Labels are 100 x 150 mm unless changed in Settings. A run label prints when the 
 
 Customers and products hold their Sage code. "Match Sage codes" takes Sage's list, suggests matches and saves only what a person ticks. This is the groundwork for the Sage file, which waits for their import template.
 
+### Fewer requests (30 December)
+
+A page asks for its reads in one request and is sent only what changed. Every part is checked against the person's role exactly as on its own, and prices are still left out for roles without `ax.money`.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

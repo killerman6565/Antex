@@ -2,7 +2,7 @@ import { logger } from "../lib/logger";
 import { Router, type IRouter } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { query } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm } from "./perm";
 import { text, fail, bad, missing, int, actor, event } from "./util";
 import { parseOrderText } from "./orders";
 

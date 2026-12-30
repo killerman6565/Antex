@@ -290,6 +290,8 @@ Done (30 December): `node scripts/antex/check-all.mjs` runs the types, sums, sma
 **Do:** Home gets one call. The order page's department counts come with the list, not from five more lists. Lists, settings and permissions are fetched once at sign-in, kept, and checked with an ETag. The tablet asks "what changed since" rather than the whole floor.
 **Proven when:** Home is 3 calls or fewer. The orders page is 2 or fewer. An idle tablet moves less than 1 kB a refresh.
 
+Done (30 December): reads made at the same moment go as one request (`/api/ax/batch`), each part behind its own permission; a part that has not changed comes back empty. Single reads are answered 304. Department figures come with the order list. Measured: Home 16 calls to 2, Orders 14 to 2, idle tablet about 16 kB to about 300 bytes a refresh (2 kB when something changed). The tablet checks the hash rather than asking "what changed since". Not proved: on their factory Wi-Fi.
+
 ### D4. Lists send only what the screen shows (S)
 **Do:** paging and named columns for orders, products, job costs (156 kB on two years) and speeds (439 kB).
 **Proven when:** no list call is over 40 kB on a `volume.sql` copy.

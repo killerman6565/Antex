@@ -121,6 +121,10 @@ Settings, Products, a product's "Sold by" can be The piece, with the length of o
 
 Settings, Products, "Made from" links a lace to its braided cord, with the cord used for one piece. Laces whose code is a cut length of a cord on the list are offered to accept in one go. Ordering a linked product raises a second job for the cord, linked to the first and due earlier; the plan will not start the lace before it, and a cord past its date turns the order amber with the reason. The cord job counts in the department's metres but not in the order's made, packed or sent figures. If cord is already on the shelf, cancel the cord job on the plan.
 
+### One home for each fact (30 December)
+
+Products (with their price, speed, weight, unit and what they are made from) are edited under Settings, Products; recipes under Stores, Recipes; yarn prices under Costing, Prices; reasons, targets and settings on their Settings tabs. Each change is written to the history with what it was before, under Settings, Backups and history. `scripts/antex/check-homes.mjs` fails if a second way of editing one of these appears.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

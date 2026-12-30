@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { pieceLenFromText } from "@workspace/production-calc/antex";
 import { useEffect, useRef, useState } from "react";
 import { Btn, Field, Notice, Table, inputCls, useLoad } from "@/components/erp";
@@ -124,7 +125,7 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
               <Btn kind="plain" type="button" disabled={s.busy || !(secs > 0)} onClick={() => stopwatch(600 / secs)}>{secs > 0 ? "Use " + Math.round((600 / secs) * 100) / 100 + " m/min" : "Use stopwatch speed"}</Btn>
             </div>
           </div>
-          {data.bom.length > 0 && <p className="mt-3 text-xs text-gray-500">Raw material: {data.bom.map((b) => b.name + " (" + b.kgPer100m + " kg per 100 m)").join("; ")}.</p>}
+          <p className="mt-3 text-xs text-gray-600">{data.bom.length ? "Raw material: " + data.bom.map((b) => b.name + " (" + b.kgPer100m + " kg per 100 m)").join("; ") + ". " : "No recipe yet. "}<Link href={"/materials?tab=recipes&product=" + encodeURIComponent(code)} className="font-semibold text-primary underline">{data.bom.length ? "Change the recipe" : "Add the recipe"}</Link></p>
           <div className="mt-4 flex justify-end gap-2"><Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : "Save"}</Btn></div>
         </>
       )}

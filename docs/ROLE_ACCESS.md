@@ -49,7 +49,6 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /care/machines/:code/history | view | x | x | x | x | x | x | x | x | x | x |
 | GET /care/overview | view | x | x | x | x | x | x | x | x | x | x |
 | GET /care/reasons | view | x | x | x | x | x | x | x | x | x | x |
-| PUT /care/reasons/:id | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /care/repeat | view | x | x | x | x | x | x | x | x | x | x |
 | GET /care/services | view | x | x | x | x | x | x | x | x | x | x |
 | POST /care/services | edit | x |  | x | x | x |  |  |  |  |  |
@@ -219,7 +218,6 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /products | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /products/:code | view | x | x | x | x | x | x | x | x | x | x |
 | PUT /products/:code | edit | x |  | x | x | x |  |  |  |  |  |
-| PUT /products/:code/bom | edit | x |  | x | x | x |  |  |  |  |  |
 | POST /products/:code/rate | edit | x |  | x | x | x |  |  |  |  |  |
 | POST /products/bulk | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /products/made-from-suggestions | view | x | x | x | x | x | x | x | x | x | x |

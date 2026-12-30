@@ -1,5 +1,6 @@
 import { loadTargets, targetsFor } from "./targets";
 import { Router, type IRouter } from "express";
+import { tracked, added } from "./history";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, isValidPin } from "../lib/tabletPin";
@@ -140,7 +141,7 @@ router.post("/products", edit, async (req, res) => {
     res.status(201).json({ code });
   } catch (e) { fail(res, e); }
 });
-router.put("/products/:code", edit, async (req, res) => {
+router.put("/products/:code", edit, tracked("Product", "ax_products", "code", (req) => req.params.code), async (req, res) => {
   try {
     if (req.body && "madeFrom" in req.body) req.body.madeFrom = await checkMadeFrom(String(req.params.code), text(req.body.madeFrom, 60));
     const v: unknown[] = [req.params.code]; const sets = productSets(req.body || {}, v);
@@ -152,7 +153,7 @@ router.put("/products/:code", edit, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 // The stopwatch: the time for the first 10 metres gives the speed. It becomes the product's speed until enough measured runs replace it.
-router.post("/products/:code/rate", edit, async (req, res) => {
+router.post("/products/:code/rate", edit, tracked("Product", "ax_products", "code", (req) => req.params.code), async (req, res) => {
   try {
     const rate = num(req.body && req.body.ratePerHead); if (!rate || rate <= 0) throw bad("A speed in metres per minute is required.");
     const r = await query("UPDATE ax_products SET run_rate_mpm = $2, rate_source = 'stopwatch', updated_at = now() WHERE code = $1 RETURNING code", [req.params.code, rate]);
@@ -161,14 +162,6 @@ router.post("/products/:code/rate", edit, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 // Which raw materials a product uses (kg per 100 m). Optional; it lets a plan be checked against stock.
-router.put("/products/:code/bom", edit, async (req, res) => {
-  try {
-    const lines: any[] = Array.isArray(req.body && req.body.lines) ? req.body.lines : [];
-    await query("DELETE FROM ax_bom WHERE product_code = $1", [req.params.code]);
-    for (const l of lines) { const kg = num(l.kgPer100m); if (text(l.code) && kg !== null && kg > 0) await query("INSERT INTO ax_bom (product_code, material_code, kg_per_100m) VALUES ($1,$2,$3) ON CONFLICT (product_code, material_code) DO UPDATE SET kg_per_100m = EXCLUDED.kg_per_100m", [req.params.code, text(l.code, 60), kg]); }
-    res.json({ ok: true });
-  } catch (e) { fail(res, e); }
-});
 // Set one value on many products in one go (a run speed for every 25 mm twill, say).
 router.post("/products/bulk", edit, async (req, res) => {
   try {
@@ -180,6 +173,7 @@ router.post("/products/bulk", edit, async (req, res) => {
     if (field === "unit" || field === "pieceLenCm") await checkUnit(codes, { [field]: req.body.value });
     const theirs = field === "runRateMpm" ? ", rate_source = 'confirmed'" : field === "tapesAcross" ? ", tapes_checked = TRUE" : "";
     const r = await query("UPDATE ax_products SET " + col + " = $2" + theirs + ", updated_at = now() WHERE code = ANY($1::text[]) RETURNING code", [codes, val]);
+    if (r.length) await event("settings", actor(req), r.length + " product" + (r.length === 1 ? "" : "s") + ": " + col.replace(/_/g, " ") + " set to " + (val === null || val === "" ? "nothing" : String(val).slice(0, 60)));
     res.json({ updated: r.length, asked: codes.length });
   } catch (e) { fail(res, e); }
 });
@@ -190,10 +184,11 @@ router.post("/machines", admin, async (req, res) => {
   try {
     const b = req.body || {}; const code = text(b.code, 40); if (!code || !text(b.dept)) throw bad("A code and a department are required.");
     await query("INSERT INTO ax_machines (code, name, dept, grp, kind, make, heads, notes, sort, in_rate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT coalesce(max(sort),0)+1 FROM ax_machines),$9)", [code, text(b.name, 120) || code, text(b.dept, 30), text(b.grp, 30), text(b.kind, 20) || "production", text(b.make, 80), Math.max(1, int(b.heads, 1)), text(b.notes, 300), bool(b.inRate)]);
+    await added(req, "Machine", code);
     res.status(201).json({ code });
   } catch (e) { fail(res, e); }
 });
-router.put("/machines/:code", admin, async (req, res) => {
+router.put("/machines/:code", admin, tracked("Machine", "ax_machines", "code", (req) => req.params.code), async (req, res) => {
   try {
     const b = req.body || {}; const sets: string[] = []; const v: unknown[] = [req.params.code];
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
@@ -254,7 +249,7 @@ router.delete("/calendar", admin, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-router.put("/departments/:key", admin, async (req, res) => {
+router.put("/departments/:key", admin, tracked("Department", "ax_departments", "key", (req) => req.params.key), async (req, res) => {
   try {
     const b = req.body || {}; const sets: string[] = []; const v: unknown[] = [req.params.key];
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
@@ -271,7 +266,7 @@ router.put("/departments/:key", admin, async (req, res) => {
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
-router.put("/routes/:key", admin, async (req, res) => {
+router.put("/routes/:key", admin, tracked("Route", "ax_routes", "key", (req) => req.params.key), async (req, res) => {
   try {
     const steps = req.body && req.body.steps; if (!Array.isArray(steps) || !steps.length) throw bad("A route needs at least one step.");
     const clean = steps.map((s: any) => ({ key: text(s.key, 30), name: text(s.name, 80), group: text(s.group, 30), kind: ["prep", "main", "post", "pack"].includes(s.kind) ? s.kind : "post", optional: !!s.optional }));
@@ -285,10 +280,11 @@ router.post("/packaging", admin, async (req, res) => {
   try {
     const b = req.body || {}; const key = text(b.key, 30).toLowerCase().replace(/\s+/g, "_"); if (!key || !text(b.name)) throw bad("A key and a name are required.");
     await query("INSERT INTO ax_packaging (key, name, tare_g, default_m, can_hold, sort) VALUES ($1,$2,$3,$4,$5,(SELECT coalesce(max(sort),0)+1 FROM ax_packaging))", [key, text(b.name, 60), num(b.tareG) || 0, num(b.defaultM) || 0, bool(b.canHold)]);
+    await added(req, "Packaging", key);
     res.status(201).json({ key });
   } catch (e) { fail(res, e); }
 });
-router.put("/packaging/:key", admin, async (req, res) => {
+router.put("/packaging/:key", admin, tracked("Packaging", "ax_packaging", "key", (req) => req.params.key), async (req, res) => {
   try {
     const b = req.body || {};
     const r = await query("UPDATE ax_packaging SET name = coalesce(nullif($2,''), name), tare_g = coalesce($3, tare_g), default_m = coalesce($4, default_m), can_hold = coalesce($5, can_hold), est = coalesce($6, est) WHERE key = $1 RETURNING key", [req.params.key, text(b.name, 60), num(b.tareG), num(b.defaultM), "canHold" in b ? bool(b.canHold) : null, "est" in b ? bool(b.est) : null]);
@@ -298,22 +294,28 @@ router.put("/packaging/:key", admin, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- reasons
-router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", active, sort, (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons ORDER BY kind, sort, name")); } catch (e) { fail(res, e); } });
+router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", planned, active, sort, (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons ORDER BY kind, sort, name")); } catch (e) { fail(res, e); } });
 router.post("/reasons", admin, async (req, res) => {
   try {
     const b = req.body || {}; const kind = text(b.kind, 10); if (!["stop", "reject", "waste", "changeover"].includes(kind) || !text(b.name)) throw bad("A kind (stop, reject, waste or changeover) and a name are required.");
-    const r = await query("INSERT INTO ax_reasons (kind, dept, name, off_standard, sort) VALUES ($1,$2,$3,$4,(SELECT coalesce(max(sort),0)+1 FROM ax_reasons)) RETURNING id", [kind, text(b.dept, 30), text(b.name, 80), bool(b.offStandard)]);
+    const r = await query("INSERT INTO ax_reasons (kind, dept, name, off_standard, planned, sort) VALUES ($1,$2,$3,$4,$5,(SELECT coalesce(max(sort),0)+1 FROM ax_reasons)) RETURNING id", [kind, text(b.dept, 30), text(b.name, 80), bool(b.offStandard), kind === "stop" && bool(b.planned)]);
+    await added(req, "Reason", kind + ", " + text(b.name, 80));
     res.status(201).json({ id: r[0].id });
   } catch (e) { fail(res, e); }
 });
-router.put("/reasons/:id", admin, async (req, res) => {
+router.put("/reasons/:id", admin, tracked("Reason", "ax_reasons", "id", (req) => req.params.id), async (req, res) => {
   try {
     const b = req.body || {};
-    const r = await query("UPDATE ax_reasons SET name = coalesce(nullif($2,''), name), dept = coalesce($3, dept), off_standard = coalesce($4, off_standard), active = coalesce($5, active) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 80), "dept" in b ? text(b.dept, 30) : null, "offStandard" in b ? bool(b.offStandard) : null, "active" in b ? bool(b.active) : null]);
+    const r = await query("UPDATE ax_reasons SET name = coalesce(nullif($2,''), name), dept = coalesce($3, dept), off_standard = coalesce($4, off_standard), active = coalesce($5, active), planned = CASE WHEN kind = 'stop' THEN coalesce($6, planned) ELSE planned END WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 80), "dept" in b ? text(b.dept, 30) : null, "offStandard" in b ? bool(b.offStandard) : null, "active" in b ? bool(b.active) : null, "planned" in b ? bool(b.planned) : null]);
     if (!r.length) throw missing("Reason");
     if (Array.isArray(b.depts)) { // department tags for a reject reason: which departments see it on the tablet
       const name = (await query("SELECT name, kind FROM ax_reasons WHERE id = $1", [int(req.params.id)]))[0];
-      if (name && name.kind === "reject") { await query("DELETE FROM ax_reason_tags WHERE name = $1", [name.name]); for (const d of [...new Set(b.depts.map((x: unknown) => text(x, 30)).filter(Boolean))]) await query("INSERT INTO ax_reason_tags (name, dept) VALUES ($1,$2) ON CONFLICT DO NOTHING", [name.name, d]); }
+      if (name && name.kind === "reject") {
+        const was = (await query("SELECT dept FROM ax_reason_tags WHERE name = $1 ORDER BY dept", [name.name])).map((r: any) => r.dept).join(", ");
+        const now = [...new Set<string>(b.depts.map((x: unknown) => text(x, 30)).filter(Boolean))].sort();
+        await query("DELETE FROM ax_reason_tags WHERE name = $1", [name.name]); for (const d of now) await query("INSERT INTO ax_reason_tags (name, dept) VALUES ($1,$2) ON CONFLICT DO NOTHING", [name.name, d]);
+        if (was !== now.join(", ")) await event("settings", actor(req), "Reject reason " + name.name + " shown in: " + (was || "everywhere") + " to " + (now.join(", ") || "everywhere"));
+      }
     }
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
@@ -330,10 +332,11 @@ router.post("/people", admin, async (req, res) => {
   try {
     const b = req.body || {}; const clock = text(b.clock, 12); if (!clock || !text(b.name)) throw bad("A clock number and a name are required.");
     await query("INSERT INTO ax_people (clock, name, dept, shift, role) VALUES ($1,$2,$3,$4,$5)", [clock, text(b.name, 80), text(b.dept, 30), text(b.shift, 20), text(b.role, 20) || "operator"]);
+    await added(req, "Person", clock);
     res.status(201).json({ clock });
   } catch (e) { fail(res, e); }
 });
-router.put("/people/:clock", edit, async (req, res) => {
+router.put("/people/:clock", edit, tracked("Person", "ax_people", "clock", (req) => req.params.clock), async (req, res) => {
   try {
     const b = req.body || {};
     const r = await query("UPDATE ax_people SET name = coalesce(nullif($2,''), name), dept = coalesce($3, dept), shift = coalesce($4, shift), role = coalesce(nullif($5,''), role), lang = coalesce(nullif($6,''), lang), active = coalesce($7, active), pin_hash = CASE WHEN $8::boolean THEN '' ELSE pin_hash END WHERE clock = $1 RETURNING clock",
@@ -348,6 +351,7 @@ router.post("/people/:clock/pin", edit, async (req, res) => {
     const pin = text(req.body && req.body.pin, 4); if (!isValidPin(pin)) throw bad("A PIN is exactly four digits.");
     const r = await query("UPDATE ax_people SET pin_hash = $2 WHERE clock = $1 RETURNING clock", [req.params.clock, hashPin(pin)]);
     if (!r.length) throw missing("Person");
+    await event("settings", actor(req), "Person " + req.params.clock + ": PIN set");
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -363,10 +367,11 @@ router.post("/customers", edit, async (req, res) => {
   try {
     const name = text(req.body && req.body.name, 120); if (!name) throw bad("A name is required.");
     const r = await query("INSERT INTO ax_customers (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET active = TRUE RETURNING id", [name]);
+    await added(req, "Customer", name);
     res.status(201).json({ id: r[0].id, name });
   } catch (e) { fail(res, e); }
 });
-router.put("/customers/:id", edit, async (req, res) => {
+router.put("/customers/:id", edit, tracked("Customer", "ax_customers", "id", (req) => req.params.id), async (req, res) => {
   try {
     const b = req.body || {};
     const r = await query("UPDATE ax_customers SET name = coalesce(nullif($2,''), name), active = coalesce($3, active), codes = coalesce($4::jsonb, codes) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 120), "active" in b ? bool(b.active) : null, b.codes && typeof b.codes === "object" ? JSON.stringify(b.codes) : null]);
@@ -377,7 +382,7 @@ router.put("/customers/:id", edit, async (req, res) => {
 
 // ---------------------------------------------------------------- checklists and settings
 router.get("/checklists", view, async (_req, res) => { try { res.json(await query("SELECT code, text, dept, scope, trigger, times, parameters FROM ax_checklist_defs ORDER BY dept, code")); } catch (e) { fail(res, e); } });
-router.put("/checklists/:code", admin, async (req, res) => {
+router.put("/checklists/:code", admin, tracked("Checklist", "ax_checklist_defs", "code", (req) => req.params.code), async (req, res) => {
   try {
     const b = req.body || {};
     const r = await query("UPDATE ax_checklist_defs SET dept = coalesce($2, dept), scope = coalesce(nullif($3,''), scope), trigger = coalesce(nullif($4,''), trigger), times = coalesce($5::jsonb, times), parameters = coalesce($6::jsonb, parameters), text = coalesce(nullif($7,''), text) WHERE code = $1 RETURNING code",
@@ -387,7 +392,7 @@ router.put("/checklists/:code", admin, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 router.get("/settings", view, async (_req, res) => { try { res.json(await settings()); } catch (e) { fail(res, e); } });
-router.put("/settings/:key", admin, async (req, res) => {
+router.put("/settings/:key", admin, tracked("Setting", "ax_settings", "key", (req) => req.params.key), async (req, res) => {
   try {
     const key = text(req.params.key, 40); const known = await settings();
     if (!(key in known)) throw bad("Unknown setting.");

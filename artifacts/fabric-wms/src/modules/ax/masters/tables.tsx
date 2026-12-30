@@ -189,39 +189,41 @@ function AddPackaging({ onClose, onSaved }: { onClose: () => void; onSaved: () =
 }
 
 // ---------------------------------------------------------------- reasons (stop, reject and waste)
-type Reason = { id: number; kind: "stop" | "reject" | "waste" | "changeover"; dept: string; name: string; offStandard: boolean; active: boolean };
+type Reason = { id: number; kind: "stop" | "reject" | "waste" | "changeover"; dept: string; name: string; offStandard: boolean; planned: boolean; active: boolean };
 const KIND_WORD = { stop: "Stop reasons", reject: "Reject reasons", waste: "Waste reasons", changeover: "Changeover reasons" };
 export function Reasons({ lk, reloadLk }: Props) {
-  const { data, err, reload } = useLoad<Reason[]>(() => axApi("/reasons"), []); const [kind, setKind] = useState<Reason["kind"]>("stop"); const [name, setName] = useState(""); const [dept, setDept] = useState(""); const [off, setOff] = useState(false); const s = useSaver();
+  const { data, err, reload } = useLoad<Reason[]>(() => axApi("/reasons"), []); const [kind, setKind] = useState<Reason["kind"]>("stop"); const [name, setName] = useState(""); const [dept, setDept] = useState(""); const [off, setOff] = useState(false); const [planned, setPlanned] = useState(false); const s = useSaver();
   const done = () => { reload(); reloadLk(); };
-  const add = () => s.run(async () => { if (!name.trim()) throw new Error("Type the name of the reason."); await axApi("/reasons", send("POST", { kind, name: name.trim(), dept, offStandard: off })); setName(""); setOff(false); done(); });
+  const add = () => s.run(async () => { if (!name.trim()) throw new Error("Type the name of the reason."); await axApi("/reasons", send("POST", { kind, name: name.trim(), dept, offStandard: off, planned })); setName(""); setOff(false); setPlanned(false); done(); });
   return (
     <div>
       <div className="mb-3 inline-flex gap-1" role="group" aria-label="Kind of reason">{(Object.keys(KIND_WORD) as Reason["kind"][]).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={"rounded-md border px-3 py-1.5 text-sm font-medium " + (kind === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{KIND_WORD[k]}</button>)}</div>
-      <p className="mb-3 text-sm text-gray-600">{kind === "stop" ? "Off-standard stops (a power cut, a management stop) are not counted against uptime." : "Shown as choices on the tablet. Leave the department empty to show a reason in every department."}</p>
+      <p className="mb-3 text-sm text-gray-600">{kind === "stop" ? "Off-standard stops (a power cut, a management stop) are not counted against uptime. Planned stops (a service, a changeover) are shown apart from breakdowns." : "Shown as choices on the tablet. Leave the department empty to show a reason in every department."}</p>
       <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <Field label="New reason" className="w-64"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Department" className="w-44"><select className={inputCls} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></Field>
         {kind === "stop" && <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} />Off standard</label>}
+        {kind === "stop" && <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} />Planned</label>}
         <Btn type="button" disabled={s.busy} onClick={add}>{s.busy ? "Adding..." : "Add"}</Btn>
       </div>
       <Notice>{err || s.err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
-        <Table head={["Reason", "Department", kind === "stop" ? "Off standard" : "", ...(kind === "reject" ? ["Shown on the tablet in"] : []), "Active", ""]} empty="No reasons of this kind.">
-          {(data || []).filter((r) => r.kind === kind).map((r) => <ReasonRow key={r.id + r.name + r.active + r.dept + r.offStandard} r={r} lk={lk} onSaved={done} />)}
+        <Table head={["Reason", "Department", kind === "stop" ? "Off standard" : "", ...(kind === "stop" ? ["Planned"] : []), ...(kind === "reject" ? ["Shown on the tablet in"] : []), "Active", ""]} empty="No reasons of this kind.">
+          {(data || []).filter((r) => r.kind === kind).map((r) => <ReasonRow key={r.id + r.name + r.active + r.dept + r.offStandard + r.planned} r={r} lk={lk} onSaved={done} />)}
         </Table>
       )}
     </div>
   );
 }
 function ReasonRow({ r, lk, onSaved }: { r: Reason; lk: Lookups; onSaved: () => void }) {
-  const [f, setF] = useState({ name: r.name, dept: r.dept, offStandard: r.offStandard, active: r.active, depts: (r as Reason & { depts?: string[] }).depts || [] }); const s = useSaver();
-  const save = () => s.run(async () => { if (!f.name.trim()) throw new Error("A reason needs a name."); await axApi("/reasons/" + r.id, send("PUT", { name: f.name.trim(), dept: f.dept, offStandard: f.offStandard, active: f.active, ...(r.kind === "reject" ? { depts: f.depts } : {}) })); onSaved(); });
+  const [f, setF] = useState({ name: r.name, dept: r.dept, offStandard: r.offStandard, planned: r.planned, active: r.active, depts: (r as Reason & { depts?: string[] }).depts || [] }); const s = useSaver();
+  const save = () => s.run(async () => { if (!f.name.trim()) throw new Error("A reason needs a name."); await axApi("/reasons/" + r.id, send("PUT", { name: f.name.trim(), dept: f.dept, offStandard: f.offStandard, planned: f.planned, active: f.active, ...(r.kind === "reject" ? { depts: f.depts } : {}) })); onSaved(); });
   return (
     <tr className={"border-t border-gray-100 " + (r.active ? "" : "text-muted-foreground")}>
       <td className={td}><input aria-label="Reason" className={inputCls + " !w-56"} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />{s.err && <div className="text-xs text-red-700" role="alert">{s.err}</div>}</td>
       <td className={td}><select aria-label={"Department for " + r.name} className={inputCls + " !w-40"} value={f.dept} onChange={(e) => setF({ ...f, dept: e.target.value })}><option value="">All departments</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></td>
       <td className={td}>{r.kind === "stop" && <input type="checkbox" aria-label={"Off standard: " + r.name} checked={f.offStandard} onChange={(e) => setF({ ...f, offStandard: e.target.checked })} />}</td>
+      {r.kind === "stop" && <td className={td}><input type="checkbox" aria-label={"Planned: " + r.name} checked={f.planned} onChange={(e) => setF({ ...f, planned: e.target.checked })} /></td>}
       {r.kind === "reject" && <td className={td}><div className="flex flex-wrap gap-2 text-xs">{lk.departments.map((d) => <label key={d.key} className="flex items-center gap-1"><input type="checkbox" aria-label={d.name + " uses " + r.name} checked={f.depts.includes(d.key)} onChange={(e) => setF({ ...f, depts: e.target.checked ? [...f.depts, d.key] : f.depts.filter((x) => x !== d.key) })} />{d.name}</label>)}</div></td>}
       <td className={td}><input type="checkbox" aria-label={"Active: " + r.name} checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /></td>
       <td className={td}><Btn kind="plain" type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : "Save"}</Btn></td>

@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { tracked, added } from "./history";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
@@ -30,16 +31,14 @@ router.post("/failure-modes", admin, async (req, res) => {
     const grp = text(req.body && req.body.grp, 12), name = text(req.body && req.body.name, 80); if (!name) throw bad("Give the failure mode a name.");
     if (!["", "knit", "weave", "braid", "warp", "wind"].includes(grp)) throw bad("Choose a machine type from the list.");
     const r = await query("INSERT INTO ax_failure_modes (grp, name, sort) VALUES ($1,$2,50) ON CONFLICT (grp, name) DO UPDATE SET active = TRUE RETURNING id", [grp, name]);
+    await added(req, "Failure mode", name);
     res.status(201).json({ id: r[0].id });
   } catch (e) { fail(res, e); }
 });
-router.put("/failure-modes/:id", admin, async (req, res) => {
+router.put("/failure-modes/:id", admin, tracked("Failure mode", "ax_failure_modes", "id", (req) => req.params.id), async (req, res) => {
   try { const u = await query("UPDATE ax_failure_modes SET active = $2 WHERE id = $1 RETURNING id", [int(req.params.id), bool(req.body && req.body.active)]); if (!u.length) throw missing("Failure mode"); res.json({ ok: true }); } catch (e) { fail(res, e); }
 });
 router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, name, dept, planned, off_standard AS \"offStandard\", active FROM ax_reasons WHERE kind = 'stop' ORDER BY sort, name")); } catch (e) { fail(res, e); } });
-router.put("/reasons/:id", admin, async (req, res) => {
-  try { const u = await query("UPDATE ax_reasons SET planned = $2 WHERE id = $1 AND kind = 'stop' RETURNING id", [int(req.params.id), bool(req.body && req.body.planned)]); if (!u.length) throw missing("Stop reason"); res.json({ ok: true }); } catch (e) { fail(res, e); }
-});
 
 // ---------------------------------------------------------------- breakdowns
 const BD_SQL = `SELECT b.id, b.machine, b.dept, b.stop_id AS "stopId", b.failure_mode AS "failureMode", b.description, b.reported_by AS "reportedBy", b.fixed_by AS "fixedBy", b.started_at AS "startedAt", b.ended_at AS "endedAt",

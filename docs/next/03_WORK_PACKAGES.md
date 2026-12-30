@@ -236,6 +236,8 @@ Done (30 December): a product can be "made from" a cord (Settings, Products; 267
 **Do:** close the second editor for recipes, prices and reasons. Turn the old place into a link. Every setting change goes to the history. Delete settings that nothing reads.
 **Proven when:** a script lists each fact and the routes that write it, and every fact has one.
 
+Done (30 December): `scripts/antex/check-homes.mjs` lists each fact (product figures, recipe, yarn price, reasons, settings, targets), where it is edited and every route that writes it, and fails if another appears. Removed: the second recipe route and the second reason route (the "planned stop" tick is now on Settings, Reasons). The recipe is still edited under Stores, Recipes, where the stock controller works, with a link from the product in Settings. Every change to a setting, list, machine, person or price is now in the history with old and new values. No setting was found that nothing reads. Still without a screen: the two tool-call escalation times (callEscalateMin1 and 2).
+
 ### C6. Checks that record a number (S)
 **Why:** F34. Stretch is the measure of elastic.
 **Do:** a check can ask for a number with a low and a high limit, by product where it differs (stretch %, recovery %, width in mm, grams a metre). Out of limits asks for a second reading, then offers a hold. Remove the header row that was loaded as a check. The drawcord check does not belong on a knitting machine.

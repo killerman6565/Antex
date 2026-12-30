@@ -8,7 +8,9 @@ import { TLANGS, type TFn, type TLang } from "./tabletText";
 export type Operator = { clock: string; name: string; label: string; lang: TLang };
 export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; tapesAcross?: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
 export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
-export type Tile = { metresToday?: number; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; running: TileJob[]; stops: TileStop[]; next: TileJob[]; rejects?: { weekKg: number; capKg: number | null; targetPct: number | null } };
+/** The changeover clock: minutes are working minutes, worked out by the server. */
+export type Changeover = { id: number; toJob: number; toNo: string; going: boolean; setupAt: string | null; minutes: number; target: number | null; late: boolean; reason: string; restart: boolean };
+export type Tile = { metresToday?: number; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; changeover?: Changeover | null; running: TileJob[]; stops: TileStop[]; next: TileJob[]; rejects?: { weekKg: number; capKg: number | null; targetPct: number | null } };
 
 export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang; setLang?: (l: TLang) => void }>(null as any);
 export const useTab = () => useContext(Ctx);

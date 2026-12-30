@@ -93,11 +93,13 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /dispatch/order/:orderId | view | x | x | x | x | x | x | x | x | x | x |
 | GET /dispatch/ready-orders | view | x | x | x | x | x | x | x | x | x | x |
 | GET /finished/summary | view | x | x | x | x | x | x | x | x | x | x |
+| POST /floor/changeovers/:id/reason | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/checklists/:code | floor | x |  |  | x |  | x | x | x | x |  |
 | GET /floor/checklists/due | view | x | x | x | x | x | x | x | x | x | x |
 | POST /floor/jobs/:id/finish | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/jobs/:id/output | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/jobs/:id/setup | floor | x |  |  | x |  | x | x | x | x |  |
+| POST /floor/jobs/:id/setup-start | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/jobs/:id/start | floor | x |  |  | x |  | x | x | x | x |  |
 | GET /floor/jobs/:id/yarn | view | x | x | x | x | x | x | x | x | x | x |
 | POST /floor/language | view | x | x | x | x | x | x | x | x | x | x |
@@ -267,6 +269,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /reasons | view | x | x | x | x | x | x | x | x | x | x |
 | POST /reasons | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /reasons/:id | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /reports/changeovers | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/heads | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/home | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/lost-time | view | x | x | x | x | x | x | x | x | x | x |

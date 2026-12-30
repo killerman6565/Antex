@@ -12,6 +12,7 @@ import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
 import { tiles } from "./floor";
 import { jobOut } from "./plan";
+import { changeoverReport } from "./changeovers";
 
 // Reports and the numbers behind the dashboards and the factory-floor screens. Everything is worked out from what the tablets recorded.
 // Time is working time: only the hours a department works count (see departments), so a job left open overnight does not look like a night of production. Mounted at /api/ax/reports, /api/ax/tv and /api/ax/home.
@@ -83,6 +84,7 @@ export async function lostReport(ctx: Ctx, w: { lo: number; hi: number; from: st
     byDept: [...byD.entries()].map(([k, d]) => ({ dept: k, name: (ctx.depts.get(k) as any)?.name || k, minutes: Math.round(d.m), cost: d.costed ? Math.round(d.cost) : null })),
     note: "Rand is worked out over " + counted + " only" + (uncostedMin ? "; " + Math.round(uncostedMin) + " minutes on " + uncosted.size + " other machines have no minute rate" : "") + ". The yearly figure is this period's cost scaled to a year, an estimate that gets better with more weeks of data." };
 }
+router.get("/changeovers", view, async (req, res) => { try { res.json(await changeoverReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 router.get("/lost-time", view, async (req, res) => { try { res.json(await lostReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 
 /** Metres and kg made by department, and rejects while running and at set-up. Metres with no weight are counted but give no kg. */
@@ -286,7 +288,7 @@ router.get("/home", view, async (_req, res) => {
     await freshen();
     const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
     const week = span({}); const today = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
-    const [jobs, t, up, lost, rej, packed, fin, orders, low, drafts, longStops] = await Promise.all([
+    const [jobs, t, up, lost, rej, packed, fin, orders, low, drafts, longStops, chg] = await Promise.all([
       query("SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.status IN ('queued','draft','planned','ready','running','stopped') AND j.kind = 'main'"),
       tiles("", "", ctx), uptimeReport(ctx, week), lostReport(ctx, week),
       query("SELECT coalesce(sum(kg),0)::float AS kg, count(*)::int AS n FROM ax_rejects WHERE at >= to_timestamp($1/1000.0)", [week.lo]),
@@ -296,6 +298,7 @@ router.get("/home", view, async (_req, res) => {
       query("SELECT count(*)::int AS n FROM ax_materials m WHERE m.active AND m.min_qty > 0 AND coalesce((SELECT sum(qty) FROM ax_mat_lots l WHERE l.material_code = m.code AND l.status = 'in_stock'),0) < m.min_qty"),
       query("SELECT dept, count(*)::int AS n FROM ax_jobs WHERE status = 'draft' AND kind = 'main' GROUP BY dept"),
       query("SELECT machine, reason, started_at FROM ax_stops WHERE ended_at IS NULL AND scope = 'machine' ORDER BY started_at LIMIT 10"),
+      query("SELECT count(*)::int AS n, round(avg(total_min))::int AS avg, round(avg(target_min))::int AS target FROM ax_changeovers WHERE size <> 'restart' AND first_good_at >= to_timestamp($1/1000.0)", [new Date(mondayOf(saToday()) + "T00:00:00+02:00").getTime()]),
     ]);
     const out = jobs.map((j: any) => jobOut(j, pack, buf));
     const late = out.filter((j) => j.risk === "late"), risky = out.filter((j) => j.risk === "at_risk");
@@ -303,7 +306,7 @@ router.get("/home", view, async (_req, res) => {
       orders: { total: orders[0].total, jobsOpen: out.length, unplanned: out.filter((j) => j.status === "queued").length, late: late.length, atRisk: risky.length },
       machines: { total: t.length, running: t.filter((m: any) => m.state === "running").length, stopped: t.filter((m: any) => m.state === "stopped").length, paused: t.filter((m: any) => m.state === "paused").length, down: t.filter((m: any) => m.state === "down").length, idle: t.filter((m: any) => m.state === "idle").length },
       uptime: { pct: up.total.uptimePct, target: up.total.target, warn: up.total.warn, depts: up.depts.map((d) => ({ dept: d.dept, name: d.name, pct: d.uptimePct, target: d.target })) },
-      lost: { minutes: lost.totalMin, cost: lost.totalCost, top: lost.pareto.slice(0, 3) },
+      lost: { minutes: lost.totalMin, cost: lost.totalCost, top: lost.pareto.slice(0, 3) }, changeovers: chg[0],
       rejects: { kgWeek: r2(rej[0].kg), entries: rej[0].n }, packedToday: { metres: r1(packed[0].m), units: packed[0].units }, finished: fin[0], rawBelowMin: low[0].n, drafts,
       attention: { late: late.slice(0, 6).map((j) => ({ no: j.no, orderNo: j.orderNo, customer: j.customer, product: j.productCode, due: j.due, machine: j.machine, plannedEnd: j.plannedEnd })), stops: longStops.map((s: any) => ({ machine: s.machine, reason: s.reason, minutes: mins(s.started_at) })).filter((s: any) => s.minutes >= 10) } });
   } catch (e) { fail(res, e); }

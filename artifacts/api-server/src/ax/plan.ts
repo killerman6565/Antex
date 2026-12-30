@@ -39,7 +39,9 @@ router.get("/board", view, async (req, res) => {
     const jobs = [...rows, ...recentDone].map((r: any) => jobOut(r, pack, buf));
     // planned stops (services, shutdowns) the board draws as their own tile; the planner already works around them (engine.ts)
     const blocks = await query("SELECT id, machine, starts_at AS \"startsAt\", ends_at AS \"endsAt\", kind, note, service_id AS \"serviceId\" FROM ax_blocks WHERE ends_at > now() - interval '2 days' AND machine = ANY($1::text[]) ORDER BY starts_at", [mach.map((m: any) => m.code)]);
-    res.json({ blocks,
+    // the changeovers that happened or are happening, drawn hatched over the machine's time
+    const changeovers = await query("SELECT id, machine, ended_at AS \"startsAt\", coalesce(first_good_at, now()) AS \"endsAt\", size, first_good_at IS NULL AS going FROM ax_changeovers WHERE coalesce(first_good_at, now()) > now() - interval '2 days' AND machine = ANY($1::text[]) ORDER BY ended_at", [mach.map((m: any) => m.code)]);
+    res.json({ blocks, changeovers,
       now: new Date().toISOString(), dept, scope: await scopeOf(req),
       calendar: Object.fromEntries([...ctx.depts.values()].map((d: any) => { const c = ctx.cal(d.key); return [d.key, { ...c, special: Object.fromEntries(Object.entries(c.special || {}).filter(([day]) => day >= addDays(saToday(), -7) && day <= addDays(saToday(), 180))), name: d.name, colour: d.colour, lanes: !!d.lanes }]; })),
       planAt: (await query("SELECT min(at) AS at FROM ax_plan_runs WHERE $1::text = '' OR dept = $1", [dept]))[0].at,

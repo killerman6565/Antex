@@ -189,8 +189,8 @@ function AddPackaging({ onClose, onSaved }: { onClose: () => void; onSaved: () =
 }
 
 // ---------------------------------------------------------------- reasons (stop, reject and waste)
-type Reason = { id: number; kind: "stop" | "reject" | "waste"; dept: string; name: string; offStandard: boolean; active: boolean };
-const KIND_WORD = { stop: "Stop reasons", reject: "Reject reasons", waste: "Waste reasons" };
+type Reason = { id: number; kind: "stop" | "reject" | "waste" | "changeover"; dept: string; name: string; offStandard: boolean; active: boolean };
+const KIND_WORD = { stop: "Stop reasons", reject: "Reject reasons", waste: "Waste reasons", changeover: "Changeover reasons" };
 export function Reasons({ lk, reloadLk }: Props) {
   const { data, err, reload } = useLoad<Reason[]>(() => axApi("/reasons"), []); const [kind, setKind] = useState<Reason["kind"]>("stop"); const [name, setName] = useState(""); const [dept, setDept] = useState(""); const [off, setOff] = useState(false); const s = useSaver();
   const done = () => { reload(); reloadLk(); };

@@ -250,7 +250,7 @@ router.put("/packaging/:key", admin, async (req, res) => {
 router.get("/reasons", view, async (_req, res) => { try { res.json(await query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", active, sort, (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons ORDER BY kind, sort, name")); } catch (e) { fail(res, e); } });
 router.post("/reasons", admin, async (req, res) => {
   try {
-    const b = req.body || {}; const kind = text(b.kind, 10); if (!["stop", "reject", "waste"].includes(kind) || !text(b.name)) throw bad("A kind (stop, reject or waste) and a name are required.");
+    const b = req.body || {}; const kind = text(b.kind, 10); if (!["stop", "reject", "waste", "changeover"].includes(kind) || !text(b.name)) throw bad("A kind (stop, reject, waste or changeover) and a name are required.");
     const r = await query("INSERT INTO ax_reasons (kind, dept, name, off_standard, sort) VALUES ($1,$2,$3,$4,(SELECT coalesce(max(sort),0)+1 FROM ax_reasons)) RETURNING id", [kind, text(b.dept, 30), text(b.name, 80), bool(b.offStandard)]);
     res.status(201).json({ id: r[0].id });
   } catch (e) { fail(res, e); }

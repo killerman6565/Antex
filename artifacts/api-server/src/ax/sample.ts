@@ -1,4 +1,5 @@
 import { writeDispatchLines } from "./sent";
+import { sampleChangeovers } from "./changeovers";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { loadQualitySample, clearQualitySample } from "./qualityData";
@@ -100,6 +101,7 @@ export async function loadSample(): Promise<Record<string, number>> {
       await refreshClosed(q, (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((x: any) => x.id));
       // some stock for a make-to-stock product
       const stk = prods[0]; await q("UPDATE ax_products SET make_to_stock = TRUE, min_stock_m = 2000, max_stock_m = 8000 WHERE code = $1 AND NOT make_to_stock", [stk.code]);
+      out.changeovers = await sampleChangeovers(q, R);
       Object.assign(out, await loadQualitySample(q));
       Object.assign(out, await loadExtra(q, R));
       await setSetting("sampleLoaded", new Date().toISOString());
@@ -122,6 +124,7 @@ router.post("/clear", admin, async (_req, res) => {
       await clearExtra(q);
       const ids = (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((r: any) => r.id);
       const jobs = (await q("SELECT id FROM ax_jobs WHERE order_id = ANY($1::int[]) OR (order_id IS NULL AND created_by = 'sample')", [ids])).map((r: any) => r.id);
+      await q("DELETE FROM ax_changeovers WHERE to_job = ANY($1::int[]) OR from_job = ANY($1::int[]) OR source = 'sample'", [jobs]);
       for (const t of ["ax_runs", "ax_stops", "ax_output", "ax_checklist_entries"]) await q("DELETE FROM " + t + " WHERE job_id = ANY($1::int[])", [jobs]);
       await q("DELETE FROM ax_rejects WHERE order_id = ANY($1::int[]) OR job_id = ANY($2::int[])", [ids, jobs]);
       await q("DELETE FROM ax_mat_txns WHERE job_id = ANY($1::int[]) OR by = 'sample' OR note = 'sample'", [jobs]);

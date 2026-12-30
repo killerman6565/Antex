@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -251,4 +251,29 @@ test("yarn balance never shows a negative: more out than in gives no percent, a 
 test("yarn balances add up, leaving out the ones that cannot be right", () => {
   const a = yarnBalance({ issuedKg: 100, returnedKg: 10, goodKg: 85, rejectKg: 2, wasteKg: 1 }), bad = yarnBalance({ issuedKg: 50, returnedKg: 0, goodKg: 60, rejectKg: 0, wasteKg: 0 });
   const s = sumBalances([a, bad, a]); assert.equal(s.netKg, 180); assert.equal(s.lossKg, 10); assert.equal(s.pct, 5.6);
+});
+
+test("changeover: waiting and setting up, working minutes only, breakdowns out", () => {
+  const at = (s: string) => new Date("2026-12-" + s + "+02:00");
+  // finished Thursday 14:00, set-up started 14:20, first metre 15:05: 20 waiting and 45 setting up
+  assert.deepEqual(changeoverSplit({ from: at("10T14:00:00"), setupAt: at("10T14:20:00"), firstGoodAt: at("10T15:05:00") }, cal), { waitingMin: 20, setupMin: 45, totalMin: 65 });
+  // over a night (the day ends 16:12): 12 minutes left on Thursday, then 8 on Friday before set-up starts at 07:08
+  assert.deepEqual(changeoverSplit({ from: at("10T16:00:00"), setupAt: at("11T07:08:00"), firstGoodAt: at("11T07:53:00") }, cal), { waitingMin: 20, setupMin: 45, totalMin: 65 });
+  // a 15 minute breakdown while setting up, logged twice over (stop and breakdown), comes out once
+  const bd = [{ from: at("10T14:30:00"), to: at("10T14:45:00") }, { from: at("10T14:35:00"), to: at("10T14:40:00") }];
+  assert.deepEqual(changeoverSplit({ from: at("10T14:00:00"), setupAt: at("10T14:20:00"), firstGoodAt: at("10T15:05:00"), breakdowns: bd }, cal), { waitingMin: 20, setupMin: 30, totalMin: 50 });
+  // nobody recorded the start of the set-up: only the total can be said
+  assert.deepEqual(changeoverSplit({ from: at("10T14:00:00"), setupAt: null, firstGoodAt: at("10T15:05:00") }, cal), { waitingMin: null, setupMin: null, totalMin: 65 });
+});
+
+test("changeover size and when to ask why", () => {
+  const a = { code: "A", family: "Elastic", widthMm: 20 };
+  assert.equal(changeoverSize(a, a), "restart");
+  assert.equal(changeoverSize(a, { code: "B", family: "Elastic", widthMm: 20 }), "small");
+  assert.equal(changeoverSize(a, { code: "C", family: "Elastic", widthMm: 40 }), "medium");
+  assert.equal(changeoverSize(a, { code: "D", family: "Tape", widthMm: 20 }), "big");
+  assert.equal(changeoverSize({ code: "E" }, { code: "F" }), "big");
+  assert.equal(changeoverLate(90, 60), false);
+  assert.equal(changeoverLate(91, 60), true);
+  assert.equal(changeoverLate(500, null), false);
 });

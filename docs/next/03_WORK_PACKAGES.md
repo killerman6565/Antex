@@ -182,6 +182,8 @@ Done (30 December): Finished stock, Count Cape Town: balance beside the count wi
 **Trap:** no next job is not a changeover. Take nights and breakdowns out. A "Changeover" stop becomes the changeover and is not counted twice in lost time.
 **Proven when:** F21 says GONE. Finish at 14:00, set-up at 14:20, first metre at 15:05 gives 20 + 45 = 65. The same over a night gives working minutes only. Lost time does not go up when the operator also pressed Stop.
 
+Done (30 December): `ax_changeovers`, filled by finish, start, the set-up sheet and the first metres. The tablet shows the clock with Start set-up, and asks why past one and a half times the target (five reasons, editable under Reasons). Reports, Changeovers tab; a hatched strip on the board; a Home tile. F21 says GONE; `check-changeover.mjs` (18 checks) and calculation tests cover 20 + 45 = 65, the night, breakdowns and the Changeover stop. Not proved: with an operator on a real machine; a loom with two jobs on different heads has no end-to-end check; the new tablet words in Afrikaans, isiZulu and Sesotho need a first-language reader.
+
 ### B7. The plan learns from real changeovers (S)
 **Why:** 60 and 90 minutes are guesses, on every job in the plan.
 **Do:** `changeoverFor(from, to, dept)`: middle of the last 10 of that size once there are 3, else the target. The job panel says "Changeover 45 min, from the last 8".

@@ -9,7 +9,7 @@ import { TabletChecks } from "../quality/TabletChecks";
 import { AlertTriangle, ClipboardList, Flag, Hand, Layers, LayoutGrid, ListChecks, MoreHorizontal, PackageMinus, PackageX, Pause, Play, Repeat, Ruler, Scale, Sparkles, Square, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import CallButton from "../care/CallButton";
 import { useConfirm } from "@/components/confirm";
-import { ActionTile, Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
+import { ActionTile, Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob, type Changeover } from "./ui";
 
 // One machine: the job card on the left, one big button for each thing the operator does. Each action is a screen of its own so there is one task at a time.
 type View = "main" | "heads" | "start" | "setup" | "output" | "stop" | "reject" | "waste" | "checks" | "finish" | "packed" | "breakdown";
@@ -63,6 +63,7 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
         {job && <div className="mt-3"><div className="h-3 overflow-hidden rounded bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div><div className="mt-1 flex justify-between text-sm text-gray-600"><span>{fmtM(job.producedM)} / {fmtM(job.metres)}</span><span>{t("Due")} {fmtDay(job.due)}</span></div></div>}
         {tile.rejects && (tile.rejects.capKg !== null || tile.rejects.targetPct !== null) && <div className="mt-2 text-base text-gray-600">{t("Rejects this week")}: <b className={tile.rejects.capKg !== null && tile.rejects.weekKg > tile.rejects.capKg ? "text-red-700" : "text-gray-900"}>{fmtNum(tile.rejects.weekKg, 1)}{tile.rejects.capKg !== null ? " / " + tile.rejects.capKg : ""} kg</b>{tile.rejects.targetPct !== null ? ". " + t("Reject target") + " " + fmtNum(tile.rejects.targetPct, Number.isInteger(tile.rejects.targetPct) ? 0 : 1) + "%" : ""}</div>}
       </div>
+      {tile.changeover && <ChangeoverCard c={tile.changeover} lookups={lookups} reload={reload} />}
       {tile.breakdown && <div className="mb-3"><BreakdownPanel tile={tile} now={now} done={reload} /></div>}
       {machineStop && !tile.breakdown && <div className="mb-3"><StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} /></div>}
       {tile.stops.filter((s) => s.scope === "head").map((s) => <div key={s.id} className="mb-3"><StopClock stop={s} now={now} label={t("Head {} running again", s.lane ?? 1)} reload={reload} /></div>)}
@@ -142,8 +143,10 @@ function useCard(jobId?: number) {
 }
 // What the setter fills in on the machine. The speed and the piece weight come from the stopwatch and the sample, so they are not typed here.
 const SKIP_RESULT = ["setBy", "startAt", "finishAt", "runSpeed", "pieceWeight"];
-function SetupView({ setupJob, back }: VP) {
+function SetupView({ tile, setupJob, back }: VP) {
   const { t, op } = useTab(); const a = useAct(); const { card, err } = useCard(setupJob?.id);
+  const starts = tile.changeover?.going && !tile.changeover.setupAt && tile.changeover.toJob === setupJob?.id;
+  useEffect(() => { if (starts && setupJob) axApi("/floor/jobs/" + setupJob.id + "/setup-start", send("POST", { operator: op.label })).catch(() => { /* the clock still closes when the set-up is signed */ }); }, [starts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vals, setVals] = useState<Record<string, string>>({}); const [sg, setSg] = useState(""), [sm, setSm] = useState("1"), [swM, setSwM] = useState("10");
   const [t0, setT0] = useState<number | null>(null); const [sec, setSec] = useState<number | null>(null); const [tick, setTick] = useState(0); const [result, setResult] = useState<number | null>(null);
   const loaded = useRef(false);
@@ -236,6 +239,28 @@ function OutputView({ job, tile, done }: VP) {
 }
 
 // ---------------------------------------------------------------- stop
+// The changeover clock: waiting for somebody to start, then setting up. Half as long again as the target and it asks why.
+function ChangeoverCard({ c, lookups, reload }: { c: Changeover; lookups: Lookups | null; reload: () => void }) {
+  const { t, op } = useTab(); const a = useAct();
+  const reasons = (lookups?.reasons || []).filter((r) => r.kind === "changeover");
+  const ask = c.late && !c.reason;
+  const say = !c.going ? t("Changeover took {} min", c.minutes) : c.restart ? t("Restarting {}: {} min", c.toNo, c.minutes) : t("Changeover to {}: {} min", c.toNo, c.minutes);
+  return (
+    <div className={"mb-3 rounded-2xl border-4 p-3 " + (c.late ? "border-red-600 bg-red-50" : "border-amber-500 bg-amber-50")}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-2xl font-black">{say}</div>
+          <div className="text-lg">{c.target ? t("Target {} min", c.target) + " (est.)" : ""}{c.going && c.setupAt ? " · " + t("Setting up") : c.going ? " · " + t("Waiting") : ""}</div>
+        </div>
+        {c.going && !c.setupAt && <Big kind="amber" icon="▶" disabled={a.busy} onClick={() => a.run(async () => { await axApi("/floor/jobs/" + c.toJob + "/setup-start", send("POST", { operator: op.label })); reload(); })}>{t("Start set-up")}</Big>}
+      </div>
+      <Banner err={a.err} />
+      {ask && <div className="mt-2"><div className="mb-2 text-xl font-bold">{t("Why is it taking long?")}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{reasons.map((r) => <Big key={r.id} disabled={a.busy} className="!text-lg" onClick={() => a.run(async () => { await axApi("/floor/changeovers/" + c.id + "/reason", send("POST", { reasonId: r.id })); reload(); })}>{t(r.name)}</Big>)}</div></div>}
+    </div>
+  );
+}
+
 const STOP_ICON: [RegExp, LucideIcon][] = [[/break/i, Wrench], [/beam|run out/i, PackageX], [/short/i, PackageMinus], [/change/i, Repeat], [/clean/i, Sparkles], [/manage/i, Hand], [/other/i, MoreHorizontal]];
 function StopView({ tile, lookups, done, startHeads }: VP & { startHeads?: boolean }) {
   const { t, op } = useTab(); const a = useAct(); const [heads, setHeads] = useState(!!startHeads); const [sel, setSel] = useState<number[]>([]);

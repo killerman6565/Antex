@@ -27,6 +27,7 @@ function Legend() {
       <span className="inline-flex items-center gap-1.5"><span className="rounded bg-red-600 px-1 text-xs font-bold text-white">■ Stop</span>Stopped</span>
       {chip({ background: "repeating-linear-gradient(45deg,rgba(220,38,38,.25) 0 4px,rgba(220,38,38,.06) 4px 8px)" }, "Machine down")}
       {chip({ background: "repeating-linear-gradient(135deg,#cbd5e1 0 6px,#94a3b8 6px 12px)", border: "2px solid #334155" }, "Planned stop (service, shutdown)")}
+      {chip({ background: "repeating-linear-gradient(135deg,#fcd34d 0 4px,#b45309 4px 8px)", border: "2px solid #92400e" }, "Changeover (strip under the job)")}
       {chip({ background: "rgba(15,23,42,.1)" }, "Not working time")}
     </div>
   );

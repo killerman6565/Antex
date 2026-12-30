@@ -395,6 +395,7 @@ export const TARGET_KINDS = {
   reject_kg_week: { label: "Rejects a week for each machine", unit: "kg", higher: false, value: 10, warn: null },
   setup_reject_kg: { label: "Set-up rejects for one job", unit: "kg", higher: false, value: null, warn: null },
   waste_pct: { label: "Yarn waste, percent of yarn issued", unit: "%", higher: false, value: 3, warn: null },
+  changeover_min: { label: "Changeover, last good metre to first", unit: "min", higher: false, value: null, warn: null },
   first_pass_pct: { label: "First pass", unit: "%", higher: true, value: 90, warn: 75 },
   on_time_pct: { label: "On time and in full", unit: "%", higher: true, value: 90, warn: 75 },
   attendance_pct: { label: "Attendance", unit: "%", higher: true, value: 95, warn: 90 },
@@ -457,3 +458,39 @@ export function sumBalances(list: YarnBalance[]): YarnBalance {
   const netKg = z.issuedKg - z.returnedKg, lossKg = z.rejectKg + z.wasteKg + un;
   return { issuedKg: r2(z.issuedKg), returnedKg: r2(z.returnedKg), goodKg: r2(z.goodKg), rejectKg: r2(z.rejectKg), wasteKg: r2(z.wasteKg), netKg: r2(netKg), unexplainedKg: r2(un), lossKg: r2(lossKg), pct: netKg > 0 ? Math.round((lossKg / netKg) * 1000) / 10 : null, moreOut: false };
 }
+
+/** How big a change it is from one product to the next: the same product again is a restart, not a changeover. */
+export type ChangeSize = "restart" | "small" | "medium" | "big";
+export type ChangeSide = { code: string; family?: string | null; widthMm?: number | null };
+export function changeoverSize(from: ChangeSide, to: ChangeSide): ChangeSize {
+  if (from.code === to.code) return "restart";
+  const same = !!from.family && from.family === to.family;
+  if (!same) return "big";
+  return from.widthMm != null && Number(from.widthMm) === Number(to.widthMm) ? "small" : "medium";
+}
+
+/**
+ * A changeover in working minutes: waiting (the clock start to somebody starting the set-up) and setting up (to the first good metre).
+ * Nights and closed days are left out by the calendar, and a breakdown is taken out of whichever part it fell in. With no set-up
+ * start on record the two parts cannot be told apart, so they are null and only the total is given.
+ */
+export function changeoverSplit(i: { from: Date; setupAt: Date | null; firstGoodAt: Date; breakdowns?: Span[] }, c: Cal): { waitingMin: number | null; setupMin: number | null; totalMin: number } {
+  const end = i.firstGoodAt, start = i.from < end ? i.from : end;
+  const merged: Span[] = [];
+  for (const b of [...(i.breakdowns || [])].filter((x) => x.to > x.from).sort((a, b) => a.from.getTime() - b.from.getTime())) {
+    const last = merged[merged.length - 1];
+    if (last && b.from <= last.to) { if (b.to > last.to) last.to = b.to; } else merged.push({ from: b.from, to: b.to });
+  }
+  const part = (a: Date, z: Date) => {
+    let m = workingMinutesBetween(a, z, c);
+    for (const b of merged) { const s = b.from > a ? b.from : a, e = b.to < z ? b.to : z; if (e > s) m -= workingMinutesBetween(s, e, c); }
+    return Math.max(0, Math.round(m * 10) / 10);
+  };
+  if (!i.setupAt) return { waitingMin: null, setupMin: null, totalMin: part(start, end) };
+  const mid = i.setupAt < start ? start : i.setupAt > end ? end : i.setupAt;
+  const waitingMin = part(start, mid), setupMin = part(mid, end);
+  return { waitingMin, setupMin, totalMin: Math.round((waitingMin + setupMin) * 10) / 10 };
+}
+
+/** Running half as long again as the target: that is when the tablet asks why. */
+export const changeoverLate = (minutes: number, target: number | null | undefined): boolean => !!target && target > 0 && minutes > target * 1.5;

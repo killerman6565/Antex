@@ -15,7 +15,7 @@ const admin = requirePerm("ax.admin");
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 // ---------------------------------------------------------------- yarn prices
-const PRICE_NOW = `(SELECT p.price_per_kg FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1)`;
+export const PRICE_NOW = `(SELECT p.price_per_kg FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1)`;
 router.get("/prices", money, async (req, res) => {
   try {
     const q = text(req.query.q, 60); const show = text(req.query.show, 10) || "priced";

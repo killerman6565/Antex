@@ -101,6 +101,10 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 ### Stock places (30 December)
 Durban is scanned box by box. A place run by someone else (the agent in Cape Town) is kept by quantity. Boxes leave Durban on a transfer note (Despatch, To Cape Town) and are added to that place's balance for each product. Below nothing is shown in red, not refused: it means a transfer or a count is missing. Places are listed under Settings, Stock places.
 
+### Changeover times (30 December)
+
+The clock runs from a job being finished, with the next one already planned on that machine, to the set-up being signed or the first metres being booked. It splits into waiting (nobody has started the set-up) and setting up. Working minutes only, breakdowns taken out. No next job planned is "no work planned", not a changeover, and the same product again is a restart that is left out of the averages. A "Changeover" stop pressed on the tablet is linked to it, so lost time is not counted twice. The target comes from Settings, Targets (else the department's changeover figure, est.). See Reports, Changeovers.
+
 ### Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

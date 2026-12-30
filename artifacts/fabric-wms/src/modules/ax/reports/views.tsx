@@ -67,6 +67,39 @@ export function UptimeView(p: ViewProps) {
   );
 }
 
+// ---------------------------------------------------------------- changeovers
+const SIZE_WORD: Record<string, string> = { small: "Small", medium: "Medium", big: "Big", restart: "Restart" };
+const mins = (v: number | null) => (v === null ? "Cannot say" : fmtNum(v) + " min");
+export function ChangeoverView(p: ViewProps) {
+  const rep = useReport<any>("/reports/changeovers?" + qs(p)); const d = rep.data; const { money } = useMoney();
+  const csv: CsvSpec | null = d ? { name: "antex-changeovers", head: ["Day", "Machine", "From", "To", "Size", "Waiting min", "Setting up min", "Total min", "Target min", "Setter", "Why it ran long", "Set-up rejects kg", ...(money ? ["Cost (R)"] : [])],
+    rows: d.list.map((x: any) => [x.day, x.machine, x.from, x.to, SIZE_WORD[x.size] || x.size, x.waiting ?? "", x.setup ?? "", x.total, x.target ?? "", x.setter, x.reason, x.rejectKg, ...(money ? [x.cost ?? ""] : [])]) } : null;
+  const groupRows = (rows: any[], name: (k: string) => string) => rows.map((x: any) => <tr key={x.key} className="border-t border-gray-100"><td className={td}>{name(x.key)}</td><td className={tdn}>{x.n}</td><td className={tdn}>{mins(x.avg)}</td><td className={tdn}>{mins(x.waiting)}</td><td className={tdn}>{mins(x.setup)}</td><td className={tdn}>{x.late}</td>{money && <td className={tdn}>{x.cost === null ? "Cannot say" : fmtRand(x.cost)}</td>}</tr>);
+  const head = (first: string) => [first, "Changeovers", "Average", "Waiting", "Setting up", "Ran long", ...(money ? ["Cost"] : [])];
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && (d.list.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No changeovers were timed in this range. The clock starts when a job is finished on the tablet and the next one is planned on that machine.</p> : (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Average changeover" value={mins(d.total.avg)} sub={d.total.n + " timed" + (d.total.restarts ? ", " + d.total.restarts + " restarts left out" : "")} />
+            <Stat label="Of which waiting" value={mins(d.total.waiting)} sub="Before anyone started the set-up" />
+            <Stat label="Of which setting up" value={mins(d.total.setup)} sub="Set-up to first good metre" />
+            <Stat label="Ran long" value={String(d.total.late)} sub="Half as long again as the target" tone={d.total.late ? "bad" : undefined} />
+          </div>
+          <Sub>Machines, most time first</Sub><Table head={head("Machine")}>{groupRows(d.byMachine, (k) => k)}</Table>
+          <Sub>By week (week starting)</Sub><Table head={head("Week")}>{groupRows(d.byWeek, (k) => k)}</Table>
+          <Sub>By setter</Sub><Table head={head("Setter")}>{groupRows(d.bySetter, (k) => k)}</Table>
+          <Sub>Each one</Sub>
+          <Table head={["Day", "Machine", "From", "To", "Size", "Waiting", "Setting up", "Total", "Target", "Why it ran long"]}>
+            {d.list.map((x: any) => <tr key={x.id} className="border-t border-gray-100"><td className={td}>{x.day}</td><td className={td}>{x.machine}</td><td className={td}>{x.from}</td><td className={td}>{x.to}</td><td className={td}>{SIZE_WORD[x.size] || x.size}</td><td className={tdn}>{mins(x.waiting)}</td><td className={tdn}>{mins(x.setup)}</td><td className={tdn + (x.late ? " font-semibold text-red-700" : "")}>{mins(x.total)}</td><td className={tdn}>{x.target ? x.target + " est." : ""}</td><td className={td}>{x.reason}</td></tr>)}
+          </Table>
+          <p className="mt-3 text-xs text-gray-500">Working minutes only: nights, closed days and breakdowns are left out. Waiting is a planning matter (setter, beam, yarn); setting up is a method matter.</p>
+        </>
+      ))}
+    </Frame>
+  );
+}
+
 // ---------------------------------------------------------------- lost time
 export function LostView(p: ViewProps) {
   const rep = useReport<any>("/reports/lost-time?" + qs(p)); const d = rep.data; const { money } = useMoney();
@@ -409,6 +442,7 @@ export function CostView(_p: ViewProps) {
 export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string; advanced?: boolean; money?: boolean }[] = [
   { key: "uptime", label: "Uptime", View: UptimeView, help: "How much of the working time the machines ran, against the target in Settings." },
   { key: "lost-time", label: "Lost time", View: LostView, help: "Stop reasons ranked by minutes, with the cost in rand." },
+  { key: "changeovers", label: "Changeovers", View: ChangeoverView, noView: true, help: "How long it takes from one job to the next: waiting against setting up, by machine and setter." },
   { key: "rejects", label: "Rejects", View: RejectsView, help: "Rejected kilograms by day, type and department." },
   { key: "overproduction", label: "Overproduction", View: OverView, help: "Orders where more was made or packed than was ordered." },
   { key: "output", label: "Output", View: OutputView, help: "Metres recorded and packed each day." },

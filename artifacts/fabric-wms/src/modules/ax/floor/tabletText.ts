@@ -151,6 +151,17 @@ const T: Record<string, [string, string, string]> = {
   "Balance": ["Balans", "Ukulinganisa", "Ho lekanya"],
   "Cleaning": ["Skoonmaak", "Ukuhlanza", "Ho hloekisa"],
   "Changeover": ["Verandering", "Ushintsho", "Phetoho"],
+  "Changeover to {}: {} min": ["Oorskakeling na {}: {} min", "Ukushintshela ku-{}: {} imiz", "Phetoho ho {}: {} mets"], // check af,zu,st
+  "Restarting {}: {} min": ["Begin weer {}: {} min", "Iqala futhi {}: {} imiz", "E qala hape {}: {} mets"], // check zu,st
+  "Changeover took {} min": ["Oorskakeling het {} min geneem", "Ushintsho luthathe imiz engu-{}", "Phetoho e nkile metsotso e {}"], // check zu,st
+  "Target {} min": ["Teiken {} min", "Inhloso imiz {}", "Sepheo metsotso e {}"], // check zu,st
+  "Setting up": ["Besig om op te stel", "Iyalungiswa", "E a lokisoa"], // check zu,st
+  "Start set-up": ["Begin opstel", "Qala ukulungisa", "Qala ho lokisa"], // check zu,st
+  "Why is it taking long?": ["Waarom neem dit lank?", "Kungani kuthatha isikhathi?", "Ke hobane eng e nka nako?"], // check zu,st
+  "Waiting for a setter": ["Wag vir 'n opsteller", "Kulindwe umlungisi", "Ho emetsoe mohlophisi"], // check zu,st
+  "Waiting for yarn or a beam": ["Wag vir garing of 'n boom", "Kulindwe intambo noma i-beam", "Ho emetsoe khoele kapa beam"], // check zu,st
+  "Set-up trouble, adjusting": ["Probleem met opstel, verstel", "Inkinga yokulungisa, kuyalungiswa", "Bothata ba ho lokisa, ho fetoloa"], // check zu,st
+  "Machine fault": ["Masjienfout", "Iphutha lomshini", "Phoso ea metjhini"], // check zu,st
   "Waiting for set-up": ["Wag vir opstelling", "Kulindwe ukulungiswa", "E emetse ho lokisoa"], // check zu,st
   "No operator": ["Geen operateur", "Akukho opharetha", "Ha ho opareitara"],
   "Power cut": ["Kragonderbreking", "Ugesi uphelile", "Motlakase o tlositsoe"], // check zu,st

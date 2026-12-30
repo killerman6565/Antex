@@ -9,6 +9,7 @@ import { text, num, fail, bad, missing, int, bool, actor, event, settings, setti
 import { refreshSpeeds } from "./speeds";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
+import { setupStarted, firstGood, openForNext, forTiles } from "./changeovers";
 
 // The floor: what the tablet at a machine does. Large buttons, few steps. Mounted at /api/ax/floor.
 // A tablet stays signed in with one shared account; the clock number and PIN only say who pressed the button (see lib/tabletPin.ts).
@@ -60,12 +61,13 @@ export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<an
   if (!mach.length) return [];
   const codes = mach.map((m: any) => m.code);
   const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
-  const [jobs, stops, runs, bds, today] = await Promise.all([
+  const [jobs, stops, runs, bds, today, changing] = await Promise.all([
     query("SELECT " + JOBCOLS + " FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id WHERE j.machine = ANY($1::text[]) AND j.status IN ('planned','ready','running','stopped','draft') ORDER BY j.seq", [codes]),
     query("SELECT id, machine, scope, lane, reason, off_standard AS \"offStandard\", operator, started_at AS \"startedAt\", job_id AS \"jobId\" FROM ax_stops WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
     query("SELECT r.job_id AS \"jobId\", r.machine, r.operator, r.started_at AS \"startedAt\" FROM ax_runs r WHERE r.machine = ANY($1::text[]) AND r.ended_at IS NULL", [codes]),
     query("SELECT id, machine, failure_mode AS \"failureMode\", started_at AS \"startedAt\" FROM ax_breakdowns WHERE machine = ANY($1::text[]) AND ended_at IS NULL", [codes]),
     query("SELECT machine, coalesce(sum(metres), 0)::float AS m FROM ax_output WHERE kind = $2 AND machine = ANY($1::text[]) AND at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg') GROUP BY machine", [codes, "metres"]),
+    forTiles(codes),
   ]);
   return mach.map((m: any) => {
     const mj = jobs.filter((j: any) => j.machine === m.code), ms = stops.filter((s: any) => s.machine === m.code), mr = runs.filter((r: any) => r.machine === m.code);
@@ -75,7 +77,7 @@ export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<an
     // the same risk word the TV uses (server side, from planned finish and due date), so the tablet colour and the TV agree
     const cur = running.find((j: any) => j.status === "running") || running[0];
     const risk = cur ? lineRisk({ settled: false, packed: false, finish: cur.plannedEnd ? new Date(cur.plannedEnd) : null, due: cur.due ? String(cur.due).slice(0, 10) : cur.orderDue ? String(cur.orderDue).slice(0, 10) : null, today: saDay(new Date()) }, pack, buf) : "no_date";
-    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, metresToday: Math.round(Number((today.find((x: any) => x.machine === m.code) || {}).m || 0)), running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
+    return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, changeover: changing.get(m.code) || null, metresToday: Math.round(Number((today.find((x: any) => x.machine === m.code) || {}).m || 0)), running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
   });
 }
 router.get("/machines", view, async (req, res) => { try { res.json(await tiles(text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
@@ -118,12 +120,32 @@ router.post("/jobs/:id/start", floor, async (req, res) => {
         await event("floor", who, "Job paused because another job started on " + m.code, { jobId: r.job_id }, q);
       }
       if (j.machine !== m.code || Number(j.lane) !== lane || Number(j.heads) !== heads) await q("UPDATE ax_jobs SET machine = $2, lane = $3, heads = $4 WHERE id = $1", [j.id, m.code, lane, heads]);
+      await setupStarted(q, j, at, { machine: m.code, lane, heads }, who); // nothing to do if the set-up was already started or signed
       await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at) VALUES ($1,$2,$3,$4,$5,$6)", [j.id, m.code, lane, heads, who, at]);
       // a job that has made nothing takes the product's tapes across; one already under way keeps what it started with
       await q("UPDATE ax_jobs SET status = 'running', actual_start = coalesce(actual_start, $2), tapes_across = CASE WHEN produced_m > 0 THEN tapes_across ELSE coalesce((SELECT p.tapes_across FROM ax_products p WHERE p.code = ax_jobs.product_code), 1) END, updated_at = now() WHERE id = $1", [j.id, at]);
       await event("floor", who, "Started " + j.no + " on " + m.code + (heads > 1 ? " (" + heads + " heads)" : ""), { orderId: j.order_id, jobId: j.id }, q);
       await recalcDept(j.dept, undefined, q);
     });
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+
+// The setter opened the set-up sheet or pressed "Start set-up": the changeover goes from waiting to setting up.
+router.post("/jobs/:id/setup-start", floor, async (req, res) => {
+  try {
+    const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
+    const j = (await query("SELECT * FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
+    if (["done", "cancelled"].includes(j.status)) throw bad("This job is " + j.status + ".");
+    if (!j.machine) throw bad("This job is not on a machine yet.");
+    const row = await withTx((q: Q) => setupStarted(q, j, when(b), { machine: j.machine, lane: Number(j.lane) || 1, heads: Number(j.heads) || 1 }, who));
+    res.json({ ok: true, changeover: !!row });
+  } catch (e) { fail(res, e); }
+});
+router.post("/changeovers/:id/reason", floor, async (req, res) => {
+  try {
+    const r = (await query("SELECT name FROM ax_reasons WHERE id = $1 AND kind = 'changeover' AND active", [int(req.body && req.body.reasonId)]))[0]; if (!r) throw bad("Choose a reason.");
+    const u = await query("UPDATE ax_changeovers SET reason = $2 WHERE id = $1 RETURNING id", [int(req.params.id), r.name]); if (!u.length) throw missing("Changeover");
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -149,6 +171,7 @@ router.post("/jobs/:id/setup", floor, async (req, res) => {
         if (rate && j.psource !== "measured") await q("UPDATE ax_products SET run_rate_mpm = $2, rate_source = 'stopwatch', updated_at = now() WHERE code = $1", [j.product_code, rate]);
         if (gpm && !j.pgpm) await q("UPDATE ax_products SET piece_weight_gpm = $2, updated_at = now() WHERE code = $1", [j.product_code, gpm]);
       }
+      if (j.machine) await firstGood(q, j, when(b), { machine: j.machine, lane: Number(j.lane) || 1, heads: Number(j.heads) || 1 }, who); // signed: the machine is ready to make good product
       await event("floor", who, "Set-up recorded on " + j.no + (said.length ? ": " + said.join("; ") : ""), { orderId: j.order_id, jobId: j.id }, q);
       if (rate) await recalcDept(j.dept, undefined, q);
     });
@@ -196,6 +219,7 @@ router.post("/jobs/:id/output", floor, async (req, res) => {
       for (const r of rows) await q("INSERT INTO ax_output (job_id, machine, lane, kind, metres, units, operator, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [j.id, j.machine, r.lane, j.kind === "prep" ? "beam" : "metres", r.metres, units, who, text(b.note, 200), at]);
       await q("UPDATE ax_jobs SET produced_m = greatest(0, produced_m + $2), updated_at = now() WHERE id = $1", [j.id, add || 0]);
       await q("UPDATE ax_runs SET metres = greatest(0, metres + $2) WHERE job_id = $1 AND ended_at IS NULL", [j.id, add || 0]);
+      if (j.machine && ((add || 0) > 0 || units > 0)) await firstGood(q, j, at, { machine: j.machine, lane: Number(j.lane) || 1, heads: Number(j.heads) || 1 }, who);
     });
     const now = Number(j.produced_m) + (add || 0);
     const over = Number(j.metres) > 0 ? Math.max(0, now - Number(j.metres)) : 0;
@@ -243,6 +267,7 @@ router.post("/jobs/:id/finish", floor, async (req, res) => {
       await q("UPDATE ax_runs SET ended_at = greatest(started_at, $2), end_kind = 'finished' WHERE job_id = $1 AND ended_at IS NULL", [j.id, at]);
       await q("UPDATE ax_stops SET ended_at = greatest(started_at, $2) WHERE job_id = $1 AND scope = 'head' AND ended_at IS NULL", [j.id, at]);
       await q("UPDATE ax_jobs SET status = 'done', actual_end = $2, updated_at = now() WHERE id = $1", [j.id, at]);
+      if (j.machine) await openForNext(q, j, at, { machine: j.machine, lane: Number(j.lane) || 1, heads: Number(j.heads) || 1 });
       await refreshSpeeds([j.product_code], q);
       const r = (await q("SELECT produced_m, metres FROM ax_jobs WHERE id = $1", [j.id]))[0];
       await event("floor", who, "Finished " + j.no + ": " + Number(r.produced_m) + " m of " + Number(r.metres) + " m", { orderId: j.order_id, jobId: j.id }, q);

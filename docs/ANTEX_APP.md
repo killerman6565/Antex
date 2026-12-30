@@ -216,6 +216,10 @@ Settings, Customers: "Most they take over an order, %". Empty means they have no
 
 Reports, **Counters** (advanced mode). For each finished job: metres on the machine counter against metres worked out from the scale (net weight packed over grams a metre, plus rejects and waste weighed for the job). Each machine shows the middle figure of its jobs, so one odd job does not move it, and nothing is said on fewer than three. A job with something packed and not weighed is left out and counted. 3% or more is marked Check. A wrong weight a metre on a product shows on every machine that made it, so look there first.
 
+### One dye lot to a job (30 December)
+
+Issuing yarn that would put a second dye lot of the same material on a job asks first ("already has dye lot S1, this adds S2"). Stop takes nothing from stock; Issue it anyway records it. Lots with no dye lot written are not compared.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

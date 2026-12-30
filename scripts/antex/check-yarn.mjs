@@ -57,3 +57,20 @@ check("a finished line that is not packed yet is listed apart, not counted as lo
 await call("POST", "/packing/units", { lineId: b.line, packaging: pk, metres: 1000, packer: op, force: true, confirm: true });
 const c = (await get("/reports/waste")).lines.find((x) => x.lineId === b.line);
 check("once packed it is judged: 12 kg issued, 10 kg packed, 2 kg not explained", c && c.unexplainedKg === 2 && c.pct === 16.7, JSON.stringify(c && [c.unexplainedKg, c.pct]));
+
+// one lot to a job: a second shade on the same job is asked about first
+const dye = "CHECK-DYE-" + run;
+await call("POST", "/materials", { code: dye, name: "Sample shade yarn " + run });
+await call("POST", "/materials/receive", { code: dye, qty: 20, dyeLot: "S1", pricePerKg: 50 });
+await call("POST", "/materials/receive", { code: dye, qty: 20, dyeLot: "S2", pricePerKg: 50 });
+const d = await job(500);
+const first = await call("POST", "/materials/issue", { code: dye, qty: 15, jobId: d.id });
+check("one dye lot to a job asks nothing", first.s === 200, JSON.stringify(first.j));
+const same = await call("POST", "/materials/issue", { code: dye, qty: 3, jobId: d.id });
+check("more of the same dye lot asks nothing", same.s === 200, JSON.stringify(same.j));
+const second = await call("POST", "/materials/issue", { code: dye, qty: 6, jobId: d.id });
+check("a second dye lot is asked about, and nothing is taken", second.s === 409 && second.j.needsConfirm && /already has dye lot S1.*adds dye lot S2/.test(second.j.message), JSON.stringify(second.j));
+const left = (await get("/materials/" + dye)).lots.reduce((s, l) => s + l.qty, 0);
+check("the stock is as it was before the question", left === 22, String(left));
+const anyway = await call("POST", "/materials/issue", { code: dye, qty: 6, jobId: d.id, confirm: true });
+check("issued once the person says yes", anyway.s === 200, JSON.stringify(anyway.j));

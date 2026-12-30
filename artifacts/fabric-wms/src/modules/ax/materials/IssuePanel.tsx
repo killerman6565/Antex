@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Notice, inputCls, useLoad } from "@/components/erp";
-import { axApi, fmtNum, send } from "../shared";
+import { useConfirm } from "@/components/confirm";
+import { axApi, fmtNum } from "../shared";
+import { issueYarn } from "./issue";
 import { Big } from "../floor/ui";
 
 type BJob = { id: number; no: string; productCode: string; customer: string; metres: number; machine: string; status: string; kind?: string };
@@ -8,6 +10,7 @@ type Line = { code: string; name: string; needKg: number; issuedKg: number; toIs
 
 /** Issue to machine: pick the job, see the suggested kg for each material, confirm the kg and issue. Uses the same issue call as the material page. */
 export function IssuePanel({ onDone }: { onDone: () => void }) {
+  const { ask: sure, dialog } = useConfirm();
   const board = useLoad<{ jobs: BJob[]; queue: BJob[] }>(() => axApi("/plan/board"), []);
   const [jobId, setJobId] = useState(""); const [kg, setKg] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [ok, setOk] = useState("");
   const jobs = [...(board.data?.jobs || []), ...(board.data?.queue || [])].filter((j) => j.kind !== "prep" && !["done", "cancelled"].includes(j.status));
@@ -19,7 +22,7 @@ export function IssuePanel({ onDone }: { onDone: () => void }) {
     try {
       for (const l of plan.data?.lines || []) {
         const q = Number((kg[l.code] || "").replace(",", ".")); if (!(q > 0)) continue;
-        await axApi("/materials/issue", send("POST", { code: l.code, qty: q, jobId })); n++; // one at a time: a failure names the material and the ones before it are already saved
+        if (await issueYarn(sure, { code: l.code, qty: q, jobId })) n++; // one at a time: a failure names the material and the ones before it are already saved
       }
       setOk(n ? "Issued to " + (job?.machine || job?.no) + "." : "Enter the kg to issue."); if (n) { onDone(); plan.reload(); }
     } catch (e: any) { setErr(e.message + (n ? " (" + n + " earlier line" + (n === 1 ? "" : "s") + " were saved.)" : "")); }
@@ -27,7 +30,7 @@ export function IssuePanel({ onDone }: { onDone: () => void }) {
   };
   const lines = plan.data?.lines || [];
   return (
-    <div>
+    <div>{dialog}
       <label className="block text-xs font-medium text-gray-500">Job
         <select className={inputCls + " mt-0.5 !min-h-[48px] !text-base"} value={jobId} onChange={(e) => { setJobId(e.target.value); setOk(""); setErr(""); }}>
           <option value="">Choose the job</option>{jobs.map((j) => <option key={j.id} value={j.id}>{(j.machine || "No machine") + " | " + j.no + " | " + j.productCode + " | " + fmtNum(j.metres) + " m"}</option>)}

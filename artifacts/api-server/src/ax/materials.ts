@@ -298,16 +298,26 @@ router.post("/issue", stock, async (req, res) => {
       }
       const have = lots.reduce((s: number, l: any) => s + l.qty, 0);
       if (have + 1e-9 < qty) throw bad("Only " + r2(have) + " kg of " + code + " can be issued" + (b.lotId ? " from that lot" : " (lots on quality hold are left out)") + ".");
+      // the shades already on this job, before this issue
+      const shades = async () => (job ? (await q(`SELECT l.dye_lot AS d FROM ax_mat_txns t JOIN ax_mat_lots l ON l.id = t.lot_id WHERE t.job_id = $1 AND t.material_code = $2 AND t.kind IN ('issue','return') AND l.dye_lot <> ''
+        GROUP BY l.dye_lot HAVING -sum(t.qty) > 0.0005 ORDER BY l.dye_lot`, [job.id, code])).map((r: any) => r.d as string) : []);
+      const before = await shades();
       let left = qty; const used: any[] = [];
       for (const l of lots) { if (left <= 1e-9) break; const t = Math.min(l.qty, left); left -= t;
         await q("UPDATE ax_mat_lots SET qty = qty - $2, status = CASE WHEN qty - $2 <= 0.0005 THEN 'empty' ELSE status END WHERE id = $1", [l.id, t]);
         await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, note) VALUES ($1,$2,'issue',$3,$4,$5,$6,$7,$8)", [code, l.id, -t, job ? job.id : null, job ? job.order_id : null, job ? job.machine : text(b.machine, 40), who, text(b.note, 200)]);
         used.push({ lot: l.label, dyeLot: l.dyeLot, kg: r2(t) }); }
+      // one lot to a job: a second shade on the same job is asked about first (throwing rolls the issue back)
+      const after = await shades(), added = after.filter((d) => !before.includes(d));
+      if (added.length && after.length > 1 && !bool(b.confirm)) {
+        const name = (await q("SELECT name FROM ax_materials WHERE code = $1", [code]))[0]?.name || code;
+        throw Object.assign(new Error((before.length ? job.no + " already has dye lot " + before.join(" and ") + " of " + name + ". This adds dye lot " + added.join(" and ") : "This takes " + name + " for " + job.no + " from dye lots " + added.join(" and ")) + ", and the shade may not match. Issue it anyway?"), { status: 409, needsConfirm: true });
+      }
       if (job) await event("material", who, qty + " kg of " + code + " issued to " + job.no, { orderId: job.order_id, jobId: job.id }, q);
       return used;
     });
     res.json({ ok: true, lots: taken });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 router.post("/return", stock, async (req, res) => {
   try {

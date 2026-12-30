@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useConfirm } from "@/components/confirm";
+import { issueYarn } from "./issue";
 import { Btn, Field, Notice, inputCls } from "@/components/erp";
 import { axApi, fmtKg, fmtNum, send } from "../shared";
 import { Modal, useDebounced } from "../reports/kit";
@@ -109,7 +111,7 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
 
 // ---------------------------------------------------------------- issue (oldest lots first unless a lot is chosen)
 export function IssueDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; lots: Lot[]; jobs: { id: number; no: string; productCode: string; customer: string; metres: number }[]; onClose: () => void; onDone: () => void }) {
-  const [jobId, setJobId] = useState(""); const [machine, setMachine] = useState(""); const [kg, setKg] = useState(""); const [lotId, setLotId] = useState(""); const [dyeLot, setDyeLot] = useState(""); const [one, setOne] = useState(false); const { mode } = useMode(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [used, setUsed] = useState<{ lot: string; dyeLot?: string; kg: number }[] | null>(null);
+  const [jobId, setJobId] = useState(""); const [machine, setMachine] = useState(""); const [kg, setKg] = useState(""); const [lotId, setLotId] = useState(""); const [dyeLot, setDyeLot] = useState(""); const [one, setOne] = useState(false); const { mode } = useMode(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [used, setUsed] = useState<{ lot: string; dyeLot?: string; kg: number }[] | null>(null); const { ask: sure, dialog } = useConfirm();
   const avail = lots.filter((l) => l.status === "in_stock" && l.qty > 0 && !l.heldReason);
   const dyes = [...new Set(avail.map((l) => l.dyeLot || "").filter(Boolean))];
   const total = avail.reduce((s, l) => s + l.qty, 0);
@@ -118,7 +120,7 @@ export function IssueDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; lo
     if (qty === null) return setErr("Enter the kg to issue."); if (qty > (lotId ? avail.find((l) => String(l.id) === lotId)?.qty || 0 : total) + 1e-9) return setErr("There is not that much on hand" + (lotId ? " in that lot." : ": " + fmtKg(total, 1) + "."));
     if (!jobId && !machine.trim()) return setErr("Choose the job, or write the machine it goes to.");
     setBusy(true);
-    try { const r = await axApi<any>("/materials/issue", send("POST", { code: mat.code, qty, jobId: jobId || undefined, machine: machine.trim(), lotId: lotId || undefined, ...(mode === "advanced" ? { dyeLot: dyeLot || undefined, oneDyeLot: one || undefined } : {}) })); setUsed(r.lots); onDone(); } catch (x: any) { setErr(x.message); }
+    try { const r = await issueYarn(sure, { code: mat.code, qty, jobId: jobId || undefined, machine: machine.trim(), lotId: lotId || undefined, ...(mode === "advanced" ? { dyeLot: dyeLot || undefined, oneDyeLot: one || undefined } : {}) }); if (r) { setUsed(r.lots); onDone(); } } catch (x: any) { setErr(x.message); }
     setBusy(false);
   };
   if (used) return (
@@ -130,6 +132,7 @@ export function IssueDialog({ mat, lots, jobs, onClose, onDone }: { mat: Mat; lo
   );
   return (
     <Modal title={"Issue " + mat.name} onClose={onClose}>
+      {dialog}
       <form onSubmit={submit} className="space-y-3">
         <Notice>{err}</Notice>
         <p className="text-sm text-gray-600">On hand: <strong>{fmtKg(total, 1)}</strong> in {avail.length} lot{avail.length === 1 ? "" : "s"}.</p>

@@ -3605,3 +3605,9 @@ ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS cancel_reason TEXT NOT NULL D
 ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS cancelled_units JSONB;               -- what was on the note when it was cancelled
 CREATE INDEX IF NOT EXISTS ax_units_returned_idx ON ax_units (returned_from) WHERE returned_from IS NOT NULL;
 INSERT INTO schema_migrations (id) VALUES ('0050_antex_undo') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0051_antex_tablet =====
+-- Tapes across: how many tapes a machine makes side by side. 1 (the default) changes nothing. A job keeps the number it was started with.
+ALTER TABLE ax_products ADD COLUMN IF NOT EXISTS tapes_across INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE ax_jobs     ADD COLUMN IF NOT EXISTS tapes_across INTEGER NOT NULL DEFAULT 1;
+INSERT INTO schema_migrations (id) VALUES ('0051_antex_tablet') ON CONFLICT (id) DO NOTHING;

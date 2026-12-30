@@ -23,7 +23,7 @@ export async function refreshSpeeds(codes?: string[], q: Q = (s, p) => query(s, 
   const wanted = codes ? [...new Set(codes.filter(Boolean))] : null;
   if (wanted && !wanted.length) return 0;
   const [runs, calFor] = await Promise.all([
-    q(`SELECT * FROM (SELECT j.product_code AS code, m.dept, r.machine, greatest(1, r.heads)::int AS heads, r.metres::float AS metres, r.started_at, r.ended_at,
+    q(`SELECT * FROM (SELECT j.product_code AS code, m.dept, r.machine, greatest(1, r.heads)::int AS heads, (r.metres / greatest(1, j.tapes_across))::float AS metres, r.started_at, r.ended_at,
         row_number() OVER (PARTITION BY j.product_code ORDER BY r.ended_at DESC, r.id DESC) AS n
       FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id JOIN ax_machines m ON m.code = r.machine
       WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' AND j.product_code <> '' AND ($1::text[] IS NULL OR j.product_code = ANY($1::text[]))) x WHERE n <= ${LAST}`, [wanted]),

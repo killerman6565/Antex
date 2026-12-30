@@ -130,6 +130,27 @@ export function workingMinutesBetween(a: Date, b: Date, c: Cal): number {
   return total / 60000;
 }
 
+// ---------------------------------------------------------------- what the tablet books
+
+/**
+ * When something was really done, for a save that waited on a tablet with no signal. Both `at` and `deviceNow` come from the tablet's own clock, so a wrong clock cancels out.
+ * Up to 24 hours back is accepted; older, or "in the future", is refused.
+ */
+export function actualTime(serverNow: Date, at: number, deviceNow: number): Date | "too_old" | "future" {
+  const lag = deviceNow - at;
+  if (lag < -60000) return "future";
+  if (lag > 24 * 3600000) return "too_old";
+  return new Date(serverNow.getTime() - Math.max(0, lag));
+}
+
+/** Is a booking possible? More than 1.5 times what the machine could make in the minutes since the last one is asked about; more than 10 times is refused. */
+export function bookingCheck(metres: number, minutes: number, ratePerHead: number, heads: number): { verdict: "ok" | "ask" | "refuse"; hours: number } {
+  const perMin = ratePerHead * Math.max(1, heads);
+  if (!(perMin > 0) || !(metres > 0)) return { verdict: "ok", hours: 0 };
+  const possible = perMin * Math.max(0, minutes);
+  return { verdict: metres > possible * 10 ? "refuse" : metres > possible * 1.5 ? "ask" : "ok", hours: Math.round((metres / perMin / 60) * 10) / 10 };
+}
+
 // ---------------------------------------------------------------- how long a run really ran
 
 export type RunSpan = { start: Date; end: Date };

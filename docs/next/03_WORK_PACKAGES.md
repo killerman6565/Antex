@@ -93,6 +93,8 @@ Done (30 December): voiding asks what happened (wrong label and unpacked are rea
 **Trap:** Step 4 is **DECIDE** question 1. Build steps 1 to 3 first. Until answered, tapes across is 1 and nothing changes.
 **Proven when:** F12, F13 and F20 say GONE. Stop, wait, restart with no signal, then reconnect: the stop is as long as it really was. With 8 tapes across, 100 m on the counter is 800 m made, and the yarn need and reject % follow.
 
+Done (30 December): head figures are stored one row a head; more than 1.5 times what was possible since the last booking is asked about and 10 times is refused; queued saves carry when they were pressed and the tablet clock, up to 24 hours back, and the set-up sheet and checklists queue too; tapes across is a product field (1 unless set), so speed stays metres of machine and metres made are machine metres times tapes. F12, F13 and F20 say GONE; check-tablet. Not proved: question 1 (what operators write down), and the tablet screens on a real tablet.
+
 ### A9. One minute rate, one machine count, one reject % (M)
 **Why:** F10, F11, F29, F30.
 **Do:**

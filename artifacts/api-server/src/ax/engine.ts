@@ -15,6 +15,7 @@ export type Ctx = {
   st: Record<string, any>; planEff: number;
   rates: Map<string, { rate: number; runs: number; accepted: boolean }>;
   own: Map<string, number>; // the speed in the product list, for products that have one
+  tapes: Map<string, number>; // tapes across, for the products that make more than one side by side
   cal: (dept: string) => Cal;
   blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
 };
@@ -22,11 +23,12 @@ export type Ctx = {
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
-  const [depts, machines, routes, st, rateRows, blockRows, ownRows, special] = await Promise.all([
+  const [depts, machines, routes, st, rateRows, blockRows, ownRows, tapeRows, special] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
     query("SELECT product_code AS code, runs, m_per_min::float AS rate, accepted_at IS NOT NULL AS accepted FROM ax_speeds WHERE m_per_min > 0"),
     query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
     query("SELECT code, run_rate_mpm::float AS rate FROM ax_products WHERE run_rate_mpm > 0"),
+    query("SELECT code, tapes_across AS tapes FROM ax_products WHERE tapes_across > 1"),
     specialDays(),
   ]);
   const blocks = new Map<string, { from: Date; to: Date }[]>();
@@ -36,7 +38,7 @@ export async function loadCtx(): Promise<Ctx> {
   const cals = new Map<string, Cal>(depts.map((d: any) => [d.key, calOf(d, special)]));
   return {
     now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
-    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, own: new Map(ownRows.map((r: any) => [r.code, r.rate])), blocks,
+    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, own: new Map(ownRows.map((r: any) => [r.code, r.rate])), tapes: new Map(tapeRows.map((r: any) => [r.code, Number(r.tapes)])), blocks,
     cal: (dept) => cals.get(dept) || calOf(dm.get(dept), special),
   };
 }
@@ -53,14 +55,14 @@ export const productGroupKey = (code: string, name: string, family?: string) => 
 // ---------------------------------------------------------------- the scheduler
 
 type LaneState = { free: Date; last: string };
-export type SimJob = { id: number; kind: string; machine: string; lane: number; heads: number; seq: number; status: string; metres: number; produced: number; rate: number; product: string; dept: string; actualStart: Date | null; feeds: number | null; fixedMin?: number | null };
+export type SimJob = { tapes?: number; id: number; kind: string; machine: string; lane: number; heads: number; seq: number; status: string; metres: number; produced: number; rate: number; product: string; dept: string; actualStart: Date | null; feeds: number | null; fixedMin?: number | null };
 export type SimOut = { start: Date; end: Date; minutes: number };
 
 /** The minutes a job needs on its machine. Prep jobs carry their own fixed minutes; main jobs are metres over rate. */
 export function jobMinutes(ctx: Ctx, j: SimJob): number {
   if (j.fixedMin && j.fixedMin > 0) return j.fixedMin;
   const left = Math.max(0, j.metres - (j.status === "running" || j.status === "stopped" ? j.produced : 0));
-  return durationMin(left, j.rate, j.heads, ctx.planEff);
+  return durationMin(left / Math.max(1, j.tapes || 1), j.rate, j.heads, ctx.planEff);
 }
 
 /** Lays out the given jobs (all of one department) in sequence order, per machine lane, prep before main. Returns start and end for each. */
@@ -89,7 +91,7 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
   return out;
 }
 
-const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
+const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, tapes: r.actual_start ? Number(r.tapes_across) || 1 : ctx.tapes.get(r.product_code) || 1, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
 
 /** Recomputes planned_start and planned_end for every active job of a department. Cheap enough to run after every change. */
 export async function recalcDept(dept: string, ctx?: Ctx, q: Q = (s, p) => query(s, p as unknown[])): Promise<number> {
@@ -222,7 +224,8 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
       const eligible = [...ctx.machines.values()].filter((m: any) => m.dept === dept && m.kind === "production" && m.status !== "down" && (!step.group || m.grp === step.group));
       if (!eligible.length) { res.skipped.push({ no: j.no, reason: "No machine in " + deptRow.name + " can do " + step.name + "." }); continue; }
       const oneDay = cal.minutesPerDay;
-      const single = durationMin(Number(j.metres), rt.rate, 1, ctx.planEff);
+      const tapes = ctx.tapes.get(j.product_code) || 1; // the speed is metres of machine a minute
+      const single = durationMin(Number(j.metres) / tapes, rt.rate, 1, ctx.planEff);
       let parts = 1;
       if (single > 3 * oneDay && eligible.length > 1 && !laneOn) parts = Math.min(4, eligible.length, Math.ceil(single / (2 * oneDay)));
       const metres = splitMetres(Number(j.metres), parts);
@@ -241,7 +244,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
             const pm = pickMachine({ ...ctx, machines: new Map([[em.code, em]]) } as Ctx, state, dept, em.grp, ["production"], hc);
             if (!pm) continue;
             let start = pm.free; if (pm.last && pm.last !== j.product_code) start = addWorkingMinutes(start, Number(deptRow.changeover_min), cal);
-            const end = addWorkingMinutes(start, durationMin(m, rt.rate, hc, ctx.planEff) + 0, cal);
+            const end = addWorkingMinutes(start, durationMin(m / tapes, rt.rate, hc, ctx.planEff), cal);
             const due = j.due ? String(j.due).slice(0, 10) : null, late = planStatus(end, due, pack, 0) === "late";
             const cand = { code: em.code, lane: pm.lane, heads: hc, start, end, late };
             // on time beats late; among on-time options use the fewest heads; among late options the earliest finish

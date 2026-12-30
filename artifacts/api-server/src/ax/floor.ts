@@ -2,8 +2,9 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
+import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
+import { loadCals } from "./calendar";
+import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q } from "./util";
 import { refreshSpeeds } from "./speeds";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
@@ -49,7 +50,7 @@ router.post("/language", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- machine tiles
-const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\"";
+const JOBCOLS = "j.id, j.no, j.kind, j.prep_type AS \"prepType\", j.product_code AS \"productCode\", j.product_name AS \"productName\", j.customer, j.machine, j.lane, j.heads, j.metres, j.produced_m AS \"producedM\", j.status, j.planned_start AS \"plannedStart\", j.planned_end AS \"plannedEnd\", j.due, j.setup_at AS \"setupAt\", o.no AS \"orderNo\", o.due AS \"orderDue\", CASE WHEN j.actual_start IS NOT NULL THEN j.tapes_across ELSE coalesce((SELECT pr.tapes_across FROM ax_products pr WHERE pr.code = j.product_code), 1) END AS \"tapesAcross\"";
 
 /** One tile per machine: what it is doing now, what is stopped, what comes next. */
 export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<any[]> {
@@ -95,19 +96,21 @@ router.post("/jobs/:id/start", floor, async (req, res) => {
     const heads = Math.max(1, Math.min(int(b.heads, Number(j.heads) || 1), Number(m.heads) || 1)); const lane = Math.max(1, Math.min(int(b.lane, Number(j.lane) || 1), Number(m.heads) - heads + 1));
     const open = (await query("SELECT id FROM ax_stops WHERE machine = $1 AND scope = 'machine' AND ended_at IS NULL", [m.code]))[0];
     if (open) throw bad(m.code + " is stopped. Restart it first, then start the job.");
+    const at = when(b);
     await withTx(async (q: Q) => {
       // a job or an order on quality hold cannot be started (the reason is in the message)
       await assertNotHeld("job", j.id, "Job " + j.no, q); if (j.order_id) await assertNotHeld("order", j.order_id, "The order for " + j.no, q);
       // end what is running on the same heads
       const clash = await q("SELECT r.id, r.job_id, r.lane, r.heads FROM ax_runs r WHERE r.machine = $1 AND r.ended_at IS NULL", [m.code]);
       for (const r of clash) if (overlaps(lane, heads, Number(r.lane), Number(r.heads))) {
-        await q("UPDATE ax_runs SET ended_at = now(), end_kind = 'replaced' WHERE id = $1", [r.id]);
+        await q("UPDATE ax_runs SET ended_at = greatest(started_at, $2), end_kind = 'replaced' WHERE id = $1", [r.id, at]);
         await q("UPDATE ax_jobs SET status = 'stopped', updated_at = now() WHERE id = $1 AND status = 'running'", [r.job_id]);
         await event("floor", who, "Job paused because another job started on " + m.code, { jobId: r.job_id }, q);
       }
       if (j.machine !== m.code || Number(j.lane) !== lane || Number(j.heads) !== heads) await q("UPDATE ax_jobs SET machine = $2, lane = $3, heads = $4 WHERE id = $1", [j.id, m.code, lane, heads]);
-      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator) VALUES ($1,$2,$3,$4,$5)", [j.id, m.code, lane, heads, who]);
-      await q("UPDATE ax_jobs SET status = 'running', actual_start = coalesce(actual_start, now()), updated_at = now() WHERE id = $1", [j.id]);
+      await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at) VALUES ($1,$2,$3,$4,$5,$6)", [j.id, m.code, lane, heads, who, at]);
+      // a job that has made nothing takes the product's tapes across; one already under way keeps what it started with
+      await q("UPDATE ax_jobs SET status = 'running', actual_start = coalesce(actual_start, $2), tapes_across = CASE WHEN produced_m > 0 THEN tapes_across ELSE coalesce((SELECT p.tapes_across FROM ax_products p WHERE p.code = ax_jobs.product_code), 1) END, updated_at = now() WHERE id = $1", [j.id, at]);
       await event("floor", who, "Started " + j.no + " on " + m.code + (heads > 1 ? " (" + heads + " heads)" : ""), { orderId: j.order_id, jobId: j.id }, q);
       await recalcDept(j.dept, undefined, q);
     });
@@ -122,7 +125,7 @@ router.post("/jobs/:id/setup", floor, async (req, res) => {
     const j = (await query("SELECT j.*, p.run_rate_mpm AS prate, p.rate_source AS psource, p.piece_weight_gpm AS pgpm FROM ax_jobs j LEFT JOIN ax_products p ON p.code = j.product_code WHERE j.id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
     const values = b.values && typeof b.values === "object" ? Object.fromEntries(Object.entries(b.values).map(([k, v]) => [text(k, 40), text(v, 200)])) : {};
     const said: string[] = [];
-    const sets: string[] = ["setup = setup || $2::jsonb", "setup_by = $3", "setup_at = now()", "updated_at = now()"]; const v: unknown[] = [j.id, JSON.stringify(values), who];
+    const sets: string[] = ["setup = setup || $2::jsonb", "setup_by = $3", "setup_at = $4", "updated_at = now()"]; const v: unknown[] = [j.id, JSON.stringify(values), who, when(b)];
     let gpm: number | null = null, rate: number | null = null;
     const sg = num(b.sampleG), sm = num(b.sampleM);
     if (sg && sm && sg > 0 && sm > 0) { gpm = Math.round(gpmFromSample(sg, sm) * 100) / 100; v.push(gpm); sets.push("piece_weight_gpm = $" + v.length); said.push("sample " + sg + " g over " + sm + " m = " + gpm + " g per metre"); }
@@ -143,26 +146,51 @@ router.post("/jobs/:id/setup", floor, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-// Metres made so far. "metres" adds to the job; "total" says what the counter reads now and the difference is added.
+/**
+ * Is this booking possible on this job? Compared with what the machine could make since the last booking (at least an hour; a whole working day for the first one, as the start may
+ * be pressed late). Far more than possible is refused, somewhat more is asked about. `machineM` is metres of machine, before tapes across.
+ */
+async function checkPossible(j: any, machineM: number, at: Date, confirmed: boolean) {
+  if (j.kind !== "main" || !(machineM > 0)) return;
+  const [rateRow, run, calFor] = await Promise.all([
+    query("SELECT coalesce(nullif($1::numeric, 0), nullif(p.run_rate_mpm, 0), d.default_rate)::float AS rate FROM ax_departments d LEFT JOIN ax_products p ON p.code = $2 WHERE d.key = $3", [j.rate_mpm, j.product_code, j.dept]),
+    query("SELECT r.started_at, (SELECT max(o.at) FROM ax_output o WHERE o.job_id = $1 AND o.at >= r.started_at) AS last FROM ax_runs r WHERE r.job_id = $1 ORDER BY r.started_at DESC LIMIT 1", [j.id]),
+    loadCals(),
+  ]);
+  const last = run[0] && run[0].last, since = run[0] ? Math.max(0, (at.getTime() - new Date(last || run[0].started_at).getTime()) / 60000) : 0;
+  const window = Math.max(since, last ? 60 : calFor(j.dept).minutesPerDay);
+  const c = bookingCheck(machineM, window, Number(rateRow[0]?.rate || 0), Number(j.heads) || 1);
+  const say = "That is " + c.hours + " hours of work on this machine, booked " + (since < 90 ? Math.round(since) + " minutes" : Math.round(since / 60) + " hours") + " after the " + (last ? "last booking" : "start") + ".";
+  if (c.verdict === "refuse") throw bad(say + " That cannot be right. Check the number.");
+  if (c.verdict === "ask" && !confirmed) throw Object.assign(new Error(say + " Is it right?"), { status: 409, needsConfirm: true });
+}
+
+// Metres made so far. "metres" adds to the job; "total" says what the counter reads now and the difference is added; "heads" gives each head of a loom its own figure.
+// With tapes across above 1 the tablet asks for metres of machine (machineMetres), and the metres made are that times the tapes.
 router.post("/jobs/:id/output", floor, async (req, res) => {
   try {
     const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
     const j = (await query("SELECT * FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
     if (["done", "cancelled"].includes(j.status)) throw bad("This job is " + j.status + ".");
-    let add = num(b.metres);
-    if (b.total !== undefined && b.total !== null && b.total !== "") { const t = num(b.total); if (t === null || t < 0) throw bad("Enter the counter reading."); add = t - Number(j.produced_m); }
+    const at = when(b); const tapes = Math.max(1, Number(j.tapes_across) || 1); const times = bool(b.machineMetres) ? tapes : 1;
+    const heads: { lane: number; metres: number }[] = (Array.isArray(b.heads) ? b.heads : []).map((h: any) => ({ lane: int(h && h.lane), metres: num(h && h.metres) || 0 })).filter((h: { lane: number; metres: number }) => h.lane > 0 && h.lane <= 200 && h.metres > 0);
+    const given = heads.length ? heads.reduce((s, h) => s + h.metres, 0) : num(b.metres);
+    let add = given === null ? null : given * times;
+    if (b.total !== undefined && b.total !== null && b.total !== "") { const t = num(b.total); if (t === null || t < 0) throw bad("Enter the counter reading."); add = t * times - Number(j.produced_m); }
     const units = num(b.units) || 0;
     if ((add === null || add === 0) && !units) throw bad("Enter the metres made.");
     if (add !== null && add < 0 && Math.abs(add) > Number(j.produced_m)) throw bad("That is less than zero metres on the job.");
+    await checkPossible(j, (add || 0) / tapes, at, bool(b.confirm));
     await withTx(async (q: Q) => {
-      await q("INSERT INTO ax_output (job_id, machine, kind, metres, units, operator, note) VALUES ($1,$2,$3,$4,$5,$6,$7)", [j.id, j.machine, j.kind === "prep" ? "beam" : "metres", add || 0, units, who, text(b.note, 200)]);
+      const rows = heads.length && !b.total ? heads.map((h) => ({ lane: h.lane as number | null, metres: h.metres * times })) : [{ lane: null, metres: add || 0 }];
+      for (const r of rows) await q("INSERT INTO ax_output (job_id, machine, lane, kind, metres, units, operator, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [j.id, j.machine, r.lane, j.kind === "prep" ? "beam" : "metres", r.metres, units, who, text(b.note, 200), at]);
       await q("UPDATE ax_jobs SET produced_m = greatest(0, produced_m + $2), updated_at = now() WHERE id = $1", [j.id, add || 0]);
       await q("UPDATE ax_runs SET metres = greatest(0, metres + $2) WHERE job_id = $1 AND ended_at IS NULL", [j.id, add || 0]);
     });
     const now = Number(j.produced_m) + (add || 0);
     const over = Number(j.metres) > 0 ? Math.max(0, now - Number(j.metres)) : 0;
     res.json({ ok: true, producedM: now, overM: r1(over), warn: over > 0 ? "Past the " + Number(j.metres) + " m ordered. Stop here unless the supervisor says to carry on." : "" });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 
 router.post("/jobs/:id/finish", floor, async (req, res) => {
@@ -170,24 +198,27 @@ router.post("/jobs/:id/finish", floor, async (req, res) => {
     const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
     const j = (await query("SELECT * FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
     if (["done", "cancelled"].includes(j.status)) throw bad("This job is already " + j.status + ".");
-    const total = b.total === undefined || b.total === "" ? null : num(b.total);
-    if (total !== null && total < 0) throw bad("Enter the final counter reading.");
+    const read = b.total === undefined || b.total === "" ? null : num(b.total);
+    if (read !== null && read < 0) throw bad("Enter the final counter reading.");
+    const at = when(b); const tapes = Math.max(1, Number(j.tapes_across) || 1);
+    const total = read === null ? null : read * (bool(b.machineMetres) ? tapes : 1);
+    if (total !== null) await checkPossible(j, (total - Number(j.produced_m)) / tapes, at, bool(b.confirm));
     await withTx(async (q: Q) => {
       if (total !== null && total !== Number(j.produced_m)) {
-        await q("INSERT INTO ax_output (job_id, machine, kind, metres, operator, note) VALUES ($1,$2,'metres',$3,$4,'final reading')", [j.id, j.machine, total - Number(j.produced_m), who]);
+        await q("INSERT INTO ax_output (job_id, machine, kind, metres, operator, note, at) VALUES ($1,$2,'metres',$3,$4,'final reading',$5)", [j.id, j.machine, total - Number(j.produced_m), who, at]);
         await q("UPDATE ax_jobs SET produced_m = $2 WHERE id = $1", [j.id, total]);
         await q("UPDATE ax_runs SET metres = greatest(0, metres + $2) WHERE job_id = $1 AND ended_at IS NULL", [j.id, total - Number(j.produced_m)]);
       }
-      await q("UPDATE ax_runs SET ended_at = now(), end_kind = 'finished' WHERE job_id = $1 AND ended_at IS NULL", [j.id]);
-      await q("UPDATE ax_stops SET ended_at = now() WHERE job_id = $1 AND scope = 'head' AND ended_at IS NULL", [j.id]);
-      await q("UPDATE ax_jobs SET status = 'done', actual_end = now(), updated_at = now() WHERE id = $1", [j.id]);
+      await q("UPDATE ax_runs SET ended_at = greatest(started_at, $2), end_kind = 'finished' WHERE job_id = $1 AND ended_at IS NULL", [j.id, at]);
+      await q("UPDATE ax_stops SET ended_at = greatest(started_at, $2) WHERE job_id = $1 AND scope = 'head' AND ended_at IS NULL", [j.id, at]);
+      await q("UPDATE ax_jobs SET status = 'done', actual_end = $2, updated_at = now() WHERE id = $1", [j.id, at]);
       await refreshSpeeds([j.product_code], q);
       const r = (await q("SELECT produced_m, metres FROM ax_jobs WHERE id = $1", [j.id]))[0];
       await event("floor", who, "Finished " + j.no + ": " + Number(r.produced_m) + " m of " + Number(r.metres) + " m", { orderId: j.order_id, jobId: j.id }, q);
       await recalcDept(j.dept, undefined, q);
     });
     res.json({ ok: true });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 
 // ---------------------------------------------------------------- stops
@@ -203,7 +234,7 @@ router.post("/machines/:code/stop", floor, async (req, res) => {
     if (scope === "head" && (await query("SELECT 1 FROM ax_stops WHERE machine = $1 AND scope = 'head' AND lane = $2 AND ended_at IS NULL", [m.code, lane])).length) throw bad("Head " + lane + " on " + m.code + " is already stopped.");
     const r = await withTx(async (q: Q) => {
       const jobIds = (await q("SELECT job_id FROM ax_runs WHERE machine = $1 AND ended_at IS NULL", [m.code])).map((x: any) => x.job_id);
-      const s = (await q("INSERT INTO ax_stops (machine, job_id, scope, lane, dept, reason_id, reason, off_standard, operator, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id", [m.code, jobIds[0] || null, scope, lane, m.dept, reasonRow.id, reasonRow.name, reasonRow.off_standard, who, text(b.note, 200)]))[0];
+      const s = (await q("INSERT INTO ax_stops (machine, job_id, scope, lane, dept, reason_id, reason, off_standard, operator, note, started_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id", [m.code, jobIds[0] || null, scope, lane, m.dept, reasonRow.id, reasonRow.name, reasonRow.off_standard, who, text(b.note, 200), when(b)]))[0];
       if (scope === "machine" && jobIds.length) await q("UPDATE ax_jobs SET status = 'stopped', updated_at = now() WHERE id = ANY($1::int[]) AND status = 'running'", [jobIds]);
       await event("floor", who, m.code + (scope === "head" ? " head " + lane : "") + " stopped: " + reasonRow.name, { jobId: jobIds[0] || null }, q);
       return s;
@@ -217,7 +248,7 @@ router.post("/stops/:id/resume", floor, async (req, res) => {
     const s = (await query("SELECT * FROM ax_stops WHERE id = $1", [int(req.params.id)]))[0]; if (!s) throw missing("Stop");
     if (s.ended_at) throw bad("That stop is already closed.");
     const mins = await withTx(async (q: Q) => {
-      await q("UPDATE ax_stops SET ended_at = now() WHERE id = $1", [s.id]);
+      await q("UPDATE ax_stops SET ended_at = greatest(started_at, $2) WHERE id = $1", [s.id, when(req.body || {})]);
       if (s.scope === "machine") await q("UPDATE ax_jobs SET status = 'running', updated_at = now() WHERE status = 'stopped' AND id IN (SELECT job_id FROM ax_runs WHERE machine = $1 AND ended_at IS NULL)", [s.machine]);
       const d = (await q("SELECT extract(epoch FROM (ended_at - started_at))/60 AS m FROM ax_stops WHERE id = $1", [s.id]))[0];
       await event("floor", who, s.machine + " restarted after " + Math.round(Number(d.m)) + " min (" + s.reason + ")", { jobId: s.job_id }, q);
@@ -251,7 +282,7 @@ router.post("/rejects", floor, async (req, res) => {
     if (jobId && !j) throw missing("Job");
     const gpm = j ? Number(j.piece_weight_gpm ?? j.pgpm ?? 0) : 0;
     const stage = b.stage === "packing" ? "packing" : "machine";
-    const r = await query("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, head, kg, metres, reason, rework, operator, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id", [j ? j.id : null, j ? j.order_id : null, j ? j.line_id : null, j ? j.product_code : text(b.productCode, 60), j ? j.machine : text(b.machine, 40), j ? j.dept : text(b.dept, 30), stage, b.head ? int(b.head) : null, kg, gpm > 0 ? Math.round(rejectMetres(kg, gpm) * 10) / 10 : 0, reason, bool(b.rework), who, text(b.note, 200)]);
+    const r = await query("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, head, kg, metres, reason, rework, operator, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id", [j ? j.id : null, j ? j.order_id : null, j ? j.line_id : null, j ? j.product_code : text(b.productCode, 60), j ? j.machine : text(b.machine, 40), j ? j.dept : text(b.dept, 30), stage, b.head ? int(b.head) : null, kg, gpm > 0 ? Math.round(rejectMetres(kg, gpm) * 10) / 10 : 0, reason, bool(b.rework), who, text(b.note, 200), when(b)]);
     await event("floor", who, (bool(b.rework) ? "Rework " : "Reject ") + kg + " kg" + (j ? " on " + j.no : "") + ": " + reason, { orderId: j ? j.order_id : null, jobId: j ? j.id : null });
     res.status(201).json({ id: r[0].id, metres: gpm > 0 ? Math.round(rejectMetres(kg, gpm) * 10) / 10 : null, note: gpm > 0 ? "" : "No weight per metre is set for this job, so the metres lost could not be worked out." });
   } catch (e) { fail(res, e); }
@@ -260,7 +291,7 @@ router.post("/waste", floor, async (req, res) => {
   try {
     const b = req.body || {}; const kg = num(b.kg); if (!kg || kg <= 0) throw bad("Enter the weight in kilograms.");
     if (!text(b.category)) throw bad("Choose what kind of waste it is.");
-    await query("INSERT INTO ax_waste (dept, machine, job_id, category, kg, operator, note) VALUES ($1,$2,$3,$4,$5,$6,$7)", [text(b.dept, 30), text(b.machine, 40), b.jobId ? int(b.jobId) : null, text(b.category, 60), kg, text(b.operator, 80) || actor(req), text(b.note, 200)]);
+    await query("INSERT INTO ax_waste (dept, machine, job_id, category, kg, operator, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [text(b.dept, 30), text(b.machine, 40), b.jobId ? int(b.jobId) : null, text(b.category, 60), kg, text(b.operator, 80) || actor(req), text(b.note, 200), when(b)]);
     res.status(201).json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -285,7 +316,7 @@ router.post("/checklists/:code", floor, async (req, res) => {
   try {
     const b = req.body || {}; const d = (await query("SELECT code FROM ax_checklist_defs WHERE code = $1", [req.params.code]))[0]; if (!d) throw missing("Checklist");
     const values = b.values && typeof b.values === "object" ? Object.fromEntries(Object.entries(b.values).map(([k, v]) => [text(k, 80), text(v, 200)])) : {};
-    await query("INSERT INTO ax_checklist_entries (def_code, job_id, machine, slot, operator, values) VALUES ($1,$2,$3,$4,$5,$6)", [d.code, b.jobId ? int(b.jobId) : null, text(b.machine, 40), text(b.slot, 5), text(b.operator, 80) || actor(req), JSON.stringify(values)]);
+    await query("INSERT INTO ax_checklist_entries (def_code, job_id, machine, slot, operator, values, at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [d.code, b.jobId ? int(b.jobId) : null, text(b.machine, 40), text(b.slot, 5), text(b.operator, 80) || actor(req), JSON.stringify(values), when(b)]);
     res.status(201).json({ ok: true });
   } catch (e) { fail(res, e); }
 });

@@ -13,7 +13,7 @@ const listeners = new Set<() => void>();
 let flushing = false, timer: number | undefined; let refused: Refused[] = [];
 
 // Paths (after /api/ax) that may wait: start, stop, resume, output, reject, waste, finish, and the calls and breakdowns raised from the tablet.
-const QUEUEABLE = [/^\/floor\/jobs\/\d+\/(start|output|finish)$/, /^\/floor\/machines\/[^/]+\/stop$/, /^\/floor\/stops\/\d+\/resume$/, /^\/floor\/(rejects|waste)$/, /^\/calls$/, /^\/care\/breakdowns$/, /^\/care\/breakdowns\/\d+\/close$/];
+const QUEUEABLE = [/^\/floor\/jobs\/\d+\/(start|setup|output|finish)$/, /^\/floor\/checklists\/[^/]+$/, /^\/floor\/machines\/[^/]+\/stop$/, /^\/floor\/stops\/\d+\/resume$/, /^\/floor\/(rejects|waste)$/, /^\/calls$/, /^\/care\/breakdowns$/, /^\/care\/breakdowns\/\d+\/close$/];
 export const canQueue = (path: string) => QUEUEABLE.some((r) => r.test(path.split("?")[0]));
 
 const read = (): Item[] => { try { return JSON.parse(localStorage.getItem(STORE) || "[]"); } catch { return []; } };
@@ -46,7 +46,9 @@ export async function flush(): Promise<void> {
     for (;;) {
       const list = read(), next = list[0]; if (!next) break;
       try {
-        const r = await fetch("/api/ax" + next.path, { method: next.method, headers: { "Content-Type": "application/json", "Idempotency-Key": next.id }, body: next.body, signal: slow() });
+        // when it was pressed and what this tablet's clock says now: the server works out the real time from the two, so a wrong clock does no harm
+        const body = JSON.stringify({ ...(next.body ? JSON.parse(next.body) : {}), at: next.at, deviceNow: Date.now() });
+        const r = await fetch("/api/ax" + next.path, { method: next.method, headers: { "Content-Type": "application/json", "Idempotency-Key": next.id }, body, signal: slow() });
         if (r.status >= 500 || r.status === 408 || r.status === 429) { write(list.map((x, i) => (i === 0 ? { ...x, tries: x.tries + 1 } : x))); break; }
         // a 4xx means the server read it and said no (the machine was already stopped, say): it is not sent again, and the person is told
         if (r.status >= 400) { let m = "The server did not accept it."; try { m = (await r.json()).error || m; } catch { /* keep the default */ } refused = [...refused, { path: next.path, message: m }].slice(-5); }

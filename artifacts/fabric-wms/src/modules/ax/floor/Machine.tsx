@@ -8,6 +8,7 @@ import { Advanced } from "../mode";
 import { TabletChecks } from "../quality/TabletChecks";
 import { AlertTriangle, ClipboardList, Flag, Hand, Layers, LayoutGrid, ListChecks, MoreHorizontal, PackageMinus, PackageX, Pause, Play, Repeat, Ruler, Scale, Sparkles, Square, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import CallButton from "../care/CallButton";
+import { useConfirm } from "@/components/confirm";
 import { ActionTile, Banner, Big, NumPad, NumShow, Panel, TONE, ViewHead, mmss, tileTone, useAct, useTab, type Tile, type TileJob } from "./ui";
 
 // One machine: the job card on the left, one big button for each thing the operator does. Each action is a screen of its own so there is one task at a time.
@@ -153,13 +154,13 @@ function SetupView({ setupJob, back }: VP) {
   const save = () => a.run(async () => {
     const values = Object.fromEntries(Object.entries({ ...vals, setBy: op.label }).filter(([, v]) => String(v).trim()));
     const r = await axApi<{ ratePerHead: number | null }>("/floor/jobs/" + setupJob.id + "/setup", send("POST", { operator: op.label, values, sampleG: Number(sg) > 0 && Number(sm) > 0 ? Number(sg) : undefined, sampleM: Number(sg) > 0 && Number(sm) > 0 ? Number(sm) : undefined, stopwatchSec: sec || undefined, stopwatchM: sec ? Number(swM) || 10 : undefined }));
-    setResult(r.ratePerHead ?? -1); window.scrollTo(0, 0);
+    setResult((r as { queued?: boolean }).queued ? -2 : r.ratePerHead ?? -1); window.scrollTo(0, 0);
   });
   return (
     <div className="space-y-4">
       <div className="text-xl text-gray-600">{setupJob.no} · {setupJob.productCode}</div>
       <Banner err={a.err || err} />
-      {result !== null && <div role="status" className="rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {t("Set-up saved. Speed per head:")} {result > 0 ? result + " " + t("m per minute") : "-"}</div>}
+      {result !== null && <div role="status" className="rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {result === -2 ? t("Set-up kept on this tablet. It sends when the signal is back.") : <>{t("Set-up saved. Speed per head:")} {result > 0 ? result + " " + t("m per minute") : "-"}</>}</div>}
       <Panel>
         <div className="mb-2 text-2xl font-bold">{t("Speed per head")}</div>
         <div className="mb-3 text-xl">{t("Press start at the first metre and stop at 10 m")}</div>
@@ -183,14 +184,24 @@ function SetupView({ setupJob, back }: VP) {
 }
 
 // ---------------------------------------------------------------- output
+/** Books metres. When the server says the amount looks impossible it asks, and the operator says whether it is right. */
+function useBooking() {
+  const { ask, dialog } = useConfirm();
+  const book = async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
+    try { return await axApi<T>(path, send("POST", body)); }
+    catch (e: any) { if (e.body?.needsConfirm && await ask({ title: "Check the number", body: e.message, confirm: "Yes, it is right", cancel: "Go back" })) return await axApi<T>(path, send("POST", { ...body, confirm: true })); throw e; }
+  };
+  return { book, dialog };
+}
 function OutputView({ job, tile, done }: VP) {
+  const { book, dialog } = useBooking(); const tapes = Math.max(1, job?.tapesAcross || 1);
   const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(""); const [total, setTotal] = useState(false); const [typed, setTyped] = useState(false);
   const [per, setPer] = useState<number[]>([]); const [out, setOut] = useState<number[]>([]); const [res, setRes] = useState<{ producedM: number; warn: string } | null>(null);
   if (!job) return null;
   const nHeads = job.heads || 1; const headStopped = tile.stops.filter((x) => x.scope === "head").map((x) => x.lane); const hour = new Date(); const hh = (d: Date) => String(d.getHours()).padStart(2, "0") + ":00";
   const sum = per.reduce((x, y, i) => x + (out.includes(i + 1) ? 0 : y || 0), 0);
   if (nHeads > 1 && !typed) return (
-    <div>
+    <div>{dialog}
       <div className="mb-3 text-lg font-semibold">{job.productCode}, {t("order")} {job.no}, {hh(new Date(hour.getTime() - 3600e3))} {t("to")} {hh(hour)}</div>
       <Banner err={a.err} />
       <div className="space-y-3">{Array.from({ length: nHeads }, (_, i) => i + 1).map((n) => { const off = out.includes(n) || headStopped.includes(n); return (
@@ -201,22 +212,22 @@ function OutputView({ job, tile, done }: VP) {
           <button type="button" aria-pressed={off} disabled={headStopped.includes(n)} onClick={() => setOut((o) => (o.includes(n) ? o.filter((x) => x !== n) : [...o, n]))} className={"min-h-[44px] w-28 rounded-lg px-2 text-base font-semibold " + (off ? "bg-gray-200 text-gray-700" : "bg-green-100 text-green-900")}>{off ? t("Out of work") : t("Running")}</button></div>); })}</div>
       {res && <div role="status" className="mt-3 rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {t("Saved")}: {fmtM(res.producedM)}</div>}
       <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !(sum > 0)} onClick={() => a.run(async () => {
-        const r0 = await axApi<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, metres: sum, note: per.map((m, i) => "Head " + (i + 1) + " " + (out.includes(i + 1) ? 0 : m || 0)).join(", ") })); setRes(r0.queued ? { producedM: job.producedM + sum, warn: "" } : r0); setPer([]); if (!r0.warn) window.setTimeout(done, 1200);
+        const r0 = await book<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", { operator: op.label, machineMetres: true, heads: Array.from({ length: nHeads }, (_, i) => ({ lane: (job.lane || 1) + i, metres: out.includes(i + 1) || headStopped.includes(i + 1) ? 0 : per[i] || 0 })) }); setRes(r0.queued ? { producedM: job.producedM + sum * tapes, warn: "" } : r0); setPer([]); if (!r0.warn) window.setTimeout(done, 1200);
       })}>{a.busy ? t("Saving...") : t("Save hour")} {sum > 0 ? "(" + sum + " m)" : ""}</Big>
       <Big className="mt-3 w-full" onClick={() => setTyped(true)}>{t("Type a total or counter reading")}</Big>
     </div>
   );
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-4 md:grid-cols-2">{dialog}
       <div>
         <div className="mb-2 text-xl text-gray-600">{job.no} · {fmtM(job.producedM)} / {fmtM(job.metres)}</div>
         <div className="mb-3 grid grid-cols-2 gap-2"><Big kind={!total ? "blue" : "plain"} onClick={() => setTotal(false)}>{t("Add metres")}</Big><Big kind={total ? "blue" : "plain"} onClick={() => setTotal(true)}>{t("Counter reading")}</Big></div>
         <Banner err={a.err} />
         {res && <div role="status" className={"mb-3 rounded-xl border-4 p-3 text-2xl font-bold " + (res.warn ? "border-amber-500 bg-amber-50" : "border-green-700 bg-green-50")}>{res.warn ? "▲ " + res.warn : "✔ " + t("Saved")}<div className="text-xl">{t("Total on the job")}: {fmtM(res.producedM)}</div></div>}
       </div>
-      <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
+      <div>{tapes > 1 && <div className="mb-2 rounded-xl bg-amber-50 p-3 text-xl font-semibold">{t("Metres of machine")}{v ? <> = {fmtM(Number(v) * tapes)} {t("of tape")} ({tapes} {t("tapes")})</> : null}</div>}<NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
         <Big kind="primary" icon="✔" className="mt-3 w-full" disabled={a.busy || !v} onClick={() => a.run(async () => {
-          const r0 = await axApi<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", send("POST", { operator: op.label, [total ? "total" : "metres"]: Number(v) })); const r = r0.queued ? { producedM: total ? Number(v) : job.producedM + Number(v), warn: "" } : r0; setRes(r); setV(""); done_(r);
+          const r0 = await book<{ producedM: number; warn: string; queued?: boolean }>("/floor/jobs/" + job.id + "/output", { operator: op.label, machineMetres: true, [total ? "total" : "metres"]: Number(v) }); const r = r0.queued ? { producedM: total ? Number(v) * tapes : job.producedM + Number(v) * tapes, warn: "" } : r0; setRes(r); setV(""); done_(r);
         })}>{a.busy ? t("Saving...") : t("Save")}</Big></div>
     </div>
   );
@@ -317,14 +328,15 @@ function ChecksView({ tile, job }: VP) {
 
 // ---------------------------------------------------------------- finish
 function FinishView({ job, done, back }: VP) {
-  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(job ? String(job.producedM) : "");
+  const { book, dialog } = useBooking(); const tapes = Math.max(1, job?.tapesAcross || 1);
+  const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(job ? String(Math.round((job.producedM / tapes) * 10) / 10) : "");
   if (!job) return null;
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-4 md:grid-cols-2">{dialog}
       <div><Panel><div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
-        <div className="mt-3 text-xl">{t("Metres made in total")}</div></Panel><Banner err={a.err} /></div>
+        <div className="mt-3 text-xl">{tapes > 1 ? t("Metres of machine in total") + " (" + tapes + " " + t("tapes") + ")" : t("Metres made in total")}</div></Panel><Banner err={a.err} /></div>
       <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
-        <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={back}>{t("Cancel")}</Big><Big kind="blue" icon="⚑" disabled={a.busy || v === ""} onClick={() => a.run(async () => { await axApi("/floor/jobs/" + job.id + "/finish", send("POST", { operator: op.label, total: Number(v) })); done(); })}>{a.busy ? t("Saving...") : t("Finish")}</Big></div></div>
+        <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={back}>{t("Cancel")}</Big><Big kind="blue" icon="⚑" disabled={a.busy || v === ""} onClick={() => a.run(async () => { await book("/floor/jobs/" + job.id + "/finish", { operator: op.label, machineMetres: true, total: Number(v) }); done(); })}>{a.busy ? t("Saving...") : t("Finish")}</Big></div></div>
     </div>
   );
 }

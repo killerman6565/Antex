@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, bool, isDay, actor, event, settings, assertDept, r1, r2, type Q } from "./util";
+import { text, num, fail, bad, missing, int, bool, isDay, actor, event, settings, assertDept, r1, r2, type Q, when } from "./util";
 import { recalcDept } from "./engine";
 
 // Machine care: breakdowns, planned services, spares, planned stops on the board, repeat offenders, planned against unplanned downtime, and who runs which machine each shift.
@@ -85,7 +85,7 @@ router.post("/breakdowns", floor, async (req, res) => {
   try {
     const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
     const m = await mustMachine(b.machine); await checkMode(m, text(b.failureMode, 80));
-    const started = ts(b.startedAt, "The start time") || new Date(), ended = ts(b.endedAt, "The end time");
+    const started = ts(b.startedAt, "The start time") || when(b), ended = ts(b.endedAt, "The end time");
     if (started.getTime() > Date.now() + 5 * MIN) throw bad("The start time is in the future.");
     if (ended && ended <= started) throw bad("The end time must be after the start time.");
     const markDown = !ended && b.markDown !== false;
@@ -125,7 +125,7 @@ router.post("/breakdowns/:id/close", floor, async (req, res) => {
     const out = await withTx(async (q: Q) => {
       const bd = (await q("SELECT * FROM ax_breakdowns WHERE id = $1 FOR UPDATE", [int(req.params.id)]))[0]; if (!bd) throw missing("Breakdown");
       if (bd.ended_at) throw bad("This breakdown is already closed.");
-      const ended = ts(b.endedAt, "The end time") || new Date(); if (ended <= new Date(bd.started_at)) throw bad("The end time must be after the start time.");
+      const ended = ts(b.endedAt, "The end time") || when(b); if (ended <= new Date(bd.started_at)) throw bad("The end time must be after the start time.");
       await q("UPDATE ax_breakdowns SET ended_at = $2, fixed_by = coalesce(nullif($3,''), fixed_by, ''), root_cause = coalesce(nullif($4,''), root_cause), action = coalesce(nullif($5,''), action), cost = coalesce($6, cost) WHERE id = $1",
         [bd.id, ended, text(b.fixedBy, 80) || who, text(b.rootCause, 300), text(b.action, 300), cost === undefined ? null : cost]);
       await addParts(q, bd.id, b.parts);

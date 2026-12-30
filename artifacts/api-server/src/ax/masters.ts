@@ -34,7 +34,7 @@ router.get("/lookups", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- products
-const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
+const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
 
 // Search by code, name, width and colour words. Each word must appear in the code or the name. A customer's remembered codes are found too.
 router.get("/products", view, async (req, res) => {
@@ -65,14 +65,14 @@ router.get("/products/:code", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-const PRODUCT_COLS: Record<string, string> = { name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
+const PRODUCT_COLS: Record<string, string> = { name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
 const NUMERIC = new Set(["widthMm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
 function productSets(b: any, v: unknown[]) {
   const sets: string[] = [];
   for (const [k, col] of Object.entries(PRODUCT_COLS)) {
     if (!(k in b)) continue;
     let val: unknown = b[k];
-    if (NUMERIC.has(k)) val = num(val); else if (k === "makeToStock" || k === "live") val = bool(val); else val = text(val, 300);
+    if (k === "tapesAcross") val = Math.min(64, Math.max(1, int(val, 1))); else if (NUMERIC.has(k)) val = num(val); else if (k === "makeToStock" || k === "live") val = bool(val); else val = text(val, 300);
     v.push(val); sets.push(col + " = $" + v.length);
   }
   if (b.setup && typeof b.setup === "object") { v.push(JSON.stringify(b.setup)); sets.push("setup = $" + v.length + "::jsonb"); }

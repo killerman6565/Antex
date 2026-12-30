@@ -55,7 +55,7 @@ async function conversion(ctx: Ctx, p: any) {
   const step = mainStep(ctx, p.route); const group = [...ctx.machines.values()].filter((m: any) => m.dept === p.dept && m.kind === "production" && (!step || !step.group || m.grp === step.group));
   const heads = group.length ? Math.max(1, Math.round(group.reduce((s: number, m: any) => s + Number(m.heads), 0) / group.length)) : 1;
   const headsEst = heads > 1 && group.some((m: any) => m.est !== false && m.dept === "weaving");
-  const minPerM = durationMin(1, rate.rate, heads, ctx.planEff);
+  const minPerM = durationMin(1 / (ctx.tapes.get(p.code) || 1), rate.rate, heads, ctx.planEff); // minutes for a metre of tape
   return { ratePerHead: rate.rate, rateSource: rate.source, rateEst: rate.source !== "measured", heads, headsEst, minutesPerM: r4(minPerM) };
 }
 const rateOf = (ctx: Ctx) => minuteRateOf(ctx.st);

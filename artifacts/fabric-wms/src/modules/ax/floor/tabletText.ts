@@ -129,6 +129,11 @@ const T: Record<string, [string, string, string]> = {
   // finish
   "Finish the job": ["Voltooi die werk", "Qeda umsebenzi", "Qetela mosebetsi"],
   "Metres made in total": ["Totale meter gemaak", "Isamba samamitha enziwe", "Kakaretso ea limithara tse entsoeng"], // check st
+  "Metres of machine": ["Masjienmeter", "Amamitha omshini", "Limithara tsa mochine"], // check zu,st
+  "Metres of machine in total": ["Totale masjienmeter", "Isamba samamitha omshini", "Kakaretso ea limithara tsa mochine"], // check zu,st
+  "of tape": ["band", "ze-tape", "tsa theipi"], // check zu,st
+  "tapes": ["bande", "ama-tape", "ditheipi"], // check zu,st
+  "Set-up kept on this tablet. It sends when the signal is back.": ["Opstelling op hierdie tablet gebêre. Dit stuur wanneer die sein terug is.", "Ukusetha kugciniwe kuleli thebhulethi. Kuzothunyelwa lapho isiginali ibuya.", "Ho seta ho bolokiloe theboleteng ena. Ho tla romelloa ha letshwao le khutla."], // check zu,st
   "Job finished": ["Werk klaar", "Umsebenzi uqediwe", "Mosebetsi o fedile"],
   "Take it to Packing": ["Neem dit na Verpakking", "Yisa ePakeni", "E isetse ho Paka"], // check zu,st
   "Pack": ["Pak", "Pakisha", "Paka"],

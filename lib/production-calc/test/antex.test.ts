@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -152,4 +152,18 @@ test("closed days, short days, two shifts, night shifts and shutdowns", () => {
   const special: Record<string, { kind: "closed" }> = {};
   for (let d = Date.parse("2026-12-16"); d <= Date.parse("2027-01-11"); d += 86400000) special[new Date(d).toISOString().slice(0, 10)] = { kind: "closed" };
   assert.equal(addWorkingMinutes(at("2026-12-15", "07:00"), 1000, { ...base, special }).toISOString(), at("2027-01-12", "14:28").toISOString());
+});
+
+test("a queued save gets the time it was pressed, whatever the tablet clock says", () => {
+  const now = new Date("2027-01-12T10:00:00Z"), wrongClock = Date.parse("2020-05-05T00:00:00Z");
+  assert.equal((actualTime(now, wrongClock - 40 * 60000, wrongClock) as Date).toISOString(), "2027-01-12T09:20:00.000Z");
+  assert.equal(actualTime(now, wrongClock - 25 * 3600000, wrongClock), "too_old");
+  assert.equal(actualTime(now, wrongClock + 3600000, wrongClock), "future");
+});
+
+test("an impossible booking is asked about, then refused", () => {
+  assert.equal(bookingCheck(1000, 552, 4, 1).verdict, "ok");
+  assert.equal(bookingCheck(9600, 60, 4, 1).verdict, "refuse");       // 40 hours of work in one hour
+  assert.equal(bookingCheck(9600, 60, 4, 1).hours, 40);
+  assert.equal(bookingCheck(1000, 60, 4, 1).verdict, "ask");
 });

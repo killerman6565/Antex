@@ -6,7 +6,7 @@ import { TLANGS, type TFn, type TLang } from "./tabletText";
 
 // Building blocks for the tablet: big touch targets (at least 56 px), colour plus icon plus one short word, nothing small.
 export type Operator = { clock: string; name: string; label: string; lang: TLang };
-export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
+export type TileJob = { id: number; no: string; productCode: string; productName: string; customer: string; machine: string; lane: number; heads: number; metres: number; producedM: number; tapesAcross?: number; status: string; plannedEnd: string | null; due: string | null; setupAt: string | null; operator?: string };
 export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
 export type Tile = { metresToday?: number; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; running: TileJob[]; stops: TileStop[]; next: TileJob[] };
 

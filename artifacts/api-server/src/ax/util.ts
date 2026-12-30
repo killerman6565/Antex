@@ -1,3 +1,4 @@
+import { actualTime } from "@workspace/production-calc/antex";
 import type { Request } from "express";
 import { query } from "../lib/pg";
 import { DEMO_MODE } from "../lib/demo";
@@ -70,3 +71,14 @@ export async function assertDept(req: Request, dept: string) {
 
 export const dayStr = (v: unknown): string | null => { const s = text(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null; };
 export function mustText(v: unknown, what: string, n = 200): string { const s = text(v, n); if (!s) throw bad(what + " is required."); return s; }
+
+/** The moment a tablet action really happened: now, unless the save waited on the tablet (then it sends when it was pressed and what its clock said at sending). */
+export function when(b: any): Date {
+  const ms = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN);
+  const at = ms(b && b.at), device = ms(b && b.deviceNow);
+  if (!Number.isFinite(at) || !Number.isFinite(device)) return new Date();
+  const t = actualTime(new Date(), at, device);
+  if (t === "too_old") throw bad("This was saved more than 24 hours ago, so it cannot be booked. Tell the supervisor.");
+  if (t === "future") throw bad("The tablet says this happens in the future. Check the tablet's date and time.");
+  return t;
+}

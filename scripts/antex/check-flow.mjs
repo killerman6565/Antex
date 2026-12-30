@@ -40,8 +40,8 @@ expectFail("start while stopped", await call("POST", "/floor/jobs/" + main.id + 
 step("tile while stopped", await call("GET", "/floor/machines/" + main.machine), (j) => j.state + " stops " + j.stops.length);
 step("resume", await call("POST", "/floor/stops/" + stop.id + "/resume", { operator: op }), (j) => JSON.stringify(j));
 step("reject", await call("POST", "/floor/rejects", { operator: op, jobId: main.id, kg: 2.4, reason: "Broken ends" }), (j) => JSON.stringify(j));
-step("output total", await call("POST", "/floor/jobs/" + main.id + "/output", { operator: op, total: 2520 }), (j) => JSON.stringify(j));
-step("finish", await call("POST", "/floor/jobs/" + main.id + "/finish", { operator: op, total: 2520 }));
+step("output total", await call("POST", "/floor/jobs/" + main.id + "/output", { operator: op, total: 2520, confirm: true }), (j) => JSON.stringify(j)); // booked straight after the last one, so it is confirmed
+step("finish", await call("POST", "/floor/jobs/" + main.id + "/finish", { operator: op, total: 2520, confirm: true }));
 // packing
 const ready = step("packing ready", await call("GET", "/packing/ready?q=" + od.no), (j) => j.lines.map((l) => l.lineNo + ":" + l.availableM).join(","));
 const line = ready.lines.find((l) => l.lineNo === od.lines[0].lineNo);

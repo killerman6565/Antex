@@ -6,7 +6,7 @@ import { Modal, downloadCsv, parseCsv, useDebounced } from "../reports/kit";
 import { Est, useSaver } from "./common";
 
 // Products: 2,554 of them. Search, edit one, set the stopwatch speed, and change many at once from a CSV file (round trip: download, edit in Excel, import).
-type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
+type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; tapesAcross?: number; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
 const PAGE = 40; const td = "p-2"; const tdn = "p-2 text-right tabular-nums";
 const rateEst = (p: { runRateMpm: number | null; rateSource: string }) => p.runRateMpm !== null && (p.rateSource === "" || p.rateSource === "default");
 const SRC: Record<string, string> = { stopwatch: "Stopwatch", measured: "Measured", confirmed: "Confirmed", default: "Default", "": "Default" };
@@ -64,10 +64,10 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
   const [f, setF] = useState<Record<string, string>>({}); const [sw, setSw] = useState(""); const s = useSaver(); const loaded = useRef(false);
   useEffect(() => {
     if (!data || loaded.current) return; loaded.current = true;
-    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM) });
+    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM) });
   }, [data]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const NUM = ["widthMm", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
+  const NUM = ["widthMm", "tapesAcross", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
   const save = () => s.run(async () => {
     const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging };
     if (!body.name) throw new Error("The description cannot be empty.");
@@ -90,6 +90,7 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
             <Field label="Packaging"><select className={inputCls} value={f.packaging || ""} onChange={set("packaging")}>{lk.packaging.map((k) => <option key={k.key} value={k.key}>{k.name}</option>)}</select></Field>
             <Field label="Width (mm)"><input className={inputCls} inputMode="decimal" value={f.widthMm || ""} onChange={set("widthMm")} /></Field>
             <Field label="Piece weight (g per metre)"><input className={inputCls} inputMode="decimal" value={f.pieceWeightGpm || ""} onChange={set("pieceWeightGpm")} /></Field>
+            <Field label="Tapes across one machine (leave at 1 if it makes one)"><input className={inputCls} inputMode="numeric" value={f.tapesAcross || ""} onChange={set("tapesAcross")} /></Field>
             <Field label="Default metres per spool"><input className={inputCls} inputMode="decimal" value={f.boxQty || ""} onChange={set("boxQty")} /></Field>
             <Field label="Price per metre (R)"><input className={inputCls} inputMode="decimal" value={f.pricePerM || ""} onChange={set("pricePerM")} /></Field>
             <Field label={"Speed (m/min per head)" + (rateEst(data) ? " est." : "")}><input className={inputCls} inputMode="decimal" value={f.runRateMpm || ""} onChange={set("runRateMpm")} /></Field>
@@ -115,7 +116,7 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
   );
 }
 const str = (n: number | null) => (n === null || n === undefined ? "" : String(n));
-const LABEL: Record<string, string> = { widthMm: "width", pieceWeightGpm: "piece weight", boxQty: "default metres per spool", pricePerM: "price per metre", runRateMpm: "speed", minStockM: "minimum stock", maxStockM: "maximum stock" };
+const LABEL: Record<string, string> = { tapesAcross: "tapes across", widthMm: "width", pieceWeightGpm: "piece weight", boxQty: "default metres per spool", pricePerM: "price per metre", runRateMpm: "speed", minStockM: "minimum stock", maxStockM: "maximum stock" };
 
 // ---------------------------------------------------------------- import from CSV through the bulk endpoint
 // Columns: code, then any of the fields below. Empty cells are left alone. Products that share a value in a column go in one bulk call; the rest are saved one by one.

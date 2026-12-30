@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { text, fail, bad, missing, int, actor, event, settings, settingNum } from "./util";
+import { text, fail, bad, missing, int, actor, event, settings, settingNum, when } from "./util";
 
 // Calls for help (andon): an operator presses Call on the tablet and chooses who is needed. The call shows on the bell in the app and on the floor screen.
 // A call nobody answers gets more urgent: after the first limit it goes red and to the next person up, after the second limit to the one above. The level is worked out from the
@@ -50,7 +50,7 @@ router.post("/", floor, async (req, res) => {
     // the same call from the same machine is not raised twice (a second press, or the tablet sending it again after a dropped signal)
     const dup = (await query("SELECT id FROM ax_calls WHERE kind = $1 AND machine = $2 AND closed_at IS NULL LIMIT 1", [kind, code]))[0];
     if (dup) { res.json({ id: dup.id, duplicate: true }); return; }
-    const r = (await query("INSERT INTO ax_calls (kind, machine, dept, note, raised_by) VALUES ($1,$2,$3,$4,$5) RETURNING id", [kind, code, dept, text(b.note, 200), who]))[0];
+    const r = (await query("INSERT INTO ax_calls (kind, machine, dept, note, raised_by, raised_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [kind, code, dept, text(b.note, 200), who, when(b)]))[0];
     await event("call", who, CALL_KINDS[kind].label + " called" + (code ? " to " + code : ""), {});
     res.status(201).json({ id: r.id });
   } catch (e) { fail(res, e); }

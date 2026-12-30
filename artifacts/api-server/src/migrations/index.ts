@@ -45,6 +45,7 @@ import m0047 from "../../migrations/0047_antex_speeds.sql";
 import m0048 from "../../migrations/0048_antex_draft_part.sql";
 import m0049 from "../../migrations/0049_antex_working_time.sql";
 import m0050 from "../../migrations/0050_antex_undo.sql";
+import m0051 from "../../migrations/0051_antex_tablet.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -104,4 +105,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0048_antex_draft_part", sql: m0048 },
   { id: "0049_antex_working_time", sql: m0049 },
   { id: "0050_antex_undo", sql: m0050 },
+  { id: "0051_antex_tablet", sql: m0051 },
 ];

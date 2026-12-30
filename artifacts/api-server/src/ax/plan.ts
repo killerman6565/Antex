@@ -58,7 +58,7 @@ router.get("/jobs/:id/machines", view, async (req, res) => {
     const step = j.kind === "prep" ? { group: (j.beams && j.beams.group) || "" } : mainStep(ctx, j.route) || { group: "" };
     const rt = rateFor(ctx, j.product_code, j.run_rate_mpm, j.dept);
     res.json([...ctx.machines.values()].filter((m: any) => m.dept === j.dept && m.kind === (j.kind === "prep" ? "prep" : "production") && (!step.group || m.grp === step.group))
-      .map((m: any) => ({ code: m.code, name: m.name, heads: m.heads, status: m.status, minutes: Math.round(jobMinutes(ctx, { id: 0, kind: j.kind, machine: m.code, lane: 1, heads: Math.min(Number(m.heads), Math.max(1, Number(j.heads))), seq: 0, status: "planned", metres: Number(j.metres), produced: 0, rate: rt.rate, product: j.product_code, dept: j.dept, actualStart: null, feeds: null, fixedMin: j.kind === "prep" ? Number((j.beams && j.beams.minutes) || 0) : null })) })));
+      .map((m: any) => ({ code: m.code, name: m.name, heads: m.heads, status: m.status, minutes: Math.round(jobMinutes(ctx, { id: 0, kind: j.kind, machine: m.code, lane: 1, heads: Math.min(Number(m.heads), Math.max(1, Number(j.heads))), seq: 0, status: "planned", metres: Number(j.metres), produced: 0, rate: rt.rate, product: j.product_code, dept: j.dept, actualStart: null, feeds: null, tapes: ctx.tapes.get(j.product_code) || 1, fixedMin: j.kind === "prep" ? Number((j.beams && j.beams.minutes) || 0) : null })) })));
   } catch (e) { fail(res, e); }
 });
 

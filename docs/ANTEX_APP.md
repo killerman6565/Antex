@@ -181,6 +181,15 @@ Shop floor, Morning check: one department at a time, five questions in order. Wh
 
 - Until people have departments (Settings, People), "who is not here" is the whole factory, and says so.
 
+### The owner's page (30 December)
+
+Overview, Management. Three questions: are we delivering on time, are we losing money and where, what needs me today. The last whole week (Monday to Sunday) against the average of the whole weeks before it that have records, up to four. Every figure opens "How this was worked out": the sum, the period, the target and what it covers. It also shows what is held at each stock place kept by quantity (Cape Town). `scripts/antex/walk-owner.mjs` checks each figure against the report it comes from.
+
+- On time: of the orders due last week (with a date, not make-to-stock), those sent in full by that date. A line closed short counts as sent. No target exists for it.
+- Rand for stopped time covers only the machines the minute rate is for (the 47 knitting machines, rate est.). Other departments are shown in minutes.
+- Until the system has recorded a whole week, the week's figures say "Cannot say".
+- A week is judged by the target in force that week. A target changed since then is named beside it.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

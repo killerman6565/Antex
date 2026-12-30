@@ -763,3 +763,16 @@ export function lateWhy(f: LateFacts): LateWhy {
   if (f.status !== "running") return { why: "Waiting behind other work on " + f.machine, fix: "machine" };
   return { why: f.end && f.due && saDay(f.end) > f.due ? "Running, but finishes after the due date" : "Past its due date", fix: "job" };
 }
+
+/** The last whole week (Monday to Sunday) before today, then the ones before it, newest first. today is the South African day. */
+export function wholeWeeks(today: string, n: number): { from: string; to: string }[] {
+  const d = new Date(today + "T00:00:00Z"); const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000);
+  const day = (back: number) => new Date(monday.getTime() - back * 86400000).toISOString().slice(0, 10);
+  return Array.from({ length: n }, (_, i) => ({ from: day(7 * (i + 1)), to: day(7 * i + 1) }));
+}
+
+/** Of the orders due in a period, how many were sent in full on or before their date. Not sent at all counts as not on time. */
+export function onTimeShare(orders: { due: string; sentOn: string | null }[]): { due: number; onTime: number; pct: number | null } {
+  const onTime = orders.filter((o) => o.sentOn !== null && o.sentOn <= o.due).length;
+  return { due: orders.length, onTime, pct: orders.length ? Math.round((onTime / orders.length) * 100) : null };
+}

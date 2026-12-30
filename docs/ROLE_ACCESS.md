@@ -187,6 +187,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /orders/stock-check | view | x | x | x | x | x | x | x | x | x | x |
 | GET /orders/summary | view | x | x | x | x | x | x | x | x | x | x |
 | GET /orders/usual | view | x | x | x | x | x | x | x | x | x | x |
+| GET /owner/ | view | x | x | x | x | x | x | x | x | x | x |
 | POST /packaging | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /packaging/:key | admin | x | x |  |  |  |  |  |  |  |  |
 | POST /packing/box | pack | x |  |  | x |  | x | x | x |  |  |

@@ -343,6 +343,8 @@ Done (30 December): Shop floor, Morning check. `scripts/antex/walk-supervisor.mj
 **Do:** Management becomes one page: **Are we delivering on time? Are we losing money, and where? What needs me today?** Each figure opens "How this was worked out" with the sum, the period, the target and the coverage. Last week against the four weeks before.
 **Proven when:** every figure on it can be redone by hand from its panel.
 
+Done (30 December): Overview, Management is now that one page, with a panel on each figure. `scripts/antex/walk-owner.mjs` shows each figure agrees with the report it comes from and the sums add up, at 1400 and 390 px. The old "Metres, 7 days" tile that overflowed is gone. Not proved: that the owner finds these the right questions, and the rand figures, which rest on an estimated minute rate and on sample lot prices.
+
 ### E5. Every page opens with its answer (M)
 **Do:** the shared page head on orders, planning, stock, materials, quality and reports. Chart text of 12 px or more (40 are smaller today). On a phone, tables become cards and stop at 20 rows with "Show more" (the rejects page is 13,000 px tall today). Order steps carry department names and the **Set-up** step the proposal showed, not "Main". "PO PO89648" loses one PO.
 **Proven when:** walked at 1400, 1024 and 390 px, with no sideways scroll and no control under 40 px.

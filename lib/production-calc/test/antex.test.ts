@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
+import { wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -404,4 +404,17 @@ test("the first thing that stops a late job is the reason given", () => {
   assert.equal(lateWhy({ ...f, status: "queued", shortOf: "Cotton" }).why, "Not on a machine yet, and short of Cotton");
   assert.equal(lateWhy({ ...f, status: "planned", start: new Date("2026-12-29T07:00:00+02:00") }).why, "Should have started by now on WM3");
   assert.equal(lateWhy({ ...f, status: "planned", start: new Date("2027-01-02T07:00:00+02:00") }).why, "Waiting behind other work on WM3");
+});
+
+test("whole weeks before today, newest first", () => {
+  // 30 December 2026 is a Wednesday, so the last whole week is 21 to 27 December
+  assert.deepEqual(wholeWeeks("2026-12-30", 2), [{ from: "2026-12-21", to: "2026-12-27" }, { from: "2026-12-14", to: "2026-12-20" }]);
+  assert.deepEqual(wholeWeeks("2026-12-28", 1), [{ from: "2026-12-21", to: "2026-12-27" }]);
+  assert.deepEqual(wholeWeeks("2026-12-27", 1), [{ from: "2026-12-14", to: "2026-12-20" }]);
+});
+
+test("on time counts only what was sent in full by the date", () => {
+  const due = "2026-12-22";
+  assert.deepEqual(onTimeShare([{ due, sentOn: "2026-12-22" }, { due, sentOn: "2026-12-23" }, { due, sentOn: null }, { due, sentOn: "2026-12-18" }]), { due: 4, onTime: 2, pct: 50 });
+  assert.deepEqual(onTimeShare([]), { due: 0, onTime: 0, pct: null });
 });

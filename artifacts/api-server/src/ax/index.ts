@@ -6,6 +6,7 @@ import floor from "./floor";
 import packing from "./packing";
 import materials from "./materials";
 import reports from "./reports";
+import owner from "./owner";
 import admin from "./admin";
 import sample from "./sample";
 import ready from "./readiness";
@@ -43,6 +44,7 @@ router.use("/floor", floor);
 router.use("/", packing);          // /packing/* /units/* /finished/* /dispatch/*
 router.use("/materials", materials);
 router.use("/reports", reports);
+router.use("/owner", owner);
 router.use("/admin", admin);
 router.use("/sage", sage);
 router.use("/batch", batch);

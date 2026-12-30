@@ -48,6 +48,7 @@ The first four change figures all through the app.
 14. Which printer, scale and handheld models, and which spots have no Wi-Fi? Can we take one tablet and one printer onto the floor for an hour?
 15. Four pairs of product codes on their list differ only by a space, dash or full stop (for example DE84796060-DT9 and DE84796060DT9). Are these two products or one typed twice?
 16. Is the Sage item code the same as their product code? (C8)
+17. Do they write decimals with a comma or a point (75,9% or 75.9%)? The app shows both today: kilograms with a comma, percentages with a point. One answer fixes it everywhere.
 
 ## Words to agree
 

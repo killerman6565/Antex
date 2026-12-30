@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { axApi } from "../shared";
-import { GROUPS } from "./navData";
+import { menuFor } from "./navData";
+import { useMoney } from "../money";
 
 type Hit = { group: string; label: string; path: string };
-const PAGES: Hit[] = GROUPS.flatMap((g) => g.items.map((i) => ({ group: "Page", label: i.label, path: i.to, words: i.words || "" }))) as any;
+const pagesFor = (money: boolean): Hit[] => menuFor(true, money).flatMap((g) => g.items.map((i) => ({ group: "Page", label: i.label, path: i.to, words: i.words || "" }))) as any;
 
 /** Ctrl K: pages, then orders, products, machines, people and units found on the server. Arrow keys and Enter; Escape closes. */
 export function Finder({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -17,7 +18,8 @@ export function Finder({ open, onClose }: { open: boolean; onClose: () => void }
     const timer = setTimeout(() => { axApi<Hit[]>("/shift/find?q=" + encodeURIComponent(t)).then((r) => { if (live) { setRemote(r); setErr(""); } }).catch((e) => { if (live) setErr(e.message || "The search did not work."); }).finally(() => { if (live) setBusy(false); }); }, 200);
     return () => { live = false; clearTimeout(timer); };
   }, [q, open]);
-  const pages = useMemo(() => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return PAGES.filter((p: any) => !w.length || w.every((x) => (p.label + " " + p.words).toLowerCase().includes(x))).slice(0, 8); }, [q]);
+  const { money } = useMoney();
+  const pages = useMemo(() => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return pagesFor(money).filter((p: any) => !w.length || w.every((x) => (p.label + " " + p.words).toLowerCase().includes(x))).slice(0, 8); }, [q, money]);
   const all = [...pages, ...remote];
   useEffect(() => { setSel(0); }, [q, remote.length]);
   if (!open) return null;

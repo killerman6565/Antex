@@ -1,3 +1,4 @@
+import { useMoney } from "../money";
 import { antexLogoSvg } from "../brand/logo";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -179,9 +180,10 @@ function Margin() {
 
 // ---------------------------------------------------------------- the page
 export default function Costing({ tab }: { tab?: string }) {
-  const { mode } = useMode(); const adv = mode === "advanced";
+  const { mode } = useMode(); const adv = mode === "advanced"; const { money, loading } = useMoney();
   const tabs = [{ key: "cost", label: "Cost per metre", href: "/costing/cost" }, { key: "quote", label: "Quote", href: "/costing/quote" }, { key: "prices", label: "Yarn prices", href: "/costing/prices" }, ...(adv ? [{ key: "jobs", label: "Job cost", href: "/costing/jobs" }, { key: "margin", label: "Margin by customer", href: "/costing/margin" }] : [])];
   const t = tabs.some((x) => x.key === tab) ? tab! : "cost";
+  if (!money) return loading ? <p className="text-sm text-gray-600" role="status">Loading...</p> : <Notice>Prices and costs are only shown to supervisors, planners, the back office and management.</Notice>;
   return (
     <div>
       <PageHead title="Costing" sub="What a metre costs to make, what to charge, and what a job really cost." />

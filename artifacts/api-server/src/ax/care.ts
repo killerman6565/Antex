@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, bool, isDay, actor, event, assertDept, r1, r2, type Q, when } from "./util";
+import { text, num, fail, bad, missing, int, bool, isDay, actor, event, assertDept, r1, r2, type Q, when, scopeOf } from "./util";
 import { recalcDept, loadCtx } from "./engine";
 import { ratesOf } from "./rates";
 
@@ -389,7 +389,8 @@ router.put("/assignments", plan, async (req, res) => {
 router.post("/assignments/copy", plan, async (req, res) => {
   try {
     const b = req.body || {}; if (!isDay(b.from) || !isDay(b.to)) throw bad("Choose the dates."); const shift = text(b.shift, 8) || "day"; if (!SHIFTS.includes(shift)) throw bad("Choose day or night shift.");
-    const r = await query("INSERT INTO ax_assignments (day, shift, machine, operator, by) SELECT $2::date, shift, machine, operator, $4 FROM ax_assignments WHERE day = $1 AND shift = $3 ON CONFLICT (day, shift, machine) DO NOTHING RETURNING id", [b.from, b.to, shift, actor(req)]);
+    // a supervisor copies their own department's machines only
+    const r = await query("INSERT INTO ax_assignments (day, shift, machine, operator, by) SELECT $2::date, shift, machine, operator, $4 FROM ax_assignments WHERE day = $1 AND shift = $3 AND (cardinality($5::text[]) = 0 OR machine IN (SELECT code FROM ax_machines WHERE dept = ANY($5::text[]))) ON CONFLICT (day, shift, machine) DO NOTHING RETURNING id", [b.from, b.to, shift, actor(req), await scopeOf(req)]);
     res.json({ copied: r.length });
   } catch (e) { fail(res, e); }
 });

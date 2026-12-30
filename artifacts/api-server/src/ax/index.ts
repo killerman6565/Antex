@@ -16,9 +16,11 @@ import purchasing from "./purchasing";
 import calls from "./calls";
 import care from "./care";
 import quality from "./quality";
+import { hideMoney } from "./money";
 
 // Antex production system, mounted at /api/ax. One router per area; see docs/ANTEX_APP.md for what each does.
 const router: IRouter = Router();
+router.use(hideMoney);              // prices and costs only for people with ax.money
 router.use("/", masters);          // /lookups /products /machines /departments /routes /packaging /reasons /people /customers /checklists /settings
 router.use("/orders", orders);
 router.use("/inbox", inbox);

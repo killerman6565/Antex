@@ -35,7 +35,7 @@ It was started from the BMA production system (BMA-Demo-MMS, branch `sync-erp`, 
 
 ## Sign-in
 
-`DEMO_MODE=1` (default) is open: everyone is an administrator. Production: build the web with `VITE_DEMO_MODE=0` and run the API with `DEMO_MODE=0`, with Clerk keys set. Tablet operators sign in with a clock number and a 4-digit PIN (it attributes work to a person; it is not account security).
+`DEMO_MODE=1` (default) is open: everyone is an administrator. Who can reach what with sign-in on is in `docs/ROLE_ACCESS.md`, written and checked by `scripts/antex/check-access.mjs`; prices and costs leave the API only for roles with `ax.money` (`ax/money.ts`). Production: build the web with `VITE_DEMO_MODE=0` and run the API with `DEMO_MODE=0`, with Clerk keys set. Tablet operators sign in with a clock number and a 4-digit PIN (it attributes work to a person; it is not account security).
 
 ## Where things are (round 2)
 

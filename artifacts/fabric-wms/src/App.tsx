@@ -21,6 +21,7 @@ const PageLoading = () => <div className="p-4 md:p-6"><SkeletonBlock tiles={4} c
 function ProductRouter() { return <Suspense fallback={<PageLoading />}><AxApp /></Suspense>; }
 const PortalModule = lazy(() => import("@/modules/portal/PortalModule"));
 const RobotTv = lazy(() => import("@/modules/robot/pages/Tv"));
+const PublicStatus = lazy(() => import("@/modules/ax/orders/PublicStatus"));
 
 // A query that sets nothing of its own is fresh for a minute and is not fetched again just because the window got focus (UI/perf pass, 21 Dec 2026).
 // The Antex pages load through useLoad and usePoll, not react-query; only the permissions query uses it, and it sets its own rules.
@@ -166,6 +167,9 @@ function ClerkRouter() {
 }
 
 function App() {
+  // The customer's status link is for people with no account: it is shown on its own, before anything to do with signing in is loaded.
+  const shared = window.location.pathname.slice(basePath.length).match(/^\/status\/([\w-]+)\/?$/);
+  if (shared) return <ErrorBoundary><Suspense fallback={<PageLoading />}><PublicStatus token={shared[1]} /></Suspense></ErrorBoundary>;
   return (
       <TooltipProvider>
         <WouterRouter base={basePath}>

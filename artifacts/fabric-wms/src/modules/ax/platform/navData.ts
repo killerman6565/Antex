@@ -1,5 +1,5 @@
 // The menu, as data: the top bar, the phone menu sheet and the Ctrl K finder all read this one list.
-export type NavItem = { to: string; label: string; match: RegExp; words?: string };
+export type NavItem = { to: string; label: string; match: RegExp; words?: string; money?: boolean };
 export type NavGroup = { key: string; label: string; items: NavItem[]; admin?: boolean };
 
 export const GROUPS: NavGroup[] = [
@@ -33,7 +33,7 @@ export const GROUPS: NavGroup[] = [
     { to: "/dispatch", label: "Dispatch", match: /^\/dispatch/, words: "delivery note courier waybill ship" }] },
   { key: "money", label: "Performance", items: [
     { to: "/dash/money", label: "Dashboard", match: /^\/dash\/money/, words: "dashboard kpi insight overview performance cost minute rate efficiency" },
-    { to: "/costing", label: "Costing", match: /^\/costing/, words: "cost minute rate price margin" },
+    { to: "/costing", label: "Costing", money: true, match: /^\/costing/, words: "cost minute rate price margin" },
     { to: "/reports", label: "Reports", match: /^\/reports/, words: "uptime lost time rejects overproduction report" }] },
   { key: "people", label: "People", items: [
     { to: "/dash/people", label: "Dashboard", match: /^\/dash\/people/, words: "dashboard kpi insight overview people attendance skills operators" },
@@ -43,6 +43,9 @@ export const GROUPS: NavGroup[] = [
     { to: "/masters", label: "Settings", match: /^\/masters/, words: "products machines departments settings" },
     { to: "/admin", label: "Backups and history", match: /^\/admin/, words: "backup restore audit history download" }] },
 ];
+
+/** The menu this person gets: Settings for administrators, money pages for those who may see money. */
+export const menuFor = (isAdmin: boolean, money: boolean): NavGroup[] => GROUPS.filter((g) => !g.admin || isAdmin).map((g) => ({ ...g, items: g.items.filter((i) => !i.money || money) }));
 
 /** The five on the phone's bottom bar; the sixth button opens the full menu. */
 export const PHONE_BAR = [

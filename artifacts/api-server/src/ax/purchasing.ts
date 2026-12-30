@@ -221,7 +221,7 @@ router.get("/scorecard", view, async (req, res) => {
     res.json({ from, to, rows, note: "On time is the first delivery against each order compared with its expected date. Quantity accuracy is orders that arrived at 98% or more of what was ordered. Measured lead time is days from sending the order to the first delivery." });
   } catch (e) { failC(res, e); }
 });
-router.get("/price-history", view, async (req, res) => {
+router.get("/price-history", requirePerm("ax.money"), async (req, res) => {
   try {
     const code = text(req.query.code, 60); if (!code) throw bad("Choose a material.");
     const [prices, lots] = await Promise.all([

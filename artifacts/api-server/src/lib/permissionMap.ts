@@ -17,7 +17,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 // Actions that are not just view or edit of a module.
-export const SPECIAL = ["po.approve", "stock.adjust", "cut.issue", "bundle.scan", "quality.inspect", "fg.ship", "jobs.move", "invoice.issue", "invoice.match", "finance.view", "admin.users", "production.enter", "calls.view", "calls.raise", "calls.work"] as const;
+export const SPECIAL = ["po.approve", "stock.adjust", "cut.issue", "bundle.scan", "quality.inspect", "fg.ship", "jobs.move", "invoice.issue", "invoice.match", "finance.view", "admin.users", "production.enter", "calls.view", "calls.raise", "calls.work", "ax.money"] as const;
 
 const view = (...m: string[]) => m.map((x) => x + ".view");
 const edit = (...m: string[]) => m.flatMap((x) => [x + ".view", x + ".edit"]);
@@ -55,6 +55,8 @@ for (const r of ["planner", "supervisor"] as Role[]) MAP[r].push("ax.edit", "ax.
 for (const r of ["supervisor", "stores", "warehouse"] as Role[]) MAP[r].push("ax.pack", "ax.floor");
 for (const r of ["stores", "warehouse", "supervisor", "planner"] as Role[]) MAP[r].push("ax.stock");
 MAP.management.push("ax.admin");
+// Prices, costs and margins. Not for the floor: a tablet, the packing station, stores, despatch and view-only never receive them (ax/money.ts).
+for (const r of ["management", "planner", "supervisor", "back_office", "sales", "merchandiser", "finance"] as Role[]) MAP[r].push("ax.money");
 
 // Calls (round 3): anyone may see and raise one; everyone except a viewer and a tablet at a station may acknowledge and close the ones that are theirs; a viewer only looks.
 for (const r of ROLES) {

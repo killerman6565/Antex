@@ -51,6 +51,7 @@ export function requirePerm(perm: string): RequestHandler {
     try {
       const p = await accounts.permissions(userId);
       const perms = await permsFor(userId, p.isAdmin);
+      res.locals.perms = perms;
       if (hasPerm(perms, perm)) { next(); return; }
       res.status(403).json({ error: "You do not have permission to do that." });
     } catch (error) { accountFailure(res, error); }

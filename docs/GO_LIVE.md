@@ -101,22 +101,24 @@ Open the live address.
 
 ## 6. Roles to create
 
-Add each person in Clerk, then give roles in the app's user settings.
+The first administrator is made in Clerk (the account's public metadata `role` is `admin`, with an email address). Everyone else is added in the app: Settings, Sign-ins (username, a generated password, then a role). `docs/ROLE_ACCESS.md` lists what every role can reach.
 
-| Role | Who | Can do |
-|---|---|---|
-| Administrator | BMA and one Antex owner | Everything, including Masters, backups and history |
-| back_office | Order clerks | Enter and edit orders, the inbox, reports |
-| planner | Planners | Plan and approve jobs, edit |
-| supervisor | Department heads | Plan, edit, tablet, packing; mark attendance, skills and the roster; sign off shift reports |
-| stores | Stores manager | Raw materials, finished stock, dispatch, packing |
-| packer | Packers | Packing and labels |
-| operator | Operators on tablets | Tablet only |
-| management | The MD | View everything |
+| Role | Who | Can do | Sees prices and costs |
+|---|---|---|---|
+| Administrator | BMA and one Antex owner | Everything, including accounts | Yes |
+| Management | The MD | Everything, including settings, backups and history | Yes |
+| Planner | Planners | Orders and the planning board | Yes |
+| Supervisor | Department heads | Plan, the floor, packing and stores; attendance, skills, roster, shift reports | Yes |
+| Back office | Order clerks | Orders, inbox, planning, stores | Yes |
+| Stores | Stores | Raw materials, finished stock, despatch, packing | No |
+| Despatch | Despatch | Packing and despatch | No |
+| Packing station | Packers | Packing and labels | No |
+| Tablet at a machine | The shop floor tablet | Tablet only | No |
+| Look only | Anyone who only looks | Sees, changes nothing | No |
 
 Operators sign in on the tablet with a clock number and a PIN. A supervisor can reset a PIN under People. The tablet itself must be a signed-in device in production.
 
-Department scope: a supervisor sees and plans only their department. Set it in `ax_user_scope` (department keys: knitting, weaving, braiding, school, decor). Leave blank for back office.
+Departments: on the Sign-ins screen, tick the departments a planner or supervisor may change. They can still look at the others. Nothing ticked means all of them.
 
 ## 7. After the first start
 
@@ -124,7 +126,7 @@ Department scope: a supervisor sees and plans only their department. Set it in `
 - Set the label size to the sticker rolls Antex buys.
 - Nightly backups: a file appears each morning in the backup folder. Download one each Friday and keep it off the server. The browser Friday download (the tick box in the page footer) also works.
 - To restore: see the header of `scripts/antex/restore-backup.mjs`. It loads a backup file into an empty database; it is not a button in the app.
-- Customer status links: they are public by design. Open `/status/<token>` in a private window while signed out to confirm only that customer's open orders show. In production this page must be reachable without sign-in; if the sign-in screen appears, the public route needs allowing in the app's sign-in wrapper.
+- Customer status links: they are public by design. Open `/status/<token>` in a private window while signed out to confirm only that customer's open orders show, with no sign-in screen.
 
 ## 8. Roll back
 

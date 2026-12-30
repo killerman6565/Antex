@@ -1,3 +1,4 @@
+import { useMoney } from "../money";
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Card, Notice, Table } from "@/components/erp";
@@ -64,7 +65,7 @@ export function UptimeView(p: ViewProps) {
 
 // ---------------------------------------------------------------- lost time
 export function LostView(p: ViewProps) {
-  const rep = useReport<any>("/reports/lost-time?" + qs(p)); const d = rep.data;
+  const rep = useReport<any>("/reports/lost-time?" + qs(p)); const d = rep.data; const { money } = useMoney();
   const csv: CsvSpec | null = d ? { name: "antex-lost-time", head: ["Reason", "Minutes", "Stops", "Share %", "Cumulative %", "Cost (R)", "Off standard"], rows: d.pareto.map((x: any) => [x.reason, x.minutes, x.count, x.pct, x.cumPct, x.cost, x.offStandard ? "yes" : "no"]) } : null;
   return (
     <Frame rep={rep} csv={csv}>
@@ -72,8 +73,8 @@ export function LostView(p: ViewProps) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Lost time" value={minutesText(d.totalMin)} />
-            <Stat label="Cost of lost time" value={fmtRand(d.totalCost)} sub={"On " + d.counted + (d.uncostedMin ? "; " + fmtNum(d.uncostedMin) + " other minutes have no rate" : "")} tone={d.totalCost > 0 ? "warn" : undefined} />
-            <Stat label="Cost over a year" value={fmtRand(d.annualCost)} sub="This range scaled to 365 days (an estimate)" />
+            {money && <><Stat label="Cost of lost time" value={fmtRand(d.totalCost)} sub={"On " + d.counted + (d.uncostedMin ? "; " + fmtNum(d.uncostedMin) + " other minutes have no rate" : "")} tone={d.totalCost > 0 ? "warn" : undefined} />
+            <Stat label="Cost over a year" value={fmtRand(d.annualCost)} sub="This range scaled to 365 days (an estimate)" /></>}
             <Stat label="Biggest reason" value={d.pareto[0]?.reason || "None"} sub={d.pareto[0] ? d.pareto[0].pct + "% of lost time" : undefined} />
           </div>
           {!d.pareto.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No stops were recorded in this range.</p> : p.view === "chart" ? <Pareto rows={d.pareto.slice(0, 12)} /> : (
@@ -368,18 +369,18 @@ export function CostView(_p: ViewProps) {
   );
 }
 
-export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string; advanced?: boolean }[] = [
+export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string; advanced?: boolean; money?: boolean }[] = [
   { key: "uptime", label: "Uptime", View: UptimeView, help: "How much of the working time the machines ran, against the 85% target." },
   { key: "lost-time", label: "Lost time", View: LostView, help: "Stop reasons ranked by minutes, with the cost in rand." },
   { key: "rejects", label: "Rejects", View: RejectsView, help: "Rejected kilograms by day, type and department." },
   { key: "overproduction", label: "Overproduction", View: OverView, help: "Orders where more was made or packed than was ordered." },
   { key: "output", label: "Output", View: OutputView, help: "Metres recorded and packed each day." },
-  { key: "value", label: "Value of efficiency", View: ValueView, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
+  { key: "value", label: "Value of efficiency", View: ValueView, money: true, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
   // advanced mode adds these
   { key: "heads", label: "Heads per machine", View: HeadsView, advanced: true, help: "How many heads of a machine were in use." },
   { key: "rates", label: "Run rates", View: RatesView, advanced: true, noRange: true, noView: true, help: "Listed speed against measured speed." },
   { key: "waste", label: "Yarn waste", View: WasteView, advanced: true, help: "Yarn written off by department, category and week, as a percent of the yarn issued." },
   { key: "cover", label: "Days of cover", View: CoverView, advanced: true, noRange: true, noDept: true, noView: true, help: "How long each yarn lasts at the recent rate of use." },
   { key: "supplier", label: "Suppliers", View: SupplierView, advanced: true, noRange: true, noDept: true, noView: true, help: "On time, right quantity and failed inspections for each supplier." },
-  { key: "cost", label: "Cost", View: CostView, advanced: true, noRange: true, noDept: true, noView: true, help: "Cost per metre and margin by customer." },
+  { key: "cost", label: "Cost", View: CostView, money: true, advanced: true, noRange: true, noDept: true, noView: true, help: "Cost per metre and margin by customer." },
 ];

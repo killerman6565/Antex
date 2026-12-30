@@ -45,7 +45,6 @@ const Care = lazyRetry(() => import("./pages/Care"));
 const Trace = lazyRetry(() => import("./pages/Trace"));
 const Quality = lazyRetry(() => import("./pages/Quality"));
 const Dashboards = lazyRetry(() => import("./dash/Dashboards"));
-const PublicStatus = lazyRetry(() => import("./orders/PublicStatus"));
 
 // Parts other builders make. import.meta.glob finds them only if the file exists, so a missing one leaves a gap in the header and never breaks the build.
 const optional = (found: Record<string, () => Promise<unknown>>) => { const k = Object.keys(found)[0]; return k ? lazy(found[k] as () => Promise<{ default: ComponentType<any> }>) : null; };
@@ -110,7 +109,6 @@ export default function AxApp() {
         <Route path="/tablet/:dept?">{(p: { dept?: string }) => <Tablet dept={p.dept || ""} />}</Route>
         <Route path="/workshop"><Workshop /></Route>
         <Route path="/tv/:dept?">{(p: { dept?: string }) => <Tv dept={p.dept || ""} />}</Route>
-        <Route path="/status/:token">{(p: { token: string }) => <PublicStatus token={p.token} />}</Route>
         <Route path="/planning/job/:id/print">{(p: { id: string }) => <JobCard id={p.id} print />}</Route>
         <Route>
           <Shell>

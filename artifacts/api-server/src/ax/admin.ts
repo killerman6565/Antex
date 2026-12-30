@@ -89,6 +89,23 @@ export function startAxBackupSchedule() {
 }
 startAxBackupSchedule();
 
+// ---------------------------------------------------------------- which departments a signed-in person may plan and change. None = all of them (util.ts assertDept).
+router.get("/scopes", admin, async (_req, res) => {
+  try { res.json(await query("SELECT user_id AS \"userId\", depts FROM ax_user_scope")); } catch (e) { fail(res, e); }
+});
+router.put("/scopes/:userId", admin, async (req, res) => {
+  try {
+    const userId = text(req.params.userId, 80); if (!userId) throw bad("Choose the person.");
+    const keys = new Set((await query("SELECT key FROM ax_departments")).map((d: any) => d.key));
+    const depts = [...new Set((Array.isArray(req.body?.depts) ? req.body.depts : []).map((d: unknown) => text(d, 30)))] as string[];
+    if (depts.some((d) => !keys.has(d))) throw bad("That department does not exist.");
+    if (depts.length) await query("INSERT INTO ax_user_scope (user_id, depts) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET depts = EXCLUDED.depts", [userId, depts]);
+    else await query("DELETE FROM ax_user_scope WHERE user_id = $1", [userId]);
+    await event("people", actor(req), "Departments for a sign-in set to " + (depts.join(", ") || "all"));
+    res.json({ userId, depts });
+  } catch (e) { fail(res, e); }
+});
+
 // ---------------------------------------------------------------- audit read-back: the history lines, filtered, 50 to a page
 router.get("/audit", admin, async (req, res) => {
   try {

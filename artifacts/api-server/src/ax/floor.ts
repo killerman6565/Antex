@@ -4,7 +4,7 @@ import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
 import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
 import { loadCals } from "./calendar";
-import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q } from "./util";
+import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q, assertDept } from "./util";
 import { refreshSpeeds } from "./speeds";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
@@ -267,7 +267,7 @@ router.put("/stops/:id", floor, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 router.post("/machines/:code/status", requirePerm("ax.plan"), async (req, res) => {
-  try { const down = text(req.body && req.body.status, 5) === "down"; const u = await query("UPDATE ax_machines SET status = $2 WHERE code = $1 RETURNING dept", [req.params.code, down ? "down" : "ok"]); if (!u.length) throw missing("Machine"); await recalcDept(u[0].dept); await event("floor", actor(req), req.params.code + " marked " + (down ? "down" : "working")); res.json({ ok: true }); } catch (e) { fail(res, e); }
+  try { const down = text(req.body && req.body.status, 5) === "down"; const m = (await query("SELECT dept FROM ax_machines WHERE code = $1", [req.params.code]))[0]; if (!m) throw missing("Machine"); await assertDept(req, m.dept); const u = await query("UPDATE ax_machines SET status = $2 WHERE code = $1 RETURNING dept", [req.params.code, down ? "down" : "ok"]); await recalcDept(u[0].dept); await event("floor", actor(req), req.params.code + " marked " + (down ? "down" : "working")); res.json({ ok: true }); } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- rejects, waste, checklists

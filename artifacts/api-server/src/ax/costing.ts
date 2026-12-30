@@ -10,13 +10,13 @@ import { stopsAround } from "./speeds";
 // Costing: yarn price per kg with effective dates, cost per metre from the recipe plus machine time at the minute rate, job cost against the quote, margin, and the quote builder.
 // Anything that rests on a guess (a default or stopwatch speed, an average head count, a yarn with no price) is flagged "est." so nobody reads it as measured. Mounted at /api/ax/costing.
 const router: IRouter = Router();
-const view = requirePerm("ax.view");
+const money = requirePerm("ax.money");
 const admin = requirePerm("ax.admin");
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 // ---------------------------------------------------------------- yarn prices
 const PRICE_NOW = `(SELECT p.price_per_kg FROM ax_material_prices p WHERE p.material_code = m.code AND p.effective_from <= (now() AT TIME ZONE 'Africa/Johannesburg')::date ORDER BY p.effective_from DESC, p.id DESC LIMIT 1)`;
-router.get("/prices", view, async (req, res) => {
+router.get("/prices", money, async (req, res) => {
   try {
     const q = text(req.query.q, 60); const show = text(req.query.show, 10) || "priced";
     const rows = await query(`SELECT m.code, m.name, m.kind, m.supplier, ${PRICE_NOW}::float AS price,
@@ -31,7 +31,7 @@ router.get("/prices", view, async (req, res) => {
     res.json(rows);
   } catch (e) { fail(res, e); }
 });
-router.get("/prices/:code", view, async (req, res) => {
+router.get("/prices/:code", money, async (req, res) => {
   try { res.json(await query("SELECT price_per_kg::float AS price, source, to_char(effective_from, 'YYYY-MM-DD') AS \"effectiveFrom\", at, by, note FROM ax_material_prices WHERE material_code = $1 ORDER BY effective_from DESC, id DESC LIMIT 100", [req.params.code])); } catch (e) { fail(res, e); }
 });
 // Administrators set a price from a date. A date in the future takes effect on that day; today or earlier also updates the material's current price.
@@ -81,9 +81,9 @@ async function costOf(ctx: Ctx, p: any, lines: any[]) {
     marginPct: whole && p.price && c.missing === 0 ? marginPct(p.price, c.total) : null,
     est: { speed: cv.rateEst, heads: cv.headsEst, prices: c.missing > 0, recipe: !lines.length } };
 }
-router.get("/product/:code", view, async (req, res) => { try { res.json(await productCost(await loadCtx(), String(req.params.code))); } catch (e) { fail(res, e); } });
+router.get("/product/:code", money, async (req, res) => { try { res.json(await productCost(await loadCtx(), String(req.params.code))); } catch (e) { fail(res, e); } });
 // Every product that has a recipe, with its cost per metre and margin.
-router.get("/products", view, async (req, res) => {
+router.get("/products", money, async (req, res) => {
   try {
     const ctx = await loadCtx(); const q = text(req.query.q, 60); const dept = text(req.query.dept, 30);
     const codes = (await query("SELECT DISTINCT p.code FROM ax_bom b JOIN ax_products p ON p.code = b.product_code WHERE ($1 = '' OR p.dept = $1) AND ($2 = '' OR p.code ILIKE '%' || $2 || '%' OR p.name ILIKE '%' || $2 || '%') ORDER BY 1 LIMIT 150", [dept, q])).map((r: any) => r.code);
@@ -96,7 +96,7 @@ router.get("/products", view, async (req, res) => {
 
 // ---------------------------------------------------------------- quote builder: product, metres and the customer's margin give a price per metre and a total
 // Margin is a percent of the selling price (a 20% margin means the cost is 80% of the price). Saving it to an order line keeps the price and the cost the quote assumed, for the job cost report.
-router.post("/quote", view, async (req, res) => {
+router.post("/quote", money, async (req, res) => {
   try {
     const b = req.body || {}; const code = text(b.productCode, 60); const metres = num(b.metres); const margin = b.marginPct === undefined || b.marginPct === "" ? 20 : num(b.marginPct);
     if (!code) throw bad("Choose the product."); if (!metres || metres <= 0 || metres > 10000000) throw bad("Enter the metres.");
@@ -167,16 +167,16 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
   }
   return out;
 }
-router.get("/jobs", view, async (req, res) => {
+router.get("/jobs", money, async (req, res) => {
   try {
     const ctx = await loadCtx(); const st = text(req.query.status, 10);
     const rows = await jobCosts("($1 = '' OR (CASE WHEN $1 = 'done' THEN j.status = 'done' ELSE j.status <> 'done' END)) AND ($2 = '' OR j.dept = $2)", [st, text(req.query.dept, 30)], ctx);
     res.json({ rows, minuteRate: shownRate(ratesOf(ctx).shared?.rate ?? null), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price), or what the recipe says when nothing was issued (est.). With neither, the cost and margin cannot be said. Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
   } catch (e) { fail(res, e); }
 });
-router.get("/jobs/:id", view, async (req, res) => { try { const r = await jobCosts("j.id = $1", [int(req.params.id)], await loadCtx()); if (!r.length) throw missing("Job with output"); res.json(r[0]); } catch (e) { fail(res, e); } });
+router.get("/jobs/:id", money, async (req, res) => { try { const r = await jobCosts("j.id = $1", [int(req.params.id)], await loadCtx()); if (!r.length) throw missing("Job with output"); res.json(r[0]); } catch (e) { fail(res, e); } });
 // Margin by customer over the jobs finished in a period.
-router.get("/margin", view, async (req, res) => {
+router.get("/margin", money, async (req, res) => {
   try {
     const to = dayStr(req.query.to) || saToday(); const from = dayStr(req.query.from) || addDays(to, -89);
     const rows = await jobCosts("j.status = 'done' AND j.actual_end >= $1::date::timestamp AT TIME ZONE 'Africa/Johannesburg' AND j.actual_end < ($2::date + 1)::timestamp AT TIME ZONE 'Africa/Johannesburg'", [from, to], await loadCtx());

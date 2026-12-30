@@ -3,7 +3,8 @@ import { Link, useLocation } from "wouter";
 import { Boxes, CalendarRange, ClipboardList, Coins, Factory, LayoutDashboard, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { axApi, usePoll } from "../shared";
 import { ModeToggle } from "../mode";
-import { GROUPS, PHONE_BAR } from "./navData";
+import { GROUPS, PHONE_BAR, menuFor } from "./navData";
+import { useMoney } from "../money";
 
 // Small counts shown on the menu: new inbox requests and open quality holds. They never block the menu: a failed call just shows no badge.
 export function useBadges(): Record<string, number> {
@@ -18,12 +19,12 @@ const Badge = ({ n, what }: { n?: number; what: string }) => (n ? <span classNam
 const WHAT: Record<string, string> = { "/inbox": "new order requests", "/quality": "open holds" };
 
 const ICONS: Record<string, LucideIcon> = { today: LayoutDashboard, orders: ClipboardList, planning: CalendarRange, floor: Factory, quality: ShieldCheck, stock: Boxes, money: Coins, people: Users, masters: SlidersHorizontal };
-export const groupOf = (loc: string, isAdmin = true) => GROUPS.filter((g) => !g.admin || isAdmin).find((g) => g.items.some((i) => i.match.test(loc)));
+export const groupOf = (loc: string, isAdmin = true, money = true) => menuFor(isAdmin, money).find((g) => g.items.some((i) => i.match.test(loc)));
 
 /** Desktop: the left menu of the BMA production system. One line for each module, the pages of the module sit in the tab row under the green bar. */
 export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<string, number> }) {
-  const [loc] = useLocation();
-  const groups = GROUPS.filter((g) => !g.admin || isAdmin);
+  const [loc] = useLocation(); const { money } = useMoney();
+  const groups = menuFor(isAdmin, money);
   const row = "mb-0.5 flex min-h-12 w-full items-center gap-2.5 rounded-lg px-3 py-3 text-[15px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ";
   const on = { background: "rgba(0,102,0,0.08)", color: "#006600" }, off = { color: "var(--ink-3, #3a4a42)" };
   const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), Icon = ICONS[g.key] || LayoutDashboard, n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
@@ -41,7 +42,7 @@ export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<
 
 /** The pages of the open module as tabs on the green bar, the same look as the other BMA systems. Scrolls sideways on a phone. */
 export function TabRow({ isAdmin }: { isAdmin: boolean }) {
-  const [loc] = useLocation(); const g = groupOf(loc, isAdmin);
+  const [loc] = useLocation(); const { money } = useMoney(); const g = groupOf(loc, isAdmin, money);
   if (!g || g.items.length < 2) return null;
   const base = "relative flex min-h-[40px] pointer-coarse:min-h-12 shrink-0 items-center whitespace-nowrap px-3 text-[13px] font-medium transition-colors";
   return (
@@ -68,6 +69,7 @@ export function BottomBar({ onMore, badges }: { onMore: () => void; badges: Reco
 
 /** The full-screen menu behind More: every group, the Basic and Advanced switch, Help and Find. */
 export function MoreSheet({ open, onClose, isAdmin, badges, onFind, extra }: { open: boolean; onClose: () => void; isAdmin: boolean; badges: Record<string, number>; onFind: () => void; extra?: ReactNode }) {
+  const { money } = useMoney();
   const [loc] = useLocation(); const close = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) close.current?.focus(); }, [open]);
   useEffect(() => { onClose(); }, [loc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,7 +80,7 @@ export function MoreSheet({ open, onClose, isAdmin, badges, onFind, extra }: { o
       <div className="flex items-center justify-between gap-2"><h2 className="text-xl font-display font-semibold">Menu</h2><button ref={close} type="button" onClick={onClose} className="min-h-[48px] rounded-md border border-gray-300 px-4 text-sm font-medium">Close</button></div>
       <div className="mt-3 flex flex-wrap items-center gap-2"><ModeToggle /><button type="button" onClick={() => { onClose(); onFind(); }} className="min-h-[48px] rounded-md border border-gray-300 px-4 text-sm font-medium">Find an order, product or person</button></div>
       {extra && <div className="mt-3">{extra}</div>}
-      {GROUPS.filter((g) => !g.admin || isAdmin).map((g) => (
+      {menuFor(isAdmin, money).map((g) => (
         <section key={g.key} className="mt-4" aria-label={g.label}>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">{g.label}</h3>
           <ul className="mt-1 divide-y divide-gray-100 rounded-md border border-gray-200">

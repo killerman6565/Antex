@@ -6,15 +6,16 @@ import { RangePicker, TabBar, rangeFor, type Range } from "../reports/kit";
 import { ProposalCharts } from "../reports/Charts";
 import { REPORTS } from "../reports/views";
 import { useMode } from "../mode";
+import { useMoney } from "../money";
 
 // Reports: one tab for each, each tab a link (/reports/<tab>) so a report can be sent to someone. Range and department are kept when moving between tabs.
 export default function Reports({ tab }: { tab?: string }) {
-  const { lookups, deptName } = useLookups(); const { mode } = useMode(); const shown = REPORTS.filter((r) => !r.advanced || mode === "advanced");
+  const { lookups, deptName } = useLookups(); const { mode } = useMode(); const { money, loading } = useMoney(); const shown = REPORTS.filter((r) => (!r.advanced || mode === "advanced") && (!r.money || money));
   const [range, setRange] = useState<Range>(() => rangeFor("7d"));
   const [dept, setDept] = useState("");
   const [view, setView] = useState<"chart" | "table">("chart");
   const rep = shown.find((r) => r.key === tab);
-  if (!rep) return <Redirect to="/reports/uptime" />;
+  if (!rep) return loading ? null : <Redirect to="/reports/uptime" />;
   const machineDept = (code: string) => lookups?.machines.find((m) => m.code === code)?.dept || "";
   return (
     <div>

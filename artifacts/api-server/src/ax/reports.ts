@@ -14,7 +14,7 @@ import { jobOut } from "./plan";
 // Reports and the numbers behind the dashboards and the factory-floor screens. Everything is worked out from what the tablets recorded.
 // Time is working time: only the hours a department works count (see departments), so a job left open overnight does not look like a night of production. Mounted at /api/ax/reports, /api/ax/tv and /api/ax/home.
 const router: IRouter = Router();
-const view = requirePerm("ax.view");
+const view = requirePerm("ax.view"), seesMoney = requirePerm("ax.money");
 const edit = requirePerm("ax.edit");
 
 type Iv = [number, number];
@@ -204,7 +204,7 @@ router.post("/rates/:code/accept", edit, async (req, res) => {
 });
 
 // The value of an efficiency point, and what stops cost. The same machines, minutes, weeks and rate everywhere (ax/rates.ts).
-router.get("/value", view, async (req, res) => {
+router.get("/value", seesMoney, async (req, res) => {
   try {
     const ctx = await loadCtx(); const w = span({ from: addDays(saToday(), -27), to: saToday() }); const st = ctx.st;
     const rates = ratesOf(ctx); const counted = countedLabel(ctx); const weeks = settingNum(st, "weeksPerYear", 48), effPct = settingNum(st, "rateEfficiencyPct", 85);

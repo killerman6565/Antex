@@ -128,6 +128,8 @@ Done (30 December): a reporting day runs 24 hours from the first shift's start; 
 **Trap:** The older garment routes are still mounted. Test that they refuse too, until D2 removes them.
 **Proven when:** a table of route by role is in `docs/`, checked by script, with no surprises.
 
+Done (30 December): sign-in was switched on against a stand-in for Clerk (our own signing key and account list). All 285 Antex routes refuse a signed-out caller and an account with no role; no role reaches a route it lacks; packing, tablet, stores, despatch and look-only are sent no price or cost; a knitting supervisor cannot plan weaving; the older routes refuse signed-out callers. The customer status page now opens with no sign-in. Added because nothing existed: Settings, Sign-ins (accounts, roles, departments). `docs/ROLE_ACCESS.md` is the table. Not proved: the sign-in screens and the Sign-ins screen against real Clerk keys.
+
 ---
 
 ## Wave B. What the client asked for

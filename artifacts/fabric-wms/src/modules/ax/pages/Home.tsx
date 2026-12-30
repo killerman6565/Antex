@@ -1,3 +1,4 @@
+import { useMoney } from "../money";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { useState } from "react";
@@ -35,6 +36,7 @@ function Trends() {
   return <Card title="Output, last 7 days (metres)" className="mb-5">{rows.length ? <Columns rows={rows} /> : <p className="text-sm text-gray-500">{data ? "No output recorded in the last 7 days." : "Loading..."}</p>}</Card>;
 }
 function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; orders: any[]; home: any; shortages: any; lost: any; rej: any }) {
+  const { money } = useMoney();
   const [role, setRole] = useState<string>(() => localStorage.getItem("ax.homeRole") || "management"); const pick = (r: string) => { localStorage.setItem("ax.homeRole", r); setRole(r); };
   const t = todaySA(); const week = "from=" + new Date(new Date(t + "T12:00:00Z").getTime() - 6 * 86400000).toISOString().slice(0, 10) + "&to=" + t;
   const waste = useLoad<any>(() => (role === "management" ? axApi("/reports/waste?" + week) : Promise.resolve(null)), [role]);
@@ -48,9 +50,9 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
         <div className="inline-flex gap-1" role="group" aria-label="Role">{ROLES.map(([k, l]) => <button key={k} type="button" aria-pressed={role === k} onClick={() => pick(k)} className={"rounded-md border px-3 py-1 text-sm font-medium " + (role === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</button>)}</div></div>
       {role === "management" && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Tile href="/reports/lost-time" label="Lost time today" value={lost ? fmtRand(lost.totalCost) : dash} sub={lost ? "On " + lost.counted : "Money lost to stops"} tone={lost && lost.totalCost ? "warn" : undefined} />
+          <Tile href="/reports/lost-time" label="Lost time today" value={lost ? (money ? fmtRand(lost.totalCost) : minutesText(lost.totalMin)) : dash} sub={lost && money ? "On " + lost.counted : "Stops today"} tone={lost && lost.totalMin ? "warn" : undefined} />
           <Tile href="/reports/waste" label="Yarn waste, 7 days" value={waste.data ? (waste.data.pct === null ? dash : waste.data.pct + "%") : dash} sub={waste.data ? "Target " + waste.data.targetPct + "% of yarn issued" : undefined} tone={waste.data && waste.data.pct !== null && waste.data.pct > waste.data.targetPct ? "bad" : undefined} />
-          <Tile href="/reports/overproduction" label="Overproduction cost" value={over.data ? fmtRand(over.data.totalCost) : dash} sub="Metres over at selling price" tone={over.data && over.data.totalCost ? "warn" : undefined} />
+          {money && <Tile href="/reports/overproduction" label="Overproduction cost" value={over.data ? fmtRand(over.data.totalCost) : dash} sub="Metres over at selling price" tone={over.data && over.data.totalCost ? "warn" : undefined} />}
           <Tile href="/reports/rejects" label="Machines over reject cap" value={overMachines.length} sub={overMachines.length ? overMachines.map((x: any) => x.machine).join(", ") : "This week"} tone={overMachines.length ? "bad" : "good"} />
           <Tile href="/orders?late=1" label="Late orders" value={late.length} sub="Risk to the customer" tone={late.length ? "bad" : "good"} />
           <Tile href="/materials?tab=shortages" label="Material shortages" value={shortages ? shortages.shortages.length : dash} sub="Jobs that could stop" tone={shortages && shortages.shortages.length ? "bad" : undefined} />
@@ -73,6 +75,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
 }
 
 export default function Home() {
+  const { money } = useMoney();
   const { mode } = useMode();
   const { data, err, reload } = usePoll(load, 30000);
   if (!data) return <div><PageHead title="Overview" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
@@ -125,7 +128,7 @@ export default function Home() {
         <Tile href="/masters/machines" label="Down" value={m ? m.down : dash} sub="Marked as broken" tone={m && m.down ? "bad" : undefined} />
         <Tile href="/reports/uptime" label="Uptime today" value={upPct === null || noTime ? dash : upPct + "%"} sub={noTime ? "No working time yet today. Target 85%" : "Target 85%"} tone={upPct === null || noTime ? undefined : upPct >= 85 ? "good" : upPct >= 75 ? "warn" : "bad"} />
         <Tile href="/reports/output" label="Output today" value={outM === null ? dash : fmtM(Math.round(outM))} sub="Metres recorded on the tablets" />
-        <Tile href="/reports/lost-time" label="Lost time today" value={lost ? minutesText(lost.totalMin) : dash} sub={lost ? fmtRand(lost.totalCost) + " on " + lost.counted : undefined} tone={lost && lost.totalMin ? "warn" : undefined} />
+        <Tile href="/reports/lost-time" label="Lost time today" value={lost ? minutesText(lost.totalMin) : dash} sub={lost && money ? fmtRand(lost.totalCost) + " on " + lost.counted : undefined} tone={lost && lost.totalMin ? "warn" : undefined} />
         <Tile href="/reports/rejects" label="Rejects today" value={rej ? fmtNum(rej.totalKg, 1) + " kg" : dash} sub={"Weekly cap " + (rej ? rej.weekly.capKg : 10) + " kg a machine"} />
         <Tile href="/packing" label="Packed today" value={home ? fmtM(Math.round(home.packedToday.metres)) : dash} sub={home ? home.packedToday.units + " units" : undefined} />
       </div>

@@ -146,7 +146,13 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
     worked.set(x.job, (worked.get(x.job) || 0) + mins); runCost.set(x.job, (runCost.get(x.job) || 0) + mins * (rate || 0));
   });
   const std = new Map<string, any>();
-  const standard = async (code: string) => { if (!std.has(code)) std.set(code, await productCost(ctx, code).catch((e) => { if (e?.status === 404) return null; throw e; })); return std.get(code); };
+  // every product and recipe line in two reads, not two for each product
+  const codes = [...new Set(jobs.map((j: any) => j.productCode))];
+  const [prods, bom] = await Promise.all([query("SELECT " + PRODUCT_COLS + " FROM ax_products WHERE code = ANY($1::text[])", [codes]), query(BOM_LINES + " WHERE b.product_code = ANY($1::text[]) ORDER BY b.product_code, b.material_code", [codes])]);
+  const standard = async (code: string) => {
+    if (!std.has(code)) { const p = prods.find((x: any) => x.code === code); std.set(code, p ? await costOf(ctx, p, bom.filter((l: any) => l.productCode === code).map(({ productCode: _p, ...l }: any) => l)) : null); }
+    return std.get(code);
+  };
   const out = [];
   for (const j of jobs) {
     const y = yarn.find((r: any) => r.job === j.id);

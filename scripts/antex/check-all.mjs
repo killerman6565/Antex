@@ -124,7 +124,10 @@ async function apiChecks() {
       }
     }
   };
+  // the speed check times things, so it waits for the others and runs alone
+  const alone = jobs.splice(jobs.findIndex((j) => j.name === "check-volume"), jobs.some((j) => j.name === "check-volume") ? 1 : 0);
   await Promise.all([worker(), worker(), worker(), worker()]);
+  if (alone.length) { jobs.push(...alone); await worker(); }
   await dropDb(base);
 }
 

@@ -106,8 +106,9 @@ const OPEN = "('queued','draft','planned','ready','running','stopped')";
 router.get("/recipes", view, async (req, res) => {
   try {
     const q = text(req.query.q, 60); const dept = text(req.query.dept, 30); const show = text(req.query.show, 10) || "all";
-    const rows = await query(`SELECT p.code, p.name, p.dept, count(b.material_code)::int AS lines, coalesce(sum(b.kg_per_100m),0)::float AS kg100, (SELECT count(*)::int FROM ax_jobs j WHERE j.product_code = p.code AND j.kind = 'main' AND j.status IN ${OPEN}) AS "openJobs"
-      FROM ax_products p LEFT JOIN ax_bom b ON b.product_code = p.code WHERE p.live AND ($1 = '' OR p.dept = $1) AND ($2 = '' OR p.code ILIKE '%' || $2 || '%' OR p.name ILIKE '%' || $2 || '%')
+    const rows = await query(`SELECT p.code, p.name, p.dept, count(b.material_code)::int AS lines, coalesce(sum(b.kg_per_100m),0)::float AS kg100, coalesce(max(j.n), 0)::int AS "openJobs"
+      FROM ax_products p LEFT JOIN ax_bom b ON b.product_code = p.code
+      LEFT JOIN (SELECT product_code, count(*)::int AS n FROM ax_jobs WHERE kind = 'main' AND status IN ${OPEN} GROUP BY product_code) j ON j.product_code = p.code WHERE p.live AND ($1 = '' OR p.dept = $1) AND ($2 = '' OR p.code ILIKE '%' || $2 || '%' OR p.name ILIKE '%' || $2 || '%')
       GROUP BY p.code, p.name, p.dept HAVING ($3 = 'all' OR ($3 = 'with' AND count(b.material_code) > 0) OR ($3 = 'without' AND count(b.material_code) = 0))
       ORDER BY 6 DESC, p.code LIMIT 100`, [dept, q, show]);
     const sum = (await query(`SELECT count(*)::int AS products, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = p.code))::int AS "withRecipe",

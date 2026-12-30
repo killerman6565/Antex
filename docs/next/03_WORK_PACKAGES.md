@@ -309,6 +309,8 @@ Done (30 December): eight sums, run nightly after the backup and on a button (Se
 **Do:** archive nothing. Confirm that all Antex pages stay under 0.5 s on two years of data and keep it that way: add a speed check to `check-all` using `volume.sql`.
 **Proven when:** removing an index turns it red.
 
+Done (30 December): `check-volume` loads two years into a copy and fails on a read over 500 ms, a list over 40 kB or more than 160 database round trips. Dropping the packed-units index turns it red. Fixed: recipes 2.4 s (one query per product), job costs 589 round trips to 18. Nothing is archived. Not proved: speed on the hosted database, which adds delay to each round trip.
+
 ---
 
 ## Wave E. Look and feel

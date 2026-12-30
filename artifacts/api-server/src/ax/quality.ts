@@ -194,6 +194,8 @@ router.post("/readings", floor, async (req, res) => {
         await event("quality", who, spec.name + " " + v + " " + spec.unit + " is outside " + (lo ?? "") + " to " + (hi ?? ""), { orderId: j && j.order_id, jobId: j && j.id }, q);
         if (bool(b.holdJob) && j) holdId = await placeHold({ kind: "job", id: j.id, label: j.no, orderId: j.order_id, jobId: j.id }, spec.name + " " + v + " " + spec.unit + " outside limits", who, q);
       }
+      const asked = text(b.checklist, 80); // answered from a timed check: that slot is done
+      if (asked) await q("INSERT INTO ax_checklist_entries (def_code, job_id, machine, slot, operator, values) SELECT code, $2, $3, $4, $5, $6 FROM ax_checklist_defs WHERE code = $1 AND spec_name = $7", [asked, j ? j.id : null, j ? j.machine : text(b.machine, 40), text(b.slot, 5), who, JSON.stringify({ result: ok ? "ok" : "not ok", value: String(v) }), spec.name]);
       return { id: r.id, holdId };
     });
     res.status(201).json({ ...out, inLimit: ok, message: ok ? "Within limits." : spec.name + " " + v + " " + (spec.unit || "") + " is outside " + (lo === null ? "" : "the lowest " + lo) + (lo !== null && hi !== null ? " and " : "") + (hi === null ? "" : "the highest " + hi) + ". Check the machine and tell your supervisor." });
@@ -333,18 +335,24 @@ router.get("/holds/state", view, async (req, res) => {
 });
 
 // Checks due on a machine: for each job running there, every check on the plan (the product's own wins over the department's for the same name) with no reading yet this run, or whose last reading is older than its frequency.
+/** The limits that apply to a job: the product's own where it has them, else its department's. */
+export async function specsFor(job: { productCode: string; dept: string }): Promise<any[]> {
+  const specs = await query("SELECT id, name, unit, target::float AS target, min_v::float AS min, max_v::float AS max, freq_min AS \"freqMin\", est, product_code AS \"productCode\" FROM ax_qc_specs WHERE active AND (product_code = $1 OR (product_code = '' AND dept IN ('', $2)))", [job.productCode, job.dept]);
+  const own = new Set(specs.filter((x: any) => x.productCode).map((x: any) => x.name));
+  return specs.filter((x: any) => x.productCode || !own.has(x.name));
+}
 router.get("/checks/due", view, async (req, res) => {
   try {
     const machine = text(req.query.machine, 40); if (!machine) throw bad("Say which machine.");
     const jobs = await query("SELECT id, no, product_code AS \"productCode\", product_name AS \"productName\", dept FROM ax_jobs WHERE machine = $1 AND status = 'running' AND kind = 'main'", [machine]);
     const due: any[] = [];
     for (const j of jobs) {
-      const specs = await query("SELECT id, name, unit, target::float AS target, min_v::float AS min, max_v::float AS max, freq_min AS \"freqMin\", est, product_code AS \"productCode\" FROM ax_qc_specs WHERE active AND (product_code = $1 OR (product_code = '' AND dept IN ('', $2)))", [j.productCode, j.dept]);
-      const own = new Set(specs.filter((x: any) => x.productCode).map((x: any) => x.name));
-      for (const sp of specs.filter((x: any) => x.productCode || !own.has(x.name))) {
+      // a figure that a timed check asks for is asked at those times; here it shows only for the first reading of a run
+      const timed = new Set((await query("SELECT spec_name FROM ax_checklist_defs WHERE trigger = 'timed' AND spec_name <> '' AND (dept = '' OR dept = $1)", [j.dept])).map((r: any) => r.spec_name));
+      for (const sp of await specsFor(j)) {
         const last = (await query("SELECT value::float AS value, at FROM ax_qc_readings WHERE spec_id = $1 AND job_id = $2 ORDER BY at DESC LIMIT 1", [sp.id, j.id]))[0];
         const mins = last ? (Date.now() - new Date(last.at).getTime()) / 60000 : null;
-        if (!last || (sp.freqMin !== null && mins !== null && mins >= sp.freqMin)) due.push({ ...sp, jobId: j.id, jobNo: j.no, productName: j.productName, lastValue: last ? last.value : null, lastAt: last ? last.at : null, firstOfRun: !last });
+        if (!last || (!timed.has(sp.name) && sp.freqMin !== null && mins !== null && mins >= sp.freqMin)) due.push({ ...sp, jobId: j.id, jobNo: j.no, productName: j.productName, lastValue: last ? last.value : null, lastAt: last ? last.at : null, firstOfRun: !last });
       }
     }
     res.json({ due });

@@ -132,6 +132,19 @@ const T: Record<string, [string, string, string]> = {
   "Not OK": ["Nie OK nie", "Akulungile", "Ha ho lokile"],
   "What is wrong?": ["Wat is verkeerd?", "Kuyini inkinga?", "Ke eng e sa lokang?"], // check st
   "Due at {}": ["Verskuldig om {}", "Kumele ngo-{}", "E tlameha ka {}"], // check zu,st
+  "Enter the number": ["Tik die getal in", "Faka inombolo", "Kenya nomoro"], // check af,zu,st
+  "PASS": ["SLAAG", "KUPHUMELELE", "E FETILE"], // check af,zu,st
+  "FAIL": ["DRUIP", "KWEHLULEKILE", "E HLOLEHILE"], // check af,zu,st
+  "Measure again": ["Meet weer", "Kala futhi", "Metha hape"], // check af,zu,st
+  "First reading": ["Eerste lesing", "Isilinganiso sokuqala", "Tekanyo ya pele"], // check af,zu,st
+  "Aim": ["Mikpunt", "Inhloso", "Sepheo"], // check af,zu,st
+  "Limits": ["Perke", "Imikhawulo", "Meedi"], // check af,zu,st
+  "Save with reason": ["Stoor met rede", "Londoloza nesizathu", "Boloka ka lebaka"], // check af,zu,st
+  "Hold the job": ["Hou die werk terug", "Misa umsebenzi", "Emisa mosebetsi"], // check af,zu,st
+  "Saved: within limits": ["Gestoor: binne perke", "Kulondoloziwe: ngaphakathi kwemikhawulo", "Ho bolokilwe: ka hara meedi"], // check af,zu,st
+  "Saved. A problem report was opened.": ["Gestoor. 'n Probleemverslag is oopgemaak.", "Kulondoloziwe. Kuvulwe umbiko wenkinga.", "Ho bolokilwe. Ho butswe tlaleho ya bothata."], // check af,zu,st
+  "Key in the number": ["Tik die getal in", "Faka inombolo", "Kenya nomoro"], // check af,zu,st
+  "Overdue": ["Agterstallig", "Sekwedlule isikhathi", "E fetile nako"], // check af,zu,st
   // finish
   "Finish the job": ["Voltooi die werk", "Qeda umsebenzi", "Qetela mosebetsi"],
   "Metres made in total": ["Totale meter gemaak", "Isamba samamitha enziwe", "Kakaretso ea limithara tse entsoeng"], // check st

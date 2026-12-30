@@ -4,8 +4,8 @@ import { send, fmtDay, fmtM, usePoll, fmtNum } from "../shared";
 import { tabletApi as axApi } from "./offline"; // writes wait in the offline queue when there is no signal
 import BreakdownView, { BreakdownPanel } from "../care/BreakdownView";
 import type { Lookups } from "../types";
-import { Advanced } from "../mode";
-import { TabletChecks } from "../quality/TabletChecks";
+import { Measure, TabletChecks, type MeasureSpec } from "../quality/TabletChecks";
+import { limitText } from "../quality/api";
 import { AlertTriangle, ClipboardList, Flag, Hand, Layers, LayoutGrid, ListChecks, MoreHorizontal, PackageMinus, PackageX, Pause, Play, Repeat, Ruler, Scale, Sparkles, Square, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import CallButton from "../care/CallButton";
 import { useConfirm } from "@/components/confirm";
@@ -324,18 +324,19 @@ function WasteView({ tile, job, lookups, done }: VP) {
 }
 
 // ---------------------------------------------------------------- checks
-type Due = { code: string; text: string; slot: string };
+type Due = { code: string; text: string; slot: string; measure?: MeasureSpec };
 function ChecksView({ tile, job }: VP) {
-  const { t, op } = useTab(); const a = useAct(); const [due, setDue] = useState<Due[] | null>(null); const [bad, setBad] = useState(""); const [note, setNote] = useState(""); const [loadErr, setLoadErr] = useState("");
+  const { t, op } = useTab(); const a = useAct(); const [due, setDue] = useState<Due[] | null>(null); const [bad, setBad] = useState(""); const [note, setNote] = useState(""); const [loadErr, setLoadErr] = useState(""); const [measure, setMeasure] = useState<Due | null>(null);
   const load = () => axApi<{ due: Due[] }>("/floor/checklists/due?dept=" + tile.dept + "&machine=" + encodeURIComponent(tile.code)).then((r) => setDue(r.due)).catch((e) => setLoadErr(e.message || "No connection."));
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const post = (d: Due, ok: boolean) => a.run(async () => {
     await axApi("/floor/checklists/" + encodeURIComponent(d.code), send("POST", { operator: op.label, machine: tile.code, jobId: job?.id, slot: d.slot, values: ok ? { result: "ok" } : { result: "not ok", note } }));
     setBad(""); setNote(""); await load();
   });
+  if (measure?.measure) return <Measure spec={measure.measure} machine={tile.code} checklist={measure.code} slot={measure.slot} onCancel={() => setMeasure(null)} onSaved={() => { setMeasure(null); void load(); }} />;
   return (
     <div className="space-y-3">
-      <Advanced><TabletChecks machine={tile.code} /></Advanced>
+      <TabletChecks machine={tile.code} skip={(due || []).flatMap((d) => (d.measure ? [d.measure.id] : []))} />
       <Banner err={a.err || loadErr} />
       {!due && !loadErr && <div className="text-xl">{t("Loading...")}</div>}
       {due && !due.length && <Panel><div className="text-3xl font-bold">✔ {t("Nothing is due now")}</div></Panel>}
@@ -345,7 +346,8 @@ function ChecksView({ tile, job }: VP) {
           {bad === d.code + d.slot ? (
             <div className="mt-3"><label className="block text-xl font-semibold">{t("What is wrong?")}<input className={input} autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></label>
               <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={() => setBad("")}>{t("Cancel")}</Big><Big kind="danger" disabled={a.busy || !note.trim()} onClick={() => post(d, false)}>{t("Save")}</Big></div></div>
-          ) : <div className="mt-3 grid grid-cols-2 gap-3"><Big kind="primary" icon="✔" disabled={a.busy} onClick={() => post(d, true)}>{t("OK")}</Big><Big kind="danger" icon="✕" disabled={a.busy} onClick={() => { setBad(d.code + d.slot); setNote(""); }}>{t("Not OK")}</Big></div>}
+          ) : d.measure ? <div className="mt-3"><Big kind="blue" className="w-full" onClick={() => setMeasure(d)}>{t("Key in the number")} ({d.measure.name}, {limitText(d.measure)})</Big></div>
+          : <div className="mt-3 grid grid-cols-2 gap-3"><Big kind="primary" icon="✔" disabled={a.busy} onClick={() => post(d, true)}>{t("OK")}</Big><Big kind="danger" icon="✕" disabled={a.busy} onClick={() => { setBad(d.code + d.slot); setNote(""); }}>{t("Not OK")}</Big></div>}
         </Panel>
       ))}
     </div>

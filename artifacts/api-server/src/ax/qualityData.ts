@@ -6,7 +6,7 @@ import type { Q } from "./util";
 // Every starter limit is a placeholder (est.) until Antex gives real limits per product.
 const D = (dept: string, name: string, unit: string, target: number, min: number, max: number, freq: number | null) => ({ dept, name, unit, target, min, max, freq });
 const STARTER = [
-  D("knitting", "Width", "mm", 20, 17, 23, 120), D("knitting", "Weight per metre", "g/m", 5, 4, 6, 120), D("knitting", "Stretch", "%", 120, 100, 140, 120),
+  D("knitting", "Width", "mm", 20, 17, 23, 120), D("knitting", "Weight per metre", "g/m", 5, 4, 6, 120), D("knitting", "Stretch", "%", 120, 100, 140, 120), D("knitting", "Recovery", "%", 95, 90, 100, null), D("weaving", "Recovery", "%", 95, 90, 100, null),
   D("weaving", "Width", "mm", 25, 22, 28, 120), D("weaving", "Weight per metre", "g/m", 8, 6.5, 9.5, 120), D("weaving", "Picks per cm", "picks", 12, 10, 14, 240),
   D("braiding", "Diameter", "mm", 4, 3.5, 4.5, 120), D("braiding", "Weight per metre", "g/m", 6, 5, 7, 120),
   D("school", "Diameter", "mm", 5, 4.5, 5.5, 120), D("school", "Weight per metre", "g/m", 10, 8.5, 11.5, 120),

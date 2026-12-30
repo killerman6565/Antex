@@ -6,6 +6,7 @@ import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saTod
 import { mondayOf } from "./hr";
 import { loadCals } from "./calendar";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q, assertDept } from "./util";
+import { specsFor } from "./quality";
 import { refreshSpeeds } from "./speeds";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
@@ -357,13 +358,19 @@ router.get("/checklists/due", view, async (req, res) => {
   try {
     const dept = text(req.query.dept, 30), machine = text(req.query.machine, 40); const now = new Date();
     const hhmm = new Date(now.getTime() + 2 * 3600e3).toISOString().slice(11, 16); const today = saDay(now);
-    const defs = await query("SELECT code, text, scope, trigger, times, parameters FROM ax_checklist_defs WHERE (dept = '' OR dept = $1) ORDER BY code", [dept]);
+    const defs = await query("SELECT code, text, scope, trigger, times, parameters, spec_name AS \"specName\" FROM ax_checklist_defs WHERE (dept = '' OR dept = $1) ORDER BY code", [dept]);
+    const job = machine ? (await query("SELECT id, no, product_code AS \"productCode\", dept FROM ax_jobs WHERE machine = $1 AND status = 'running' AND kind = 'main' ORDER BY actual_start LIMIT 1", [machine]))[0] : null;
+    const specs = job ? await specsFor(job) : [];
     const done = await query("SELECT def_code, slot FROM ax_checklist_entries WHERE machine = $1 AND at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg')", [machine]); // today's slots only: yesterday's late answer must not hide today's
     const due: any[] = [];
     for (const d of defs) {
       if (d.trigger !== "timed") continue;
       const slot = [...(d.times as string[])].filter((t) => t <= hhmm).sort().pop();
-      if (slot && !done.some((x: any) => x.def_code === d.code && x.slot === slot)) due.push({ ...d, slot });
+      if (!slot || done.some((x: any) => x.def_code === d.code && x.slot === slot)) continue;
+      // a check that records a number: with a job running it carries its limits, and a reading taken since the slot answers it
+      const sp = d.specName ? specs.find((x: any) => x.name === d.specName) : null;
+      if (sp && (await query("SELECT 1 FROM ax_qc_readings WHERE spec_id = $1 AND machine = $2 AND at >= (($3::date + $4::time) AT TIME ZONE 'Africa/Johannesburg')", [sp.id, machine, today, slot])).length) continue;
+      due.push({ ...d, slot, ...(sp ? { measure: { ...sp, jobId: job.id, jobNo: job.no } } : {}) });
     }
     res.json({ due, other: defs.filter((d: any) => d.trigger !== "timed"), today });
   } catch (e) { fail(res, e); }

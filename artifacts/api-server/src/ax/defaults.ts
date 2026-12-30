@@ -126,15 +126,15 @@ export const SETUP_RESULT_FIELDS: SetupField[] = [
 ];
 
 // How Fusion's checklists map onto the tablet: when each is asked for.
-export const CHECKLIST_RULES: Record<string, { dept: string; scope: "job" | "machine"; trigger: "setup" | "end" | "timed" | "manual"; times?: string[] }> = {
+export const CHECKLIST_RULES: Record<string, { dept: string; scope: "job" | "machine"; trigger: "setup" | "end" | "timed" | "manual"; times?: string[]; spec?: string }> = {
   "BEAM TIER": { dept: "knitting", scope: "job", trigger: "end" },
   "Braiding Checklist- End of production": { dept: "braiding", scope: "job", trigger: "end" },
   "Braiding Customer Packing List": { dept: "braiding", scope: "job", trigger: "manual" },
   "Braiding Quality Checklist": { dept: "braiding", scope: "machine", trigger: "timed", times: ["09:00", "12:00", "15:00"] },
-  "Daily Quality Checks- Drawcord": { dept: "knitting", scope: "machine", trigger: "timed", times: ["09:00", "12:00", "15:00"] },
+  "Daily Quality Checks- Drawcord": { dept: "braiding", scope: "machine", trigger: "timed", times: ["09:00", "12:00", "15:00"] },
   "Machine Setup- Weaving": { dept: "weaving", scope: "job", trigger: "setup" },
   "Machine Setup-Knitting": { dept: "knitting", scope: "job", trigger: "setup" },
-  "Machine stretch-Knitting": { dept: "knitting", scope: "machine", trigger: "timed", times: ["09:00", "12:00", "21:00", "00:00"] },
+  "Machine stretch-Knitting": { dept: "knitting", scope: "machine", trigger: "timed", times: ["09:00", "12:00", "21:00", "00:00"], spec: "Stretch" },
   "Yarn/Spandex Tying": { dept: "knitting", scope: "job", trigger: "end" },
 };
 

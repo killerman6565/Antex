@@ -72,8 +72,8 @@ export async function seedMasters(): Promise<Record<string, number>> {
 
   n = 0;
   for (const c of (checklists as any[]).filter((x) => x.code !== "Code")) { // the first row of the Fusion export is its header
-    const rule = CHECKLIST_RULES[c.code] || { dept: "", scope: "job", trigger: "manual" };
-    n += await run("INSERT INTO ax_checklist_defs (code, text, dept, scope, trigger, times, parameters) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [c.code, c.text, rule.dept, rule.scope, rule.trigger, JSON.stringify(rule.times || []), JSON.stringify(c.parameters)]);
+    const rule = CHECKLIST_RULES[c.code] || { dept: "", scope: "job" as const, trigger: "manual" as const, spec: undefined };
+    n += await run("INSERT INTO ax_checklist_defs (code, text, dept, scope, trigger, times, parameters, spec_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING", [c.code, c.text, rule.dept, rule.scope, rule.trigger, JSON.stringify(rule.times || []), JSON.stringify(c.parameters), rule.spec || ""]);
   }
   out.checklists = n;
 

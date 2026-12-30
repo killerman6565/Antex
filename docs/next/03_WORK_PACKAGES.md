@@ -243,6 +243,8 @@ Done (30 December): `scripts/antex/check-homes.mjs` lists each fact (product fig
 **Do:** a check can ask for a number with a low and a high limit, by product where it differs (stretch %, recovery %, width in mm, grams a metre). Out of limits asks for a second reading, then offers a hold. Remove the header row that was loaded as a check. The drawcord check does not belong on a knitting machine.
 **Proven when:** a stretch of 60% against 80 to 100 turns red on the tablet and shows in Quality with its trend.
 
+Done (30 December): the timed "Machine stretch" check now asks for the number, at Antex's own times (9:00, 12:00, 21:00, midnight), with the limits for the product or department. Outside the limits it asks for a second reading, then for a reason or a hold. Recovery % added for knitting and weaving. The header row is deleted and the drawcord check moved to braiding. Tablet checks and the trend now show in Basic mode. Checked: 60% against 80 to 100 turns red, opens a problem report and shows in Quality. Not proved: the real limits (all starter limits are est. until Antex gives theirs), and the new tablet words in Afrikaans, Zulu and Sotho need a first-language reader.
+
 ### C7. Labels as promised (M)
 **Why:** F37.
 **Do:** 100 x 150 mm is the default. **Run label**: product, job, machine, grams a metre and a QR code, printed at set-up sign-off. Packing scans it and the weight and target fill in. Machine labels with a QR code. A yarn lot can be received by scanning.

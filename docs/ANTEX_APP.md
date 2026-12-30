@@ -125,6 +125,10 @@ Settings, Products, "Made from" links a lace to its braided cord, with the cord 
 
 Products (with their price, speed, weight, unit and what they are made from) are edited under Settings, Products; recipes under Stores, Recipes; yarn prices under Costing, Prices; reasons, targets and settings on their Settings tabs. Each change is written to the history with what it was before, under Settings, Backups and history. `scripts/antex/check-homes.mjs` fails if a second way of editing one of these appears.
 
+### Checks that record a number (30 December)
+
+A check can ask for a figure with a low and a high limit, by product where it differs (Quality, inspection plan). Stretch is asked at Antex's own times. A reading outside the limits is measured a second time before it needs a reason or a hold. The starter limits, recovery included, are est. until Antex gives real ones.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

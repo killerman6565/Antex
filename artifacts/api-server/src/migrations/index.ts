@@ -55,6 +55,7 @@ import m0057 from "../../migrations/0057_antex_ready.sql";
 import m0058 from "../../migrations/0058_antex_paste.sql";
 import m0059 from "../../migrations/0059_antex_pieces.sql";
 import m0060 from "../../migrations/0060_antex_madefrom.sql";
+import m0061 from "../../migrations/0061_antex_checks.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -124,4 +125,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0058_antex_paste", sql: m0058 },
   { id: "0059_antex_pieces", sql: m0059 },
   { id: "0060_antex_madefrom", sql: m0060 },
+  { id: "0061_antex_checks", sql: m0061 },
 ];

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { Btn, Card, Notice, Table, useLoad } from "@/components/erp";
 import { axApi, Stat, fmtDateTime, ago } from "../shared";
-import { Advanced } from "../mode";
 import { KIND_WORD, limitText, type Hold } from "./api";
 import { PlaceHoldDialog, ReleaseDialog } from "./HoldDialogs";
 import { Trend } from "./Trend";
@@ -29,12 +28,10 @@ export function OverviewTab({ go }: { go: (t: string) => void }) {
         {!o.rejectsByCause.length ? <p className="text-sm text-gray-500">No rejects recorded.</p> : <ul className="space-y-1.5">{o.rejectsByCause.map((r) => <li key={r.reason} className="flex items-center gap-2 text-sm"><span className="w-40 shrink-0 truncate">{r.reason}</span><span className="h-4 rounded bg-primary" style={{ width: Math.max(2, (r.kg / max) * 60) + "%" }} /><span className="tabular-nums">{r.kg} kg</span></li>)}</ul>}
         <p className="mt-2 text-xs text-gray-500">Total {o.rejectedKg} kg, about {o.rejectedM} m of {o.madeM} m made. First-pass counts a reject or rework as a miss; a reject without a weight per metre counts as zero metres.</p>
       </Card>
-      <Advanced>
         <Card title="Checks by product (last 30 days): pick one for the trend">
           <Table head={["Check", "Product", "Readings", "Out of limit"]} empty="No readings yet.">{o.series.map((s, i) => <tr key={i} className="cursor-pointer border-t hover:bg-gray-50" onClick={() => setPick({ name: s.name, product: s.productCode })}><td className="px-3 py-1.5">{s.name}</td><td>{s.productCode || "department plan"}</td><td>{s.n}</td><td className={s.bad ? "font-semibold text-red-700" : ""}>{s.bad}</td></tr>)}</Table>
           {pick && <div className="mt-3"><div className="mb-1 text-sm font-medium">{pick.name} {pick.product && "for " + pick.product}</div><Trend name={pick.name} product={pick.product} /></div>}
         </Card>
-      </Advanced>
     </div>
   );
 }
@@ -65,7 +62,7 @@ export function ChecksTab() {
     <div>
       <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={bad} onChange={(e) => setBad(e.target.checked)} /> Only readings outside the limits</label>
       <Notice>{err}</Notice>
-      <Table head={["When", "Check", "Reading", "Limits", "Result", "Job", "Machine", "Who"]} empty={data ? "No readings yet. Numeric checks appear on the tablet in Advanced mode." : "Loading..."}>
+      <Table head={["When", "Check", "Reading", "Limits", "Result", "Job", "Machine", "Who"]} empty={data ? "No readings yet. Numbers keyed on the tablet show here." : "Loading..."}>
         {(data || []).map((r) => <tr key={r.id} className="border-t"><td className="px-3 py-1.5">{fmtDateTime(r.at)}</td><td>{r.name}</td><td className="tabular-nums">{r.value} {r.unit}</td><td>{limitText({ min: r.min, max: r.max, unit: r.unit })}</td><td className={r.inLimit ? "text-green-800" : "font-semibold text-red-700"}>{r.inLimit ? "✔ Pass" : "✕ Out of limits"}</td><td>{r.jobNo}</td><td>{r.machine}</td><td>{r.operator}</td></tr>)}
       </Table>
     </div>

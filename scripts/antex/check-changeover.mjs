@@ -103,4 +103,19 @@ await call("POST", "/plan/jobs/" + d2 + "/move", { dir: "up" }); await call("POS
 const jobs = (await get("/plan/board?dept=knitting")).jobs; const [x1, x2] = [d1, d2].map((id) => jobs.find((j) => j.id === id));
 const gap = Math.round((new Date(x2.plannedStart) - new Date(x1.plannedEnd)) / 60000);
 check("and the board leaves that gap between the two jobs", Math.abs(gap - 40) <= 1, gap + " min"); // a minute can be the midnight gap of the test shift
+
+// "run this one first": the same product twice with another between is one changeover too many
+const spare = async () => (await db.query("SELECT code FROM ax_machines m WHERE dept = 'knitting' AND kind = 'production' AND active AND status <> 'down' AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.machine = m.code AND j.status NOT IN ('done','cancelled')) ORDER BY code LIMIT 1")).rows[0].code;
+const queueUp = async (machine, list) => { const ids = []; for (const [code, metres] of list) { const o = (await call("POST", "/orders", { customer: "Sample customer E", po: "SW" + run + Math.random().toString(36).slice(2, 6), due: "2027-06-30", lines: [{ productCode: code, qty: metres }] })).j; const id = (await get("/orders/" + o.id)).jobs.find((j) => j.kind === "main").id; await call("POST", "/plan/jobs/" + id + "/assign", { machine }); ids.push(id); } return ids; };
+const hintFor = async (machine) => (await get("/plan/swaps?dept=knitting")).hints.find((h) => h.machine === machine);
+const m1 = await spare(), q1 = await queueUp(m1, [[p1, 1000], [p2, 1000], [p1, 1000]]);
+const h1 = await hintFor(m1);
+check("two runs of one product with another between: swap the last two", h1 && h1.first.id === q1[1] && h1.second.id === q1[2] && h1.savedMin >= 30, JSON.stringify(h1));
+const seqs = (await get("/plan/board?dept=knitting")).jobs.filter((j) => q1.includes(j.id)).map((j) => j.id + ":" + j.seq).sort().join();
+await hintFor(m1);
+check("and asking moves nothing", seqs === (await get("/plan/board?dept=knitting")).jobs.filter((j) => q1.includes(j.id)).map((j) => j.id + ":" + j.seq).sort().join(), seqs);
+// the same, but every job has to leave on the day it now would, and the last two are long, so whatever jumps the queue makes something late
+const m2 = await spare(), q2 = await queueUp(m2, [[p1, 1000], [p2, 900000], [p1, 900000]]);
+await db.query("UPDATE ax_jobs SET due = ((planned_end AT TIME ZONE 'Africa/Johannesburg')::date + 1) WHERE id = ANY($1::int[])", [q2]);
+check("no suggestion when it would make a job late", !(await hintFor(m2)), JSON.stringify(await hintFor(m2)));
 await db.end();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { counterDriftPct, overStopM, machineCapacityM, shareOfCapacity, poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
+import { swapSavings, noneLater, counterDriftPct, overStopM, machineCapacityM, shareOfCapacity, poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -449,4 +449,15 @@ test("a counter that reads high shows as a percent over the scale, only with thr
   assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000)]), null);
   assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000), job(1000, 300)]), null); // the third is not packed yet
   assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000), job(520, 500), job(1000, 1250)]), 4);
+});
+
+test("running the same product back to back saves a changeover, and nothing that makes a job late is suggested", () => {
+  const hour = () => 60;
+  assert.deepEqual(swapSavings("", ["A", "B", "A"], hour), [60, 60]);
+  assert.deepEqual(swapSavings("A", ["B", "A"], hour), [60]);
+  assert.deepEqual(swapSavings("", ["A", "A", "B"], hour), [0, -60]);
+  assert.equal(noneLater([{ before: "2027-01-10", after: "2027-01-12", due: "2027-01-12" }]), true);
+  assert.equal(noneLater([{ before: "2027-01-10", after: "2027-01-13", due: "2027-01-12" }]), false);
+  assert.equal(noneLater([{ before: "2027-01-20", after: "2027-01-21", due: "2027-01-12" }]), false);
+  assert.equal(noneLater([{ before: "2027-01-20", after: "2027-01-19", due: "2027-01-12" }]), true);
 });

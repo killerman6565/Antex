@@ -220,6 +220,10 @@ Reports, **Counters** (advanced mode). For each finished job: metres on the mach
 
 Issuing yarn that would put a second dye lot of the same material on a job asks first ("already has dye lot S1, this adds S2"). Stop takes nothing from stock; Issue it anyway records it. Lots with no dye lot written are not compared.
 
+### Changeover time you could save (30 December)
+
+Planning, advanced mode. For each machine, two waiting jobs next to each other are tried the other way round. The suggestion shows when it saves 30 minutes of changeover or more and no job would finish later than its date allows. Nothing moves by itself: open the job and press Earlier. The minutes are the planner's own (recorded changeovers once there are three of a size, else the figure in Settings).
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

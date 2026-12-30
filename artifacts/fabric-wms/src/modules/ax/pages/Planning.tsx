@@ -5,6 +5,7 @@ import type { Job } from "../types";
 import { normJob, loadPct, type Board, type PJob } from "../planning/axis";
 import Gantt from "../planning/Gantt";
 import JobPanel from "../planning/JobPanel";
+import Swaps from "../planning/Swaps";
 import Queue from "../planning/Queue";
 import Draft, { type DraftResult } from "../planning/Draft";
 import DraftPreview from "../planning/DraftPreview";
@@ -100,6 +101,7 @@ export default function Planning() {
         {dept && <div className="mb-3"><Draft dept={dept} deptName={deptName(dept)} drafts={drafts} result={draftRes} onDone={(m) => { setDraftRes(null); done(m); }} onOpen={select} /></div>}
         {showQueue && <div className="mb-3"><Queue ref={queueRef} queue={queue} all={jobs} now={board.now} canEdit={dept ? canIn(dept) : scope.length === 0} onDone={done} onOpen={select} /></div>}
         <Advanced><div className="mb-3 space-y-2">
+          <Swaps dept={dept} planAt={board.planAt} onOpen={setOpen} />
           <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="flex min-h-[40px] cursor-pointer items-center px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
           <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="flex min-h-[40px] cursor-pointer items-center px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
         </div></Advanced>

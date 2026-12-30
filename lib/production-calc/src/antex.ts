@@ -808,3 +808,16 @@ export function counterDriftPct(jobs: { counterM: number; weighedM: number }[]):
   const r = jobs.filter((j) => j.counterM > 0 && j.weighedM >= 0.7 * j.counterM && j.weighedM > 0).map((j) => j.counterM / j.weighedM);
   return r.length < 3 ? null : Math.round((median(r)! - 1) * 1000) / 10;
 }
+
+/**
+ * Changeover minutes saved by running each neighbouring pair of a machine's queue the other way round. `before` is what is on the machine now
+ * ("" when nothing). Entry i is for swapping products i and i + 1; a negative figure means the swap would cost time.
+ */
+export function swapSavings(before: string, products: string[], minutes: (from: string, to: string) => number): number[] {
+  const total = (list: string[]) => list.reduce((sum, p, i) => { const prev = i ? list[i - 1] : before; return sum + (prev && prev !== p ? minutes(prev, p) : 0); }, 0);
+  const now = total(products);
+  return products.slice(0, -1).map((_, i) => { const l = [...products]; [l[i], l[i + 1]] = [l[i + 1], l[i]]; return Math.round(now - total(l)); });
+}
+
+/** A change to the order of work is only suggested when no job gets later than it may be: it may move as long as it still leaves by its date, or leaves no later than before. */
+export const noneLater = (jobs: { before: string; after: string; due: string | null }[]): boolean => jobs.every((j) => j.after <= j.before || !j.due || j.after <= j.due);

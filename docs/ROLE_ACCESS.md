@@ -222,6 +222,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /plan/promise | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /plan/quote | view | x | x | x | x | x | x | x | x | x | x |
 | POST /plan/recalc | plan | x |  | x | x | x |  |  |  |  |  |
+| GET /plan/swaps | view | x | x | x | x | x | x | x | x | x | x |
 | GET /products | view | x | x | x | x | x | x | x | x | x | x |
 | POST /products | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /products/:code | view | x | x | x | x | x | x | x | x | x | x |

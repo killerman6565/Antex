@@ -112,10 +112,10 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
   return out;
 }
 
-const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, parent: r.parent_job, tapes: r.actual_start ? Number(r.tapes_across) || 1 : ctx.tapes.get(r.product_code) || 1, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
+export const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, parent: r.parent_job, tapes: r.actual_start ? Number(r.tapes_across) || 1 : ctx.tapes.get(r.product_code) || 1, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
 
 /** When the cord for each waiting job is planned to be ready: taken from this working-out where the cord is in the same department, else from its saved plan. */
-async function cordEnds(q: Q, jobs: SimJob[], res: Map<number, SimOut>): Promise<Map<number, Date>> {
+export async function cordEnds(q: Q, jobs: SimJob[], res: Map<number, SimOut>): Promise<Map<number, Date>> {
   const ids = jobs.filter((j) => j.kind === "main").flatMap((j) => (j.parent ? [j.id, j.parent] : [j.id]));
   const out = new Map<number, Date>(); if (!ids.length) return out;
   for (const f of await q("SELECT id, feeds_job, planned_end FROM ax_jobs WHERE kind = 'main' AND feeds_job = ANY($1::int[]) AND status NOT IN ('done','cancelled')", [ids])) {

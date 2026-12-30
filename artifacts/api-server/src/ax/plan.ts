@@ -5,6 +5,7 @@ import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
 import { promiseDate } from "./promise";
+import { swapHints } from "./swaps";
 import { loadCtx, recalcDept, draftPlan, previewDraft, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen, changeoverFor } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
 
@@ -77,6 +78,7 @@ router.get("/jobs/:id/machines", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+router.get("/swaps", view, async (req, res) => { try { res.json(await swapHints(text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 router.post("/draft", plan, async (req, res) => {
   try { const dept = text(req.body && req.body.dept, 30); if (!dept) throw bad("Choose a department."); await assertDept(req, dept); res.json(req.body.preview ? await previewDraft(dept, actor(req)) : await draftPlan(dept, actor(req))); } catch (e) { fail(res, e); }
 });

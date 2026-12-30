@@ -66,3 +66,15 @@ check("after cancelling, the number can be typed again", reuse.s === 201, JSON.s
 await call("POST", "/quality/holds", { code: order.no || (await get("/orders/" + order.id)).no, reason: "Check: account on hold" });
 const held = await note({ theirRef: ref + "-H" });
 check("an order on hold cannot be sent from the agent either", held.s === 409 && /hold/i.test(held.j.error || ""), JSON.stringify(held.j));
+
+// ---- the agent's count: the balance equals the count, and the history says who and why
+const was = await cape(a);
+const none = await call("POST", "/places/capetown/counts", { lines: [{ productCode: a, qty: 10 }] });
+check("a count with no reason is refused", none.s === 400, JSON.stringify(none.j));
+const dup = await call("POST", "/places/capetown/counts", { reason: "Check", lines: [{ productCode: a, qty: 1 }, { productCode: a, qty: 2 }] });
+check("the same product twice is refused", dup.s === 400, JSON.stringify(dup.j));
+const counted = await call("POST", "/places/capetown/counts", { reason: "Check: agent's month-end count", lines: [{ productCode: a, qty: 120 }, { productCode: b, qty: 0 }] });
+check("the count is posted", counted.s === 201 && counted.j.differences.find((x) => x.productCode === a).diff === 120 - was, JSON.stringify(counted.j));
+check("the balance equals the count", (await cape(a)) === 120 && (await cape(b)) === 0, (await cape(a)) + " / " + (await cape(b)));
+const hist = (await get("/places/capetown/count")).history;
+check("the history says who posted it and why", hist.some((h) => h.productCode === a && h.who && h.reason === "Check: agent's month-end count"), JSON.stringify(hist[0]));

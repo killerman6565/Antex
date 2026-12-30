@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Package, Layers } from "lucide-react";
+import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
 import { axApi, send, useLookups, Stat, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printUnitLabels, asLabelSize, weightText, type LabelUnit } from "../labels";
@@ -74,6 +75,7 @@ export default function Stock(_p: any) {
   return (
     <div>
       <PageHead title="Finished stock" sub="Everything packed and labelled that no customer has had yet, in Durban and at any other stock place.">
+        {(sum.data?.places || []).map((w) => <Link key={w.key} href={"/stock/count/" + w.key} className="inline-flex min-h-[44px] items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-gray-50">Count {w.name}</Link>)}
         <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={reloadAll}>Refresh</Btn>
       </PageHead>
       <Notice>{sum.err || list.err || cover.err}</Notice>

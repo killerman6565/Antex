@@ -13,6 +13,7 @@ const router: IRouter = Router();
 const view = requirePerm("ax.view");
 const admin = requirePerm("ax.admin");
 const stock = requirePerm("ax.stock");
+const post = requirePerm("ax.edit");       // a count is posted by a supervisor
 
 router.get("/", view, async (_req, res) => {
   try {
@@ -117,6 +118,50 @@ router.post("/:key/notes", stock, async (req, res) => {
       if (e && e.code === "23505") { const was = (await twice())[0]; res.status(409).json({ error: "Note " + theirRef + " from " + place.name + " has just been typed" + (was ? " as " + was.no : "") + ".", existingId: was?.id }); return; }
       throw e;
     }
+  } catch (e) { fail(res, e); }
+});
+
+// What to count at a place kept by quantity, and the counts already posted there.
+router.get("/:key/count", view, async (req, res) => {
+  try {
+    const place = await quantityPlace(text(req.params.key, 20));
+    const [rows, history] = await Promise.all([balances(place.key), query(`SELECT m.id, m.day::text AS day, m.at, m.who, m.reason, m.product_code AS "productCode", m.qty::float AS diff, m.unit
+      FROM ax_stock_moves m WHERE m.warehouse = $1 AND m.kind = 'count' ORDER BY m.id DESC LIMIT 100`, [place.key])]);
+    res.json({ place, rows, history });
+  } catch (e) { fail(res, e); }
+});
+
+// The agent's count. Each product counted is set to what was found: the difference is kept as a move, with who and why. The first
+// count is the opening stock. Type the agent's despatch notes first, because the count is compared with the balance as it is now.
+router.post("/:key/counts", post, async (req, res) => {
+  try {
+    const b = req.body || {}; const who = actor(req);
+    const place = await quantityPlace(text(req.params.key, 20));
+    const reason = text(b.reason, 200).trim(); if (!reason) throw bad("Say why, or where the count came from.");
+    const typed: { code: string; qty: number }[] = (Array.isArray(b.lines) ? b.lines : []).map((l: any) => ({ code: text(l && l.productCode, 60).trim(), qty: num(l && l.qty) })).filter((l: any) => l.code);
+    if (!typed.length) throw bad("Type at least one count.");
+    if (typed.length > 500) throw bad("No more than 500 products in one count.");
+    const found = await query("SELECT code, unit FROM ax_products WHERE upper(code) = ANY($1::text[])", [typed.map((l) => l.code.toUpperCase())]);
+    const products = new Map<string, any>(found.map((p: any) => [p.code.toUpperCase(), p]));
+    const seen = new Set<string>();
+    typed.forEach((l, i) => {
+      const p = products.get(l.code.toUpperCase()); if (!p) throw bad("Line " + (i + 1) + ": " + l.code + " is not a product on the list.");
+      if (l.qty === null || !(l.qty >= 0)) throw bad("Line " + (i + 1) + ": type how much was counted (0 if none).");
+      if (seen.has(p.code)) throw bad(p.code + " is counted twice. Add the two together on one line."); seen.add(p.code);
+    });
+    const differences = await withTx(async (q: Q) => {
+      await q("SELECT pg_advisory_xact_lock(hashtext('ax_count_' || $1))", [place.key]); // two counts posted at once cannot both work from the same balance
+      const held = new Map((await balances(place.key, q)).map((x) => [x.productCode + "|" + x.unit, x.qty]));
+      const out: { productCode: string; unit: string; was: number; counted: number; diff: number }[] = [];
+      for (const l of typed) {
+        const p = products.get(l.code.toUpperCase()), unit = p.unit || "m", was = held.get(p.code + "|" + unit) || 0, diff = Math.round((l.qty! - was) * 100) / 100;
+        await addMove(q, { warehouse: place.key, productCode: p.code, qty: diff, unit, kind: "count", reason, who });
+        out.push({ productCode: p.code, unit, was, counted: l.qty!, diff });
+      }
+      await event("dispatch", who, place.name + " counted: " + out.length + " products, " + out.filter((x) => x.diff !== 0).length + " different. " + reason, {}, q);
+      return out;
+    });
+    res.status(201).json({ differences });
   } catch (e) { fail(res, e); }
 });
 

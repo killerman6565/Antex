@@ -170,6 +170,8 @@ Done (30 December): Despatch, Type an agent note (`/dispatch/agent`): customer, 
 **Do:** Type the count beside the balance, see the difference in metres and rand, give a reason, a supervisor posts it. The first count is the opening stock. Print a blank count sheet to email to the agent.
 **Proven when:** the balance equals the count, and the history shows who posted it and why.
 
+Done (30 December): Finished stock, Count Cape Town: balance beside the count with the difference in metres and rand, reason required, posted by a supervisor or above, history with who and why, blank (blind) count sheet. `check-agent.mjs` shows the balance equals the count. Not proved: the printed sheet on paper.
+
 ### B6. Changeover times (L)
 **Why:** the client's email, F21. Design 4.
 **Do, one session each:**

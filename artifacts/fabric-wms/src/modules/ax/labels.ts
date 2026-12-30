@@ -250,3 +250,12 @@ export function printPackingList(d: DispatchDoc): boolean {
   const body = head(d, "Packing list") + `<table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres</th><th class="n">Weight</th></tr>${rows}</table>${sigs(d)}`;
   return openAndPrint("Packing list " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
 }
+
+/** A blank sheet for the agent to count on: what is expected there is not shown, so the count is their own. */
+export function printCountSheet(place: string, rows: { productCode: string; productName: string; unit: string }[]): boolean {
+  const lines = rows.map((r) => `<tr><td>${esc(r.productCode)}</td><td>${esc(r.productName)}</td><td>${esc(r.unit)}</td><td style="width:40mm">&nbsp;</td></tr>`).join("");
+  const blanks = Array.from({ length: 8 }, () => `<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>`).join("");
+  const body = `<div class="top"><div>${antexLogoSvg("11mm")}<h1>Stock count: ${esc(place)}</h1></div><div>Date counted: ______________<br>Counted by: ______________</div></div>
+<table><tr><th>Product code</th><th>Product</th><th>Unit</th><th>Counted</th></tr>${lines}${blanks}</table>`;
+  return openAndPrint("Count sheet " + place, PAGE_CSS.a4 + DOC_CSS, body);
+}

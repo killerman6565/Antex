@@ -191,6 +191,8 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /places/ | view | x | x | x | x | x | x | x | x | x | x |
 | POST /places/ | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /places/:key | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /places/:key/count | view | x | x | x | x | x | x | x | x | x | x |
+| POST /places/:key/counts | edit | x |  | x | x | x |  |  |  |  |  |
 | POST /places/:key/notes | stock | x |  | x | x | x | x | x |  |  |  |
 | POST /plan/approve | plan | x |  | x | x | x |  |  |  |  |  |
 | GET /plan/board | view | x | x | x | x | x | x | x | x | x | x |

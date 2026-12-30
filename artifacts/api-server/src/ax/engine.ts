@@ -12,6 +12,7 @@ export type Ctx = {
   depts: Map<string, any>; machines: Map<string, any>; routes: Map<string, any[]>;
   st: Record<string, any>; planEff: number;
   rates: Map<string, { rate: number; runs: number; accepted: boolean }>;
+  own: Map<string, number>; // the speed in the product list, for products that have one
   cal: (dept: string) => Cal;
   blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
 };
@@ -22,10 +23,11 @@ export const calOf = (d: any): Cal => ({ minutesPerDay: d ? Number(d.minutes_per
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
-  const [depts, machines, routes, st, rateRows, blockRows] = await Promise.all([
+  const [depts, machines, routes, st, rateRows, blockRows, ownRows] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
     query("SELECT product_code AS code, runs, m_per_min::float AS rate, accepted_at IS NOT NULL AS accepted FROM ax_speeds WHERE m_per_min > 0"),
     query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
+    query("SELECT code, run_rate_mpm::float AS rate FROM ax_products WHERE run_rate_mpm > 0"),
   ]);
   const blocks = new Map<string, { from: Date; to: Date }[]>();
   for (const b of blockRows) { const l = blocks.get(b.machine) || []; l.push({ from: new Date(b.starts_at), to: new Date(b.ends_at) }); blocks.set(b.machine, l); }
@@ -33,15 +35,15 @@ export async function loadCtx(): Promise<Ctx> {
   const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
   return {
     now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
-    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, blocks,
+    st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, own: new Map(ownRows.map((r: any) => [r.code, r.rate])), blocks,
     cal: (dept) => calOf(dm.get(dept)),
   };
 }
 
-/** The speed to plan a product at: measured if there are enough runs, then the product's own, then the department's default. */
+/** The speed to plan a product at: measured if there are enough runs, then the product's own, then the department's default. The product's own is found here if the caller has not got it. */
 export function rateFor(ctx: Ctx, code: string, productRate: number | null | undefined, dept: string) {
   const d = ctx.depts.get(dept);
-  return chooseRate(ctx.rates.get(code), productRate === null || productRate === undefined ? null : Number(productRate), d ? Number(d.default_rate) : 3, settingNum(ctx.st, "minRunsForMeasured", 3));
+  return chooseRate(ctx.rates.get(code), productRate === null || productRate === undefined ? ctx.own.get(code) ?? null : Number(productRate), d ? Number(d.default_rate) : 3, settingNum(ctx.st, "minRunsForMeasured", 3));
 }
 
 export const mainStep = (ctx: Ctx, route: string) => (ctx.routes.get(route) || []).find((s: any) => s.kind === "main");

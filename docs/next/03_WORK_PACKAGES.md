@@ -44,6 +44,8 @@ Done (30 December): draft splits are marked (`draft_part`) and joined back into 
 **Do:** `plan.ts` assign passes the product's own speed to `rateFor`, not `null`. Look next door: split, move, quote and the machine suggestions.
 **Proven when:** F06 says GONE. Drafting and placing the same job by hand give the same minutes.
 
+Done (30 December): the speed lookup finds the product's own speed itself, so placing by hand, quoting, suggestions and the planner agree. F06 says GONE. Not proved: nothing further.
+
 ### A5. Working time that matches the factory (L, bigger model)
 **Why:** F07, F23, F33, and the failing `check-care`. Design 5.
 **Do, one session each:**

@@ -23,7 +23,7 @@ let cache: { at: number; v: Record<string, any> } | null = null;
 export async function settings(): Promise<Record<string, any>> {
   if (cache && Date.now() - cache.at < 5000) return cache.v;
   const out: Record<string, any> = { ...SETTINGS };
-  try { for (const r of await query("SELECT key, value FROM ax_settings")) out[r.key] = r.value && typeof r.value === "object" && "v" in r.value ? r.value.v : r.value; } catch { /* table not there yet */ }
+  try { for (const r of await query("SELECT key, value FROM ax_settings")) out[r.key] = r.value && typeof r.value === "object" && "v" in r.value ? r.value.v : r.value; } catch (e) { if ((e as { code?: string }).code !== "42P01") throw e; /* table not there yet */ }
   cache = { at: Date.now(), v: out };
   return out;
 }

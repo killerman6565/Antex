@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger";
 import { Router, type IRouter } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { query } from "../lib/pg";
@@ -29,7 +30,7 @@ async function withDuplicates(rows: any[]) {
   });
   return rows;
 }
-async function draftOf(raw: string) { try { return await parseOrderText(raw); } catch { return null; } }
+async function draftOf(raw: string) { try { return await parseOrderText(raw); } catch (err) { logger.warn({ err }, "an emailed order could not be read"); return null; } }
 
 const OUT = "id, received_at AS \"receivedAt\", mailbox, from_addr AS \"from\", subject, source, status, order_id AS \"orderId\", order_no AS \"orderNo\", parsed, note, handled_by AS \"handledBy\", handled_at AS \"handledAt\"";
 

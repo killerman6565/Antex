@@ -6,9 +6,11 @@ import { Advanced, useMode } from "../mode";
 import { Tip } from "../platform/Tip";
 
 // Shift report (Basic: the day's numbers fill in by themselves, add a note, sign off) and the daily huddle board (Advanced: yesterday, today, blockers, actions with owners).
-type Figures = { day: string; dept: string; shift?: string; outputM: number; uptimePct: number | null; target: number | null; stops: { reason: string; minutes: number; count: number }[]; stopMin: number; stopCost: number; rejectKg: number; reworkKg: number; rejectCount: number; wasteKg: number; finished: { no: string; product: string; metres: number }[]; carriedOver: { no: string; product: string; metres: number; producedM: number }[]; calls: number | null };
+type Figures = { day: string; dept: string; shift?: string; from?: string; to?: string; failed?: string[]; outputM: number | null; uptimePct: number | null; target: number | null; stops: { reason: string; minutes: number; count: number }[]; stopMin: number | null; stopCost: number | null; rejectKg: number | null; reworkKg: number | null; rejectCount: number | null; wasteKg: number | null; finished: { no: string; product: string; metres: number }[]; carriedOver: { no: string; product: string; metres: number; producedM: number }[]; calls: number | null };
 type Saved = { id: number; day: string; dept: string; note: string; data: Figures; signedBy: string; signedAt: string };
 
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Johannesburg" });
+const read = (n: number | null | undefined, show: (n: number) => string) => (n === null || n === undefined ? "Could not be read" : show(n));
 const TABS: [string, string][] = [["", "Shift report"], ["huddle", "Huddle board"], ["saved", "Saved reports"]];
 
 export default function Shift({ tab = "" }: { tab?: string }) {
@@ -31,7 +33,7 @@ function Report() {
   const { lookups } = useLookups(); const [dept, setDept] = useState(""); const [day, setDay] = useState(todaySA()); const [shift, setShift] = useState("day");
   const [note, setNote] = useState(""); const [who, setWho] = useState(() => localStorage.getItem("ax.supervisor") || ""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [bad, setBad] = useState("");
   const d = dept || lookups?.departments[0]?.key || "";
-  const { data, err, reload } = useLoad<Figures>(() => (d ? axApi("/shift/auto?dept=" + d + "&date=" + day) : Promise.reject(new Error("Loading..."))), [d, day]);
+  const { data, err, reload } = useLoad<Figures>(() => (d ? axApi("/shift/auto?dept=" + d + "&date=" + day + "&shift=" + shift) : Promise.reject(new Error("Loading..."))), [d, day, shift]);
   const sign = async () => {
     setBusy(true); setBad(""); setMsg("");
     try { localStorage.setItem("ax.supervisor", who); await axApi("/shift/reports", send("POST", { dept: d, day, shift, note, supervisor: who })); setMsg("Report signed off and saved."); setNote(""); }
@@ -50,13 +52,15 @@ function Report() {
       {err && err !== "Loading..." && <Notice>{err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (
         <>
+          {data.from && data.to && <p className="text-sm text-gray-600">{shift === "day" ? "Day" : "Night"} shift, {hhmm(data.from)} to {hhmm(data.to)}.</p>}
+          {data.failed && data.failed.length > 0 && <Notice>Could not be read: {data.failed.join(", ")}. The report cannot be signed until the numbers come through.</Notice>}
           <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
-            <Stat label="Output" value={fmtM(data.outputM)} />
-            <Stat label={<>Uptime <Tip text="The share of planned time the machines ran. Target is shown underneath." /></>} value={data.uptimePct === null ? "-" : data.uptimePct + "%"} sub={data.target ? "target " + data.target + "%" : undefined} tone={data.uptimePct === null || !data.target ? undefined : data.uptimePct >= data.target ? "good" : data.uptimePct >= data.target - 10 ? "warn" : "bad"} />
-            <Stat label="Time lost" value={data.stopMin + " min"} sub={fmtRand(data.stopCost)} />
-            <Stat label="Rejects" value={fmtKg(data.rejectKg)} sub={data.reworkKg ? fmtKg(data.reworkKg) + " reworked" : undefined} />
-            <Stat label="Waste" value={fmtKg(data.wasteKg)} />
-            <Stat label="Calls raised" value={data.calls === null ? "-" : data.calls} />
+            <Stat label="Output" value={read(data.outputM, fmtM)} />
+            <Stat label={<>Uptime <Tip text="The share of planned time the machines ran. Target is shown underneath." /></>} value={data.uptimePct === null ? "Cannot say" : data.uptimePct + "%"} sub={data.target ? "target " + data.target + "%" : undefined} tone={data.uptimePct === null || !data.target ? undefined : data.uptimePct >= data.target ? "good" : data.uptimePct >= data.target - 10 ? "warn" : "bad"} />
+            <Stat label="Time lost" value={read(data.stopMin, (n) => n + " min")} sub={data.stopCost === null ? undefined : fmtRand(data.stopCost)} />
+            <Stat label="Rejects" value={read(data.rejectKg, fmtKg)} sub={data.reworkKg ? fmtKg(data.reworkKg) + " reworked" : undefined} />
+            <Stat label="Waste" value={read(data.wasteKg, fmtKg)} />
+            <Stat label="Calls raised" value={read(data.calls, String)} />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             <Card title="Stops by reason"><Table head={["Reason", "Minutes", "Times"]} empty="No stops recorded.">{data.stops.map((s) => <tr key={s.reason}><td>{s.reason}</td><td>{fmtNum(s.minutes)}</td><td>{s.count}</td></tr>)}</Table></Card>
@@ -68,7 +72,7 @@ function Report() {
       <Card title="Supervisor note and sign-off">
         <Field label="Note for the next shift"><textarea className={inputCls + " h-24"} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What went wrong, what the next shift must know" /></Field>
         <div className="mt-3 grid gap-3 sm:grid-cols-3"><Field label="Your name"><input className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} /></Field>
-          <div className="flex items-end sm:col-span-2"><Btn disabled={busy || !who.trim() || !data} onClick={sign}>{busy ? "Saving..." : "Sign off and save"}</Btn></div></div>
+          <div className="flex items-end sm:col-span-2"><Btn disabled={busy || !who.trim() || !data || !!data.failed?.length} onClick={sign}>{busy ? "Saving..." : "Sign off and save"}</Btn></div></div>
         <p className="mt-2 text-xs text-gray-600">A signed report keeps the numbers as they are now and cannot be changed.</p>
         {msg && <Notice kind="ok">{msg}</Notice>}{bad && <Notice>{bad}</Notice>}
       </Card>

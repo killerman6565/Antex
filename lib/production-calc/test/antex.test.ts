@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -197,4 +197,15 @@ test("one order of choice for the weight a metre", () => {
   assert.equal(weightFor(null, "11", 10), 11);  // then the order line
   assert.equal(weightFor(0, null, 10), 10);     // then the product
   assert.equal(weightFor(null, undefined, 0), null);
+});
+
+test("day and night shift reports split the day with nothing counted twice", () => {
+  const two = { minutesPerDay: 600, workDays: 5, dayStart: "06:00", shifts: [shiftOf({ start: "06:00", end: "16:00" }), shiftOf({ start: "18:00", end: "04:00" })] };
+  const d = shiftWindow("2026-06-01", two, "day"), n = shiftWindow("2026-06-01", two, "night"), all = shiftWindow("2026-06-01", two);
+  assert.equal(d.from.toISOString(), "2026-06-01T04:00:00.000Z");   // 06:00 in South Africa
+  assert.equal(d.to.getTime(), n.from.getTime());
+  assert.equal(n.from.toISOString(), "2026-06-01T16:00:00.000Z");   // 18:00
+  assert.equal(all.from.getTime(), d.from.getTime()); assert.equal(all.to.getTime(), n.to.getTime());
+  assert.equal(all.to.getTime() - all.from.getTime(), 86400000);
+  assert.equal(shiftWindow("2026-06-01", cal, "night").from.toISOString(), "2026-06-01T17:00:00.000Z");   // one shift from 07:00: night is from 19:00
 });

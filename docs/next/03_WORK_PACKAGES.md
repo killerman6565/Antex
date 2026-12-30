@@ -120,6 +120,8 @@ Done (30 December): one order of choice for the weight a metre (the run's sample
 **Do:** Use the shift's own start and end from A5. Read `raised_at`. Remove the empty catch, and show "Could not be read" if a part fails. Search for other `catch { ... = null }` in `ax/`.
 **Proven when:** F17 and F18 say GONE. Day + night = the whole day.
 
+Done (30 December): a reporting day runs 24 hours from the first shift's start; day and night split it with nothing counted twice (one shift: night starts 12 hours on). Help calls are read from raised_at. A part that cannot be read says so and the report cannot be signed until it can; the other silent catches were narrowed or logged. F17 and F18 say GONE. Not proved: with a night shift actually typed into Settings on a real floor.
+
 ### A12. A dry run with sign-in on (M)
 **Why:** F42, and nobody has ever run this with `DEMO_MODE=0`.
 **Do:** Run it with Clerk test keys. Walk each role. Move the customer status page outside the sign-in wrapper. Check that a supervisor for knitting cannot plan weaving, that a packer cannot see prices or costs, and that a signed-out call to every `/api/ax` route is refused. Write a script that lists every route and its permission.

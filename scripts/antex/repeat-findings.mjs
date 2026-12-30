@@ -92,6 +92,15 @@ const F = {
     const p = (await one("SELECT code FROM ax_products p WHERE dept = 'knitting' AND NOT EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = p.code) AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.product_code = p.code) ORDER BY code DESC LIMIT 1")).code;
     await q("UPDATE ax_products SET price_per_m = 5 WHERE code = $1", [p]); const j = await job({ product: p, qty: 100, made: 100 }); const c = await get("/costing/jobs/" + j.id);
     return [c.yarnCost === 0 || c.marginPct !== null, "yarn " + c.yarnCost + ", margin " + c.marginPct + ", " + c.cannot]; }],
+  F17: ["Day and night shift reports show the same figures", async () => {
+    const day = new Date(Date.now() - 2 * 864e5).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }); const see = async (s) => (await get("/shift/auto?dept=knitting&date=" + day + (s ? "&shift=" + s : ""))).outputM;
+    const before = [await see("day"), await see("night"), await see("")]; const j = await job({ qty: 1000 });
+    for (const [at, m] of [["09:00", 70], ["23:00", 30]]) await q("INSERT INTO ax_output (job_id, machine, metres, operator, at) VALUES ($1, $2, $3, 'x', $4)", [j.id, j.machine, m, day + "T" + at + ":00+02:00"]);
+    const [d, n, all] = [await see("day") - before[0], await see("night") - before[1], await see("") - before[2]]; return [!(d === 70 && n === 30 && all === 100), "day " + d + ", night " + n + ", whole " + all]; }],
+  F18: ["The shift report cannot count calls for help", async () => {
+    const day = new Date(Date.now() - 3 * 864e5).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }); const before = (await get("/shift/auto?dept=knitting&date=" + day + "&shift=day")).calls;
+    await q("INSERT INTO ax_calls (kind, dept, raised_at, closed_at) VALUES ('supervisor', 'knitting', $1, now())", [day + "T09:00:00+02:00"]); const after = (await get("/shift/auto?dept=knitting&date=" + day + "&shift=day")).calls;
+    return [!(after === before + 1), "calls " + before + " to " + after]; }],
   F21: ["The time between two jobs is not recorded as a changeover", async () => { const a = await job({ qty: 100, made: 100 }); await call("POST", "/floor/jobs/" + a.id + "/finish", { operator: op }); await q("UPDATE ax_runs SET started_at = now() - interval '90 min', ended_at = now() - interval '40 min' WHERE job_id = $1", [a.id]); const t = await one("SELECT to_regclass('ax_changeovers') AS t"); const c = t.t ? Number((await one("SELECT count(*) AS n FROM ax_changeovers WHERE machine = $1", [a.machine])).n) : 0; return [c === 0, c + " changeovers recorded"]; }],
 };
 const want = process.argv.slice(2).filter((x) => /^F\d\d$/.test(x)); let still = 0;

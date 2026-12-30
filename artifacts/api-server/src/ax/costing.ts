@@ -146,7 +146,7 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
     worked.set(x.job, (worked.get(x.job) || 0) + mins); runCost.set(x.job, (runCost.get(x.job) || 0) + mins * (rate || 0));
   });
   const std = new Map<string, any>();
-  const standard = async (code: string) => { if (!std.has(code)) std.set(code, await productCost(ctx, code).catch(() => null)); return std.get(code); };
+  const standard = async (code: string) => { if (!std.has(code)) std.set(code, await productCost(ctx, code).catch((e) => { if (e?.status === 404) return null; throw e; })); return std.get(code); };
   const out = [];
   for (const j of jobs) {
     const y = yarn.find((r: any) => r.job === j.id);

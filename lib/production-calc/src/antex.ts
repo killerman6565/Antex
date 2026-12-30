@@ -114,6 +114,17 @@ export function workingWindows(day: string, c: Cal): [number, number][] {
   return windowsOn(d0, c).map(([a, b]): [number, number] => [(a - d0) / 60000, (b - d0) / 60000]);
 }
 
+/**
+ * The hours a shift report covers. A reporting day runs 24 hours from the first shift's start. "day" ends where the second shift starts
+ * (12 hours on when there is only one), "night" is the rest, so day and night together are the whole day and nothing is counted twice.
+ */
+export function shiftWindow(day: string, c: Cal, shift: "day" | "night" | "" = ""): { from: Date; to: Date } {
+  const starts = [...new Set((c.shifts || []).map((s) => s.start))].sort((a, b) => a - b);
+  const first = starts.length ? starts[0] : startMin(c), second = starts.length > 1 ? starts[1] : first + 720;
+  const at = (min: number) => new Date(Date.parse(day + "T00:00:00+02:00") + min * 60000);
+  return { from: at(shift === "night" ? second : first), to: at(shift === "day" ? second : first + 1440) };
+}
+
 /** The first moment work can happen at or after `from`. */
 export function workStart(from: Date, c: Cal): Date {
   for (const [a] of windows(toSA(from), c)) return fromSA(a);

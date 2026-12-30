@@ -6,6 +6,7 @@ import BreakdownView, { BreakdownPanel } from "../care/BreakdownView";
 import type { Lookups } from "../types";
 import { Measure, TabletChecks, type MeasureSpec } from "../quality/TabletChecks";
 import { limitText } from "../quality/api";
+import { RunLabelButton } from "../RunLabelButton";
 import { AlertTriangle, ClipboardList, Flag, Hand, Layers, LayoutGrid, ListChecks, MoreHorizontal, PackageMinus, PackageX, Pause, Play, Repeat, Ruler, Scale, Sparkles, Square, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import CallButton from "../care/CallButton";
 import { useConfirm } from "@/components/confirm";
@@ -143,7 +144,7 @@ function useCard(jobId?: number) {
 }
 // What the setter fills in on the machine. The speed and the piece weight come from the stopwatch and the sample, so they are not typed here.
 const SKIP_RESULT = ["setBy", "startAt", "finishAt", "runSpeed", "pieceWeight"];
-function SetupView({ tile, setupJob, back }: VP) {
+function SetupView({ tile, setupJob, lookups, back }: VP) {
   const { t, op } = useTab(); const a = useAct(); const { card, err } = useCard(setupJob?.id);
   const starts = tile.changeover?.going && !tile.changeover.setupAt && tile.changeover.toJob === setupJob?.id;
   useEffect(() => { if (starts && setupJob) axApi("/floor/jobs/" + setupJob.id + "/setup-start", send("POST", { operator: op.label })).catch(() => { /* the clock still closes when the set-up is signed */ }); }, [starts]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -152,6 +153,7 @@ function SetupView({ tile, setupJob, back }: VP) {
   const loaded = useRef(false);
   useEffect(() => { if (card && !loaded.current) { loaded.current = true; setVals(Object.fromEntries(Object.entries(card.setup.values || {}).map(([k, v]) => [k, String(v)]))); } }, [card]);
   useEffect(() => { if (t0 === null) return; const i = window.setInterval(() => setTick(Date.now()), 100); return () => window.clearInterval(i); }, [t0]);
+  const signed = result !== null || !!setupJob?.setupAt;
   if (!setupJob) return null;
   const fields: { key: string; label: string; type: string; unit?: string }[] = card ? [...card.setup.fields, ...card.setup.resultFields.filter((f: any) => !SKIP_RESULT.includes(f.key))] : [];
   const elapsed = t0 !== null ? (tick - t0) / 1000 : sec; const perHead = sec && Number(swM) > 0 ? Math.round(rateFromStopwatch(sec, Number(swM)) * 100) / 100 : null;
@@ -165,6 +167,7 @@ function SetupView({ tile, setupJob, back }: VP) {
       <div className="text-xl text-gray-600">{setupJob.no} · {setupJob.productCode}</div>
       <Banner err={a.err || err} />
       {result !== null && <div role="status" className="rounded-xl border-4 border-green-700 bg-green-50 p-3 text-2xl font-bold">✔ {result === -2 ? t("Set-up kept on this tablet. It sends when the signal is back.") : <>{t("Set-up saved. Speed per head:")} {result > 0 ? result + " " + t("m per minute") : "-"}</>}</div>}
+      {signed && result !== -2 && <RunLabelButton jobId={setupJob.id} size={lookups?.settings.labelSize} big />}
       <Panel>
         <div className="mb-2 text-2xl font-bold">{t("Speed per head")}</div>
         <div className="mb-3 text-xl">{t("Press start at the first metre and stop at 10 m")}</div>

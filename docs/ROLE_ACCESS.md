@@ -188,6 +188,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /packing/box | pack | x |  |  | x |  | x | x | x |  |  |
 | POST /packing/calc | view | x | x | x | x | x | x | x | x | x | x |
 | GET /packing/ready | view | x | x | x | x | x | x | x | x | x | x |
+| GET /packing/run-label/:jobId | view | x | x | x | x | x | x | x | x | x | x |
 | POST /packing/units | pack | x |  |  | x |  | x | x | x |  |  |
 | GET /people | view | x | x | x | x | x | x | x | x | x | x |
 | POST /people | admin | x | x |  |  |  |  |  |  |  |  |

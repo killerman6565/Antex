@@ -28,7 +28,7 @@ const INFO: Record<string, Info> = {
   stockOrderCustomer: { label: "Customer name for stock orders", help: "Orders made to fill the shelves, not for a customer, are filed under this name.", kind: "text" },
 };
 const ORDER = Object.keys(INFO);
-const SIZES = [["100x50", "100 x 50 mm"], ["100x150", "100 x 150 mm"], ["50x25", "50 x 25 mm"]];
+const SIZES = [["100x150", "100 x 150 mm"], ["100x50", "100 x 50 mm"], ["50x25", "50 x 25 mm"]];
 
 export function Settings({ lk, reloadLk }: { lk: Lookups; reloadLk: () => void }) {
   const st = lk.settings;

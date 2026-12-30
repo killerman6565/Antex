@@ -9,8 +9,8 @@ const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g,
 const PROFILE: Record<string, PageProfile> = { "100x50": "label-100x50", "100x150": "label-100x150", "50x25": "label-50x25" };
 
 /** Prints `copies` identical labels (one for each pallet or carton). Returns false when the browser blocked the print window. */
-export function printLotLabels(l: LotLabel, copies = 1, size = "100x50"): boolean {
-  const profile = PROFILE[size] || "label-100x50"; const tiny = profile === "label-50x25", tall = profile === "label-100x150";
+export function printLotLabels(l: LotLabel, copies = 1, size = "100x150"): boolean {
+  const profile = PROFILE[size] || "label-100x150"; const tiny = profile === "label-50x25", tall = profile === "label-100x150";
   const css = PAGE_CSS[profile] + "body{margin:0;font-family:Arial,sans-serif;color:#000}.l{page-break-after:always;box-sizing:border-box;padding:1mm}.l:last-child{page-break-after:auto}"
     + ".n{font-size:" + (tiny ? 7 : tall ? 16 : 10) + "pt;font-weight:700;line-height:1.15;padding-right:" + (tiny ? "0" : "24mm") + ";max-height:" + (tiny ? "3mm" : tall ? "20mm" : "8.6mm") + ";overflow:hidden}.m{font-size:" + (tiny ? 6 : tall ? 12 : 8) + "pt;line-height:1.25}.kg{font-size:" + (tiny ? 10 : tall ? 30 : 15) + "pt;font-weight:700}.bc svg{width:100%;height:" + (tiny ? "7mm" : tall ? "35mm" : "9mm") + "}";
   const when = l.receivedAt ? new Date(l.receivedAt).toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg" }) : "";

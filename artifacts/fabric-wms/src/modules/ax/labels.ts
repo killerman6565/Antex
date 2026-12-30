@@ -1,6 +1,6 @@
 import { antexLogoSvg } from "./brand/logo";
 // Antex labels and delivery paper. One label for each unit or box; the barcode is the unique label number (AX-000123) and the QR code holds the same number.
-// Sizes: 100x50 (default, setting labelSize), 100x150 and 50x25 on a label printer, or `sheet: true` for a sheet of them on plain A4.
+// Sizes: 100x150 (default, setting labelSize), 100x50 and 50x25 on a label printer, or `sheet: true` for a sheet of them on plain A4.
 // Two ways to print: "Browser print" (default: the page is sized with @page and the browser prints it) or "Zebra ZPL" (a .zpl text for a Zebra ZD230 through Zebra Browser Print or a shared printer).
 import { code128Svg } from "@/lib/code128";
 import { qrSvg } from "@/lib/qr";
@@ -8,11 +8,12 @@ import { openAndPrint } from "@/lib/orderForms";
 import { PAGE_CSS, labelSheetCss, type PageProfile } from "@/lib/printKit";
 import type { Unit } from "./types";
 import { qtyOf } from "./qty";
-export { qtyOf };
+import { runLabelPayload, parseRunLabel, type RunLabel } from "./runLabel";
+export { qtyOf, runLabelPayload, parseRunLabel, type RunLabel };
 
 export type LabelSize = "100x50" | "100x150" | "50x25";
-export const LABEL_SIZES: { key: LabelSize; name: string }[] = [{ key: "100x50", name: "100 x 50 mm" }, { key: "100x150", name: "100 x 150 mm" }, { key: "50x25", name: "50 x 25 mm" }];
-export const asLabelSize = (s: unknown): LabelSize => (s === "100x150" || s === "50x25" ? s : "100x50");
+export const LABEL_SIZES: { key: LabelSize; name: string }[] = [{ key: "100x150", name: "100 x 150 mm" }, { key: "100x50", name: "100 x 50 mm" }, { key: "50x25", name: "50 x 25 mm" }];
+export const asLabelSize = (s: unknown): LabelSize => (s === "100x50" || s === "50x25" ? s : "100x150");
 const sizeName = (s: LabelSize) => LABEL_SIZES.find((x) => x.key === s)!.name;
 export const LABEL_MM: Record<LabelSize, [number, number]> = { "100x50": [100, 50], "100x150": [100, 150], "50x25": [50, 25] };
 
@@ -109,7 +110,7 @@ function flow(W: number) {
 /** One label as ZPL: product, customer and order, metres, weights, barcode, QR, wordmark, date, packer and machine (a box: box x of y and what is inside).
  *  Fields are laid out top down with a fixed number of lines each (^FB cuts a long name), the barcode, its number and the QR are anchored to the bottom, and
  *  the box contents take only the room that is left between the two. */
-export function labelToZpl(u: LabelUnit, size: LabelSize = "100x50"): string {
+export function labelToZpl(u: LabelUnit, size: LabelSize = "100x150"): string {
   const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS;
   const head = `^XA^CI28^PW${W}^LL${H}^LH0,0^MD10`;
   const bar = (mod: number, x: number, y: number, h: number) => `^BY${mod},3,${h}^FO${x},${y}^BCN,${h},N,N,N^FD${z(u.label, 30)}^FS`;
@@ -146,29 +147,21 @@ export function labelToZpl(u: LabelUnit, size: LabelSize = "100x50"): string {
 }
 export const labelsToZpl = (units: LabelUnit[], size: LabelSize) => units.map((u) => labelToZpl(u, size)).join("\n");
 
-/** Piece-weight run label: one for each run. The packer scans it and the weight check fills itself in. The QR holds `AXRUN|line|product|g per metre|tare g|tolerance %|metres per piece|packaging`. */
-export type RunLabel = { lineId: number; productCode: string; productName: string; customer: string; orderNo: string; pieceWeightGpm: number; tareG: number; tolerancePct: number; metresPerPiece: number; packaging?: string };
-export const runLabelPayload = (r: RunLabel) => ["AXRUN", r.lineId, r.productCode, r.pieceWeightGpm, r.tareG, r.tolerancePct, r.metresPerPiece, r.packaging || ""].join("|");
-export function parseRunLabel(text: string): { lineId: number; productCode: string; pieceWeightGpm: number; tareG: number; tolerancePct: number; metresPerPiece: number; packaging: string } | null {
-  const p = text.trim().split("|"); if (p[0] !== "AXRUN" || p.length < 7) return null;
-  const r = { lineId: Number(p[1]), productCode: p[2], pieceWeightGpm: Number(p[3]), tareG: Number(p[4]) || 0, tolerancePct: Number(p[5]) || 0, metresPerPiece: Number(p[6]) || 0, packaging: p[7] || "" };
-  return r.lineId > 0 && r.pieceWeightGpm > 0 ? r : null;
-}
 function runLabelHtml(r: RunLabel, size: LabelSize): string {
   const code = qr(runLabelPayload(r));
   // 50 x 25 mm: no room for the long form, so the order and code, the weight, the tolerance line and a QR of 13 mm
-  if (size === "50x25") return `<div class="lbl s"><div class="pn">RUN ${esc(r.orderNo)} ${esc(r.productCode)}</div><div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="bq"><div class="bw"><div class="wt">Tare ${num(r.tareG)} g &middot; +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m</div></div>${code}</div></div>`;
+  if (size === "50x25") return `<div class="lbl s"><div class="pn">RUN ${esc(r.jobNo || r.orderNo)} ${esc(r.productCode)}</div><div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="bq"><div class="bw"><div class="wt">Tare ${num(r.tareG)} g &middot; +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m</div></div>${code}</div></div>`;
   return `<div class="lbl ${size === "100x150" ? "t" : "w"}"><div class="hd"><span class="lg">RUN LABEL</span><span class="dt">${esc(r.orderNo)}</span></div>
-<div class="pn">${esc(r.productCode)} ${esc(r.productName)}</div><div class="cu">${esc(r.customer)}</div>
+<div class="pn">${esc(r.productCode)} ${esc(r.productName)}</div><div class="cu">${esc([r.jobNo, r.machine, r.customer].filter(Boolean).join(" · "))}</div>
 <div class="m">${num(r.pieceWeightGpm, 2)} g/m</div><div class="wt">Tare ${num(r.tareG)} g &middot; tolerance +/- ${num(r.tolerancePct, 1)}% &middot; ${num(r.metresPerPiece)} m a piece</div>
 <div class="bq"><div class="bw"><div class="no">Scan at packing to fill in the weight check</div></div>${code}</div></div>`;
 }
-export function runLabelToZpl(r: RunLabel, size: LabelSize = "100x50"): string {
+export function runLabelToZpl(r: RunLabel, size: LabelSize = "100x150"): string {
   const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS; const k = size === "100x150" ? 2 : 1; const small = size === "50x25"; const m = small ? 10 : 20;
   const payload = z(runLabelPayload(r), 160); const mag = small ? 3 : size === "100x150" ? 8 : 5; const qd = qrDots(payload, mag); const qx = W - m - qd, qy = small ? 8 : H - m - qd; const tw = qx - m - 10; // the text stops left of the QR
   const f = flow(W); f.at(small ? 8 : 10 * k);
   const parts = [`^XA^CI28^PW${W}^LL${H}^LH0,0`];
-  parts.push(f.text(m, (small ? 22 : 30) * k, 1, "RUN LABEL  " + r.orderNo, tw));
+  parts.push(f.text(m, (small ? 22 : 30) * k, 1, "RUN  " + [r.jobNo, r.machine, r.orderNo].filter(Boolean).join("  "), tw));
   parts.push(f.text(m, (small ? 22 : 28) * k, small ? 2 : 2, small ? r.productCode : r.productCode + " " + r.productName, tw));
   parts.push(f.text(m, (small ? 40 : 56) * k, 1, num(r.pieceWeightGpm, 2) + " g/m", tw, "L", 6));
   parts.push(f.text(m, (small ? 20 : 24) * k, small ? 3 : 2, "Tare " + num(r.tareG) + " g   Tol +/-" + num(r.tolerancePct, 1) + "%   " + num(r.metresPerPiece) + " m a piece", tw));
@@ -188,18 +181,34 @@ export function downloadZpl(zpl: string, name = "antex-labels.zpl") {
 export async function copyZpl(zpl: string): Promise<boolean> { try { await navigator.clipboard.writeText(zpl); return true; } catch { return false; } }
 
 /** Prints one label for each unit or box. Returns false when it did not print (pop-up blocked, or the person did not confirm the sticker size). In ZPL mode it downloads the .zpl and copies it. */
-export function printUnitLabels(units: LabelUnit[], size: LabelSize = "100x50", opts: { sheet?: boolean } = {}): boolean {
+export function printUnitLabels(units: LabelUnit[], size: LabelSize = "100x150", opts: { sheet?: boolean } = {}): boolean {
   if (!units.length) return false;
   if (!sizeOk(size)) return false;
   if (getPrintMode() === "zpl") { const zpl = labelsToZpl(units, size); downloadZpl(zpl, "labels-" + units[0].label + ".zpl"); void copyZpl(zpl); return true; }
   const d = labelDocument(units, size, opts);
   return openAndPrint("Labels " + units.map((u) => u.label).join(" "), d.css, d.body);
 }
-export function printRunLabel(r: RunLabel, size: LabelSize = "100x50"): boolean {
+export function printRunLabel(r: RunLabel, size: LabelSize = "100x150"): boolean {
   if (!sizeOk(size)) return false;
   if (getPrintMode() === "zpl") { const zpl = runLabelToZpl(r, size); downloadZpl(zpl, "run-label-" + r.orderNo + ".zpl"); void copyZpl(zpl); return true; }
   const profile = ("label-" + size) as "label-100x50";
   return openAndPrint("Run label " + r.orderNo, PAGE_CSS[profile] + CSS, runLabelHtml(r, size));
+}
+
+// ---------------------------------------------------------------- machine labels: scanning one with a phone or tablet camera opens that machine
+export type MachineLabel = { code: string; name: string; dept: string };
+export const machineUrl = (m: MachineLabel, origin: string) => origin + "/tablet/" + encodeURIComponent(m.dept) + "?machine=" + encodeURIComponent(m.code);
+export function printMachineLabels(machines: MachineLabel[], size: LabelSize = "100x150", origin = window.location.origin): boolean {
+  if (!machines.length || !sizeOk(size)) return false;
+  if (getPrintMode() === "zpl") {
+    const [wmm, hmm] = LABEL_MM[size]; const W = wmm * DOTS, H = hmm * DOTS;
+    const zpl = machines.map((m) => { const url = z(machineUrl(m, origin), 200); const mag = size === "50x25" ? 3 : size === "100x150" ? 8 : 5; const qd = qrDots(url, mag);
+      return `^XA^CI28^PW${W}^LL${H}^LH0,0\n^FO10,${size === "50x25" ? 10 : 30}^A0N,${size === "100x150" ? 90 : 50},${size === "100x150" ? 90 : 50}^FD${z(m.code, 20)}^FS\n^FO${Math.max(10, W - qd - 20)},${Math.max(10, H - qd - 20)}^BQN,2,${mag}^FDMA,${url}^FS\n^XZ`; }).join("\n");
+    downloadZpl(zpl, "machine-labels.zpl"); void copyZpl(zpl); return true;
+  }
+  const profile = ("label-" + size) as "label-100x50"; const cls = size === "100x150" ? "t" : size === "50x25" ? "s" : "w";
+  const body = machines.map((m) => `<div class="lbl ${cls}"><div class="m">${esc(m.code)}</div><div class="pn">${esc(m.name)}</div><div class="bq"><div class="bw"><div class="wt">Scan to open this machine</div></div>${qr(machineUrl(m, origin))}</div></div>`).join("");
+  return openAndPrint("Machine labels", PAGE_CSS[profile] + CSS, body);
 }
 
 // ---------------------------------------------------------------- delivery note and packing list (A4)

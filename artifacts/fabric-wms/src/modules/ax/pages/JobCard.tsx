@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { PageHead, Btn, Card, Notice, useLoad } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
 import { axApi, useLookups, RiskPill, fmtM, fmtNum, fmtDateTime, dueDay, minutesText, fmtQty, fmtDay } from "../shared";
+import { RunLabelButton } from "../RunLabelButton";
 import { normJob, finishVsDue } from "../planning/axis";
 import { RATE_SRC } from "../planning/Gantt";
 import { Advanced, useMode } from "../mode";
@@ -55,6 +56,7 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
         <Link href={"/planning?dept=" + job.dept} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Back to planning</Link>
         {job.orderId ? <Link href={"/orders/" + job.orderId} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Open order</Link> : null}
         <Btn onClick={doPrint}>Print job card</Btn>
+        <RunLabelButton jobId={Number(id)} size={lookups?.settings.labelSize} />
       </PageHead>
       <div className={"grid gap-3 " + (mode === "advanced" ? "lg:grid-cols-[minmax(0,1fr)_480px]" : "")}>
         <div className="space-y-3">

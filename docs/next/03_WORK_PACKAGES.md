@@ -251,6 +251,8 @@ Done (30 December): the timed "Machine stretch" check now asks for the number, a
 **Trap:** Zebra ZD230 printers dropped off the network under Fusion for three months. Print through the browser first, test on the real printer, and keep a "print again" list.
 **Proven when:** scan a run label at packing and nothing needs typing except the scale reading. **Not proved until a real Zebra has printed it.**
 
+Done (30 December): 100 x 150 mm is the default, on existing data too. The run label (product, job, machine, grams a metre, QR) prints from the set-up sheet once signed and from the job card. Scanning it at Packing opens the line with packaging, metres, weight a metre and target weight filled in, so only the scale reading is keyed. Machine labels open that machine when scanned. Receive raw material takes a scan of the material code or of a lot label. Packing has "Print a label again" for the last 12. Checked: the three 100 x 150 layouts render without overflow in the browser. Not proved: a real Zebra ZD230 (neither browser printing nor ZPL has been printed), and scanning with their scanner.
+
 ### C8. Sage codes (S)
 **Do:** `sage_code` on customers and products. Load Sage's lists by CSV, suggest matches by name, a person accepts.
 **Proven when:** 453 customers match in one sitting, and the unmatched are listed.

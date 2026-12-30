@@ -145,6 +145,7 @@ const T: Record<string, [string, string, string]> = {
   "Saved. A problem report was opened.": ["Gestoor. 'n Probleemverslag is oopgemaak.", "Kulondoloziwe. Kuvulwe umbiko wenkinga.", "Ho bolokilwe. Ho butswe tlaleho ya bothata."], // check af,zu,st
   "Key in the number": ["Tik die getal in", "Faka inombolo", "Kenya nomoro"], // check af,zu,st
   "Overdue": ["Agterstallig", "Sekwedlule isikhathi", "E fetile nako"], // check af,zu,st
+  "Print run label": ["Druk loopetiket", "Phrinta ilebula yokugijima", "Hatisa lebole ya tshebetso"], // check af,zu,st
   // finish
   "Finish the job": ["Voltooi die werk", "Qeda umsebenzi", "Qetela mosebetsi"],
   "Metres made in total": ["Totale meter gemaak", "Isamba samamitha enziwe", "Kakaretso ea limithara tse entsoeng"], // check st

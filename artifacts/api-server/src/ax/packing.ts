@@ -41,6 +41,22 @@ router.get("/packing/ready", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// What goes on the run label of a job: printed when the set-up is signed, scanned at packing so only the scale reading is left to key in.
+router.get("/packing/run-label/:jobId", view, async (req, res) => {
+  try {
+    const r = (await query(`SELECT j.no AS "jobNo", j.machine, j.line_id AS "lineId", l.product_code AS "productCode", l.product_name AS "productName", o.no AS "orderNo", o.customer, l.piece_len_cm AS len,
+        coalesce(nullif(j.piece_weight_gpm, 0), nullif(l.piece_weight_gpm, 0), nullif(p.piece_weight_gpm, 0))::float AS "pieceWeightGpm", coalesce(nullif(l.packaging, ''), p.packaging) AS packaging
+      FROM ax_jobs j LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_orders o ON o.id = l.order_id LEFT JOIN ax_products p ON p.code = l.product_code WHERE j.id = $1`, [int(req.params.jobId)]))[0];
+    if (!r) throw missing("Job");
+    if (!r.lineId) return void res.json({ why: "This job is not on an order line, so it has no run label." });
+    if (!r.pieceWeightGpm) return void res.json({ why: "No grams a metre yet. Weigh a sample on the set-up sheet first." });
+    const pk = (await query("SELECT key, tare_g, default_m FROM ax_packaging WHERE NOT can_hold ORDER BY (key = $1) DESC, sort LIMIT 1", [r.packaging]))[0];
+    const tol = settingNum(await settings(), "weightTolerancePct", 1.5);
+    const { len, ...label } = r;
+    res.json({ label: { ...label, packaging: pk ? pk.key : "", tareG: pk ? Number(pk.tare_g) : 0, tolerancePct: tol, metresPerPiece: len || !pk ? 0 : Number(pk.default_m) || 0 } });
+  } catch (e) { fail(res, e); }
+});
+
 // The scale: what a unit of this size should weigh, what a reading means in metres, and whether a reading is within tolerance. No data is saved.
 router.post("/packing/calc", view, async (req, res) => {
   try {
@@ -129,7 +145,7 @@ router.get("/units", view, async (req, res) => {
     if (text(req.query.order)) add("u.order_no = ?", text(req.query.order, 30)); if (text(req.query.location)) add("u.location = ?", text(req.query.location, 60));
     if (text(req.query.kind)) add("u.kind = ?", text(req.query.kind, 6)); else if (text(req.query.top) !== "0") where.push("u.parent_id IS NULL");
     if (text(req.query.parent)) { where.length = 0; v.length = 0; add("u.parent_id = ?", int(req.query.parent)); }
-    const rows = await query("SELECT " + UNIT_COLS.replace(/\b(\w+(?: AS)?)/g, (m) => m) + " FROM ax_units u WHERE " + where.join(" AND ") + " ORDER BY u.packed_at DESC LIMIT " + Math.min(500, int(req.query.limit, 100)), v);
+    const rows = await query("SELECT " + UNIT_COLS.replace(/\b(\w+(?: AS)?)/g, (m) => m) + " FROM ax_units u WHERE " + where.join(" AND ") + " ORDER BY u.packed_at DESC, u.id DESC LIMIT " + Math.min(500, int(req.query.limit, 100)), v);
     res.json(rows);
   } catch (e) { fail(res, e); }
 });

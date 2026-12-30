@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Btn, Field, Notice, Table, inputCls, useLoad } from "@/components/erp";
 import { axApi, send } from "../shared";
+import { asLabelSize, printMachineLabels } from "../labels";
 import type { Lookups, Machine, RouteStep } from "../types";
 import { Modal } from "../reports/kit";
 import { Est, useSaver } from "./common";
@@ -15,7 +16,7 @@ const num = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", ".")))
 const headsEst = (m: Machine) => (m as Machine & { est?: boolean }).est === true || /est\./i.test(m.name) || /estimate/i.test(m.notes || "");
 export function Machines({ lk, reloadLk }: Props) {
   const { data, err, reload } = useLoad<Machine[]>(() => axApi("/machines"), []);
-  const [q, setQ] = useState(""); const [dept, setDept] = useState(""); const [edit, setEdit] = useState<Machine | "new" | null>(null);
+  const [q, setQ] = useState(""); const [dept, setDept] = useState(""); const [edit, setEdit] = useState<Machine | "new" | null>(null); const [printErr, setPrintErr] = useState("");
   const rows = (data || []).filter((m) => (!dept || m.dept === dept) && (!q.trim() || (m.code + " " + m.name).toLowerCase().includes(q.trim().toLowerCase())));
   const done = () => { reload(); reloadLk(); };
   return (
@@ -23,9 +24,9 @@ export function Machines({ lk, reloadLk }: Props) {
       <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-40"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
-        <div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a machine</Btn></div>
+        <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" disabled={!rows.some((m) => m.active && m.kind === "production")} onClick={() => setPrintErr(printMachineLabels(rows.filter((m) => m.active && m.kind === "production"), asLabelSize(lk.settings.labelSize)) ? "" : "The labels did not print (a pop-up was blocked or the sticker size was not confirmed).")}>Print machine labels</Btn><Btn type="button" onClick={() => setEdit("new")}>Add a machine</Btn></div>
       </div>
-      <Notice>{err}</Notice>
+      <Notice>{err || printErr}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <><p className="mb-2 text-sm text-gray-600" role="status">{(data || []).filter((m) => m.inRate && m.active).length} machines count in the minute rate.</p>
         <Table head={["Machine", "Department", "Kind", "Heads", "In the rate", "Status", "Active", ""]} empty="No machine matches.">

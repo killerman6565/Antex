@@ -51,21 +51,61 @@ export default function Packing(_p: any) {
         </div>
       </Advanced>
       {mode === "pieces" ? <PiecePacking packaging={lookups?.packaging || []} reasons={lookups?.reasons || []} depts={lookups?.departments || []} auto={auto} print={print} /> : <BoxPacking packaging={(lookups?.packaging || []).filter((p) => p.canHold)} auto={auto} print={print} />}
+      <PrintAgain print={print} last={last} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- print again
+/** The last labels packed, to print again when the printer jammed or dropped off the network. */
+function PrintAgain({ print, last }: { print: (u: LabelUnit[]) => void; last: LabelUnit[] }) {
+  const [open, setOpen] = useState(false); const [rows, setRows] = useState<Unit[] | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { if (open) axApi<Unit[]>("/units?top=0&limit=12").then((r) => { setRows(r); setErr(""); }).catch((e) => setErr(e.message || "No connection.")); }, [open, last]);
+  const again = async (u: Unit) => {
+    try { print(u.kind === "box" ? [{ ...u, children: (await axApi<{ children: Unit[] }>("/units/scan/" + encodeURIComponent(u.label))).children } as LabelUnit] : [u as LabelUnit]); }
+    catch (e: any) { setErr(e.message || "Could not print."); }
+  };
+  return (
+    <div className="mt-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      <button type="button" className="flex min-h-[44px] w-full items-center justify-between text-left font-semibold pointer-coarse:min-h-12" aria-expanded={open} onClick={() => setOpen(!open)}><span>Print a label again</span><span aria-hidden>{open ? "▲" : "▼"}</span></button>
+      {open && <>
+        <Notice>{err}</Notice>
+        {rows && !rows.length ? <p className="text-sm text-gray-500">Nothing packed yet.</p> : null}
+        <ul className="divide-y divide-gray-100">{(rows || []).map((u) => <li key={u.id} className="flex items-center justify-between gap-2 py-1.5 text-sm"><span className="min-w-0"><b>{u.label}</b> {u.productCode} <span className="text-gray-500">{u.orderNo} &middot; {fmtQty(u.metres, u.pieceLenCm)}</span></span><button type="button" className={plain + " h-11 text-base"} onClick={() => again(u)} aria-label={"Print " + u.label + " again"}>Print</button></li>)}</ul>
+      </>}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- pieces
+type Run = NonNullable<ReturnType<typeof parseRunLabel>>;
+const runRead = (r: Run) => "Run label read: " + r.pieceWeightGpm + " g/m, tare " + r.tareG + " g, tolerance +/- " + r.tolerancePct + "%. The weight check is filled in.";
 function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: Packaging[]; reasons: Reason[]; depts: { key: string; name: string; colour: string }[]; auto: boolean; print: (u: LabelUnit[]) => void }) {
   const [dept, setDept] = useState(""); const [q, setQ] = useState(""); const [qd, setQd] = useState("");
   const [sel, setSel] = useState<Ready | null>(null);
+  const [run, setRun] = useState<Run | null>(null); const [scan, setScan] = useState(""); const [scanMsg, setScanMsg] = useState("");
+  const readRun = async () => {
+    const r = parseRunLabel(scan); setScan("");
+    if (!r) { setScanMsg("That is not a run label."); return; }
+    try {
+      const found = (await axApi<{ lines: Ready[] }>("/packing/ready?all=1&q=" + encodeURIComponent(r.productCode))).lines.find((l) => l.lineId === r.lineId);
+      if (!found) { setScanMsg("Nothing from that run has been made yet, so there is nothing to pack."); return; }
+      setScanMsg(""); setRun(r); setSel(found);
+    } catch (e: any) { setScanMsg(e.message || "Could not look that up."); }
+  };
   useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
   const { data, err, reload } = useLoad<{ lines: Ready[] }>(() => axApi("/packing/ready?dept=" + encodeURIComponent(dept) + "&q=" + encodeURIComponent(qd)), [dept, qd]);
   const live = sel ? data?.lines.find((l) => l.lineId === sel.lineId) ?? { ...sel, availableM: 0 } : null;
 
-  if (live) return <PackPanel line={live} packaging={packaging.filter((p) => !p.canHold)} reasons={reasons} auto={auto} print={print} reload={reload} back={() => setSel(null)} />;
+  if (live) return <PackPanel key={live.lineId} line={live} run={run} packaging={packaging.filter((p) => !p.canHold)} reasons={reasons} auto={auto} print={print} reload={reload} back={() => { setSel(null); setRun(null); }} />;
   return (
     <div>
+      <form className="mb-3 flex max-w-xl gap-2" onSubmit={(e) => { e.preventDefault(); void readRun(); }}>
+        <label className="sr-only" htmlFor="pk-scan">Scan the run label</label>
+        <input id="pk-scan" className={inputCls + " h-12 text-base"} placeholder="Scan the run label" autoFocus={window.matchMedia("(pointer: fine)").matches} autoComplete="off" value={scan} onChange={(e) => setScan(e.target.value)} />
+        <button type="submit" className={plain + " h-12 text-base"} disabled={!scan.trim()}>Read</button>
+      </form>
+      {scanMsg ? <p className="mb-3 text-sm text-amber-800" role="status">{scanMsg}</p> : null}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <DeptButtons value={dept} onChange={setDept} departments={depts} />
         <div className="min-w-[220px] flex-1 sm:max-w-sm"><label className="sr-only" htmlFor="pk-search">Search order, customer or product</label><input id="pk-search" className={inputCls + " h-11 text-base"} placeholder="Search order, customer or product" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -91,19 +131,19 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
   );
 }
 
-function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { line: Ready; packaging: Packaging[]; reasons: Reason[]; auto: boolean; print: (u: LabelUnit[]) => void; reload: () => void; back: () => void }) {
-  const firstKey = packaging.some((p) => p.key === line.packaging) ? (line.packaging as string) : packaging[0]?.key || "";
+function PackPanel({ line, run, packaging, reasons, auto, print, reload, back }: { line: Ready; run: Run | null; packaging: Packaging[]; reasons: Reason[]; auto: boolean; print: (u: LabelUnit[]) => void; reload: () => void; back: () => void }) {
+  const firstKey = packaging.some((p) => p.key === run?.packaging) ? run!.packaging : packaging.some((p) => p.key === line.packaging) ? (line.packaging as string) : packaging[0]?.key || "";
   const [pkKey, setPkKey] = useState(firstKey);
   const pk = packaging.find((p) => p.key === pkKey);
   const len = line.pieceLenCm || 0; // sold by the piece: the box says pieces, the sums stay in metres
   const startM = (p?: Packaging) => (len ? "" : String(p ? (line.availableM > 0 && line.availableM < p.defaultM ? Math.round(line.availableM * 10) / 10 : p.defaultM) : ""));
-  const [metres, setMetres] = useState(() => startM(packaging.find((p) => p.key === firstKey)));
+  const [metres, setMetres] = useState(() => (run && run.metresPerPiece > 0 && !len ? String(run.metresPerPiece) : startM(packaging.find((p) => p.key === firstKey))));
   const [copies, setCopies] = useState(1); const [gross, setGross] = useState("");
   const [calc, setCalc] = useState<Calc | null>(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [ask, setAsk] = useState<Ask | null>(null);
   const [done, setDone] = useState<Unit[] | null>(null); const [rej, setRej] = useState(false);
-  const { lookups } = useLookups(); const { mode } = useMode();
-  const [gpmOv, setGpmOv] = useState<number | null>(null); const [runScan, setRunScan] = useState(""); const [runMsg, setRunMsg] = useState("");
+  const { lookups } = useLookups();
+  const [gpmOv, setGpmOv] = useState<number | null>(run ? run.pieceWeightGpm : null); const [runScan, setRunScan] = useState(""); const [runMsg, setRunMsg] = useState(run ? runRead(run) : "");
   const gpm = gpmOv ?? line.pieceWeightGpm; const m = len ? ((Number(metres) || 0) * len) / 100 : Number(metres) || 0; const total = m * copies;
   const tolRaw: any = lookups?.settings.weightTolerancePct; const tolPct = Number(tolRaw && typeof tolRaw === "object" ? tolRaw.value : tolRaw) || 1.5;
   const readRun = () => {
@@ -111,7 +151,7 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
     if (!r) { setRunMsg("That is not a run label."); return; }
     if (r.lineId !== line.lineId) { setRunMsg("That run label is for " + r.productCode + ", a different line. Pick that line first."); return; }
     setGpmOv(r.pieceWeightGpm); const k = packaging.find((p) => p.key === r.packaging); if (k) setPkKey(k.key); if (r.metresPerPiece > 0) setMetres(String(len ? Math.round((r.metresPerPiece * 100) / len) : r.metresPerPiece));
-    setRunMsg("Run label read: " + r.pieceWeightGpm + " g/m, tare " + r.tareG + " g, tolerance +/- " + r.tolerancePct + "%. The weight check is filled in.");
+    setRunMsg(runRead(r));
   };
   const over = total > line.availableM + Math.max(0.5, line.availableM * 0.005);
 
@@ -157,12 +197,12 @@ function PackPanel({ line, packaging, reasons, auto, print, reload, back }: { li
           {over ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">That is more than the {fmtQty(line.availableM, line.pieceLenCm)} made and not yet packed. You will be asked to confirm.</div> : null}
           {!gpm ? <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">This product has no weight per metre yet, so the scale check is off. You can still pack by metres.</div> : null}
           {gpm && calc?.targetGrossG ? <div className="rounded-xl bg-green-100 py-3 text-center text-2xl font-bold" style={{ color: "#1b5e20" }} role="status">Target gross weight: {weightText(calc.targetGrossG)}<div className="text-sm font-normal text-green-900">Between {fmtNum(calc.check?.lowG ?? calc.targetGrossG - calc.toleranceG, 0)} and {fmtNum(calc.check?.highG ?? calc.targetGrossG + calc.toleranceG, 0)} g</div></div> : null}
-          {mode === "advanced" ? <div className="rounded-lg border border-gray-200 p-2">
+          <div className="rounded-lg border border-gray-200 p-2">
             <label htmlFor="pk-run" className="mb-1 block text-sm font-medium text-gray-600">Scan the run label to fill in the weight check</label>
             <div className="flex gap-2"><input id="pk-run" className={inputCls + " h-12 text-base"} placeholder="Scan the run label" value={runScan} onChange={(e) => setRunScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") readRun(); }} /><button type="button" className={plain + " h-12 text-base"} onClick={readRun}>Read</button></div>
             {runMsg ? <p className="mt-1 text-xs text-gray-700" role="status">{runMsg}</p> : null}
             <button type="button" className={plain + " mt-2 h-12 text-base"} disabled={!gpm || !pk || m <= 0} onClick={() => { const ok = printRunLabel({ lineId: line.lineId, productCode: line.productCode, productName: line.productName, customer: line.customer, orderNo: line.orderNo, pieceWeightGpm: gpm!, tareG: pk!.tareG, tolerancePct: tolPct, metresPerPiece: m, packaging: pkKey }, asLabelSize(lookups?.settings.labelSize)); setRunMsg(ok ? "Run label sent to print." : "The run label did not print."); }}>Print run label</button>
-          </div> : null}
+          </div>
           <div className={row + " flex-wrap"}><span className={lab}>Weighed</span><span className="flex-1 text-xl font-bold tabular-nums">{gross ? fmtNum(Number(gross) / 1000, 3) + " kg" : "Not weighed"}</span>
             {status === "ok" ? <span className="font-bold text-green-800" role="status">Within tolerance</span> : status === "low" || status === "high" ? <span className="font-bold text-red-700" role="status">Too {status === "low" ? "light" : "heavy"} by {fmtNum(Math.abs(calc!.check!.diffG), 0)} g</span> : null}</div>
           <NumPad label="Gross weight on the scale" unit="g" value={gross} onChange={setGross} />

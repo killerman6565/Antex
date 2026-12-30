@@ -22,6 +22,18 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
   const [dyeLot, setDyeLot] = useState(""); const [dn, setDn] = useState(""); const [inspect, setInspect] = useState(false); const [visual, setVisual] = useState("pass"); const [count, setCount] = useState("pass"); const [dnKg, setDnKg] = useState(""); const { mode } = useMode();
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState<{ label: string; lot: string; qty: number; code: string; name: string; status: string; problems: string[] } | null>(null);
   const [copies, setCopies] = useState("1"); const [printErr, setPrintErr] = useState("");
+  const [scan, setScan] = useState(""); const [scanMsg, setScanMsg] = useState("");
+  // scan the material's code, or a lot label already in the store: the material and supplier fill in, and only the weight and the new lot are left
+  const readScan = async () => {
+    const code = scan.trim(); setScan(""); if (!code) return;
+    try {
+      const lot = await axApi<any>("/units/scan/" + encodeURIComponent(code)).catch(() => null);
+      const found = lot?.type === "lot" ? lot.lot.code : code;
+      const d = await axApi<any>("/materials/" + encodeURIComponent(found));
+      const m: Mat = d.material || d; setMat(m); setSupplier(m.supplier || ""); setScanMsg("");
+      window.setTimeout(() => document.getElementById("rcv-kg")?.focus(), 0);
+    } catch { setScanMsg("Nothing matches " + code + ". Type the material name below, or add the material first."); }
+  };
   useEffect(() => { if (mat || dq.trim().length < 2) { setFound([]); return; } let live = true; axApi<any>("/materials?show=all&limit=8&q=" + encodeURIComponent(dq.trim())).then((r) => { if (live) setFound(r.rows); }).catch(() => {}); return () => { live = false; }; }, [dq, mat]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
@@ -57,13 +69,15 @@ export function ReceiveDialog({ preset, locations, labelSize, onClose, onDone }:
           <div className="flex items-center justify-between rounded border border-gray-200 bg-gray-50 p-2 text-sm"><span><strong>{mat.name}</strong><span className="block text-xs text-gray-500">{mat.code}</span></span>{!preset && <button type="button" className="text-xs underline" onClick={() => setMat(null)}>Change</button>}</div>
         ) : (
           <div>
+            <Field label="Scan a material code or a lot label"><input className={inputCls} value={scan} autoFocus autoComplete="off" onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void readScan(); } }} /></Field>
+            {scanMsg && <p className="mb-2 text-xs text-amber-800" role="status">{scanMsg}</p>}
             <Field label="Material (type at least two letters of the code or name)"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></Field>
             {found.length > 0 && <ul className="mt-1 max-h-48 overflow-auto rounded border border-gray-200">{found.map((m) => <li key={m.code}><button type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-gray-50" onClick={() => { setMat(m); setSupplier(m.supplier || ""); }}>{m.name}</button></li>)}</ul>}
             {dq.trim().length >= 2 && !found.length && <p className="mt-1 text-xs text-gray-500">Nothing matches. A new material has to be added first.</p>}
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Weight received (kg)"><input className={inputCls} inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /></Field>
+          <Field label="Weight received (kg)"><input id="rcv-kg" className={inputCls} inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /></Field>
           <Field label="Supplier"><input className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)} /></Field>
           <Field label="Supplier lot number (blank uses the label number)"><input className={inputCls} value={lot} onChange={(e) => setLot(e.target.value)} /></Field>
           <Field label="Location"><select className={inputCls} value={loc} onChange={(e) => setLoc(e.target.value)}>{locations.map((l) => <option key={l}>{l}</option>)}</select></Field>

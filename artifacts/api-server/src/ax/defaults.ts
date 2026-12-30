@@ -154,7 +154,7 @@ export const SETTINGS: Record<string, unknown> = {
   prepMinutes: { value: 120, est: true },
   planEfficiencyPct: 85,
   words: {}, // Antex's own words over ours: { reject: ["Scrap", "Scraps"] }
-  labelSize: "100x50",
+  labelSize: "100x150",
   locations: ["Raw store", "Knitting packing", "Weaving packing", "Braiding packing", "School cord packing", "Decor packing", "Back packing area", "Despatch"],
   stockOrderCustomer: "STOCK",
   overrunWarnPct: 25,

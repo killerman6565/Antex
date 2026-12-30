@@ -159,7 +159,7 @@ function MaterialPage({ code, canEdit }: { code: string; canEdit: boolean }) {
   const needing = open.filter((j) => per.has(j.productCode)).map((j) => ({ ...j, kg: (per.get(j.productCode)! * Math.max(0, j.metres - (j.status === "running" || j.status === "stopped" ? j.producedM : 0)) / 100) * (1 + allow / 100) }));
   const mat = { code: data.code, name: data.name, supplier: data.supplier };
   const lotsOpen = data.lots.filter((l) => l.qty > 0 && l.status !== "quarantine" && !l.heldReason);
-  const locations: string[] = lookups?.settings.locations || ["Raw store"]; const size = String(lookups?.settings.labelSize || "100x50");
+  const locations: string[] = lookups?.settings.locations || ["Raw store"]; const size = String(lookups?.settings.labelSize || "100x150");
   const printLot = (l: Lot) => { setMsg(""); if (!printLotLabels({ label: l.label, code: data.code, name: data.name, lot: l.lot, dyeLot: l.dyeLot, kg: l.qty, supplier: l.supplier, location: l.location, receivedAt: l.receivedAt }, 1, size)) setMsg("The print window was blocked. Allow pop-ups for this site and try again."); };
   return (
     <div>
@@ -249,7 +249,7 @@ export default function Materials({ code }: { code?: string }) {
       </div>
       <TabBar label="Raw materials" active={tab} onSelect={setTab} tabs={[{ key: "stock", label: "Stock" }, { key: "shortages", label: "Shortages" }, { key: "cover", label: "Cover and reorder" }, { key: "recipes", label: "Recipes" }, ...(mode === "advanced" ? [{ key: "capacity", label: "Capacity" }] : [])]} />
       {tab === "shortages" ? <Shortages /> : tab === "cover" ? <CoverTab /> : tab === "recipes" ? <RecipesTab /> : tab === "capacity" && mode === "advanced" ? <Capacity /> : <StockList key={stamp} canEdit={isAdmin} onReceive={() => setReceive(true)} />}
-      {receive && <ReceiveDialog locations={lookups?.settings.locations || ["Raw store"]} labelSize={String(lookups?.settings.labelSize || "100x50")} onClose={() => setReceive(false)} onDone={() => setStamp((s) => s + 1)} />}
+      {receive && <ReceiveDialog locations={lookups?.settings.locations || ["Raw store"]} labelSize={String(lookups?.settings.labelSize || "100x150")} onClose={() => setReceive(false)} onDone={() => setStamp((s) => s + 1)} />}
     </div>
   );
 }

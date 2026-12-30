@@ -141,6 +141,12 @@ Customers and products hold their Sage code. "Match Sage codes" takes Sage's lis
 
 A page asks for its reads in one request and is sent only what changed. Every part is checked against the person's role exactly as on its own, and prices are still left out for roles without `ax.money`.
 
+### Long lists (30 December)
+
+- Orders shows 50 at a time. The tiles and the route strip are counted over every open order, and Home and the dashboards use the same sum (`orderSummary` in `lib/production-calc`).
+- Run rates, job costs and overproduction are shown a page at a time. Their CSV downloads fetch every row.
+- Job costs are worked out over the 300 most recent jobs, and the screen says so.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

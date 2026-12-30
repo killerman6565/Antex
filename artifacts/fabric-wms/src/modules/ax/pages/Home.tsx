@@ -1,3 +1,4 @@
+import type { OrdersFigures } from "@workspace/production-calc/antex";
 import { useMoney } from "../money";
 import { usePerms } from "@/lib/permissions";
 import type { ReactNode } from "react";
@@ -15,7 +16,7 @@ async function load() {
   const t = todaySA(); const r = "from=" + t + "&to=" + t;
   const [home, up, lost, rej, out, shortages, disp, fin, orders] = await Promise.all([
     get<any>("/home"), get<any>("/reports/uptime?" + r), get<any>("/reports/lost-time?" + r), get<any>("/reports/rejects?" + r), get<any>("/reports/output?" + r),
-    get<any>("/materials/shortages"), get<any[]>("/dispatch?limit=60"), get<any>("/finished/summary"), get<any[]>("/orders?status=open&limit=5000"),
+    get<any>("/materials/shortages"), get<any[]>("/dispatch?limit=60"), get<any>("/finished/summary"), get<OrdersFigures>("/orders/summary"),
   ]);
   const errs = [home, up, lost, rej, out, shortages, disp, fin, orders].map((x) => x.e).filter(Boolean);
   return { home: home.v, up: up.v, lost: lost.v, rej: rej.v, out: out.v, shortages: shortages.v, disp: disp.v, fin: fin.v, orders: orders.v, err: errs.length === 9 ? errs[0] : errs.length ? "Part of this page could not be loaded: " + errs[0] : "", at: new Date().toISOString() };
@@ -36,12 +37,13 @@ function Trends() {
   const rows = [...days.entries()].sort().map(([d, v]) => ({ label: d.slice(5), value: Math.round(v), text: fmtNum(v, 0) }));
   return <Card title="Output, last 7 days (metres)" className="mb-5">{rows.length ? <Columns rows={rows} /> : <p className="text-sm text-gray-500">{data ? "No output recorded in the last 7 days." : "Loading..."}</p>}</Card>;
 }
-function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; orders: any[]; home: any; shortages: any; lost: any; rej: any }) {
+function RoleView({ figures, home, shortages, lost, rej }: { figures: OrdersFigures | null; home: any; shortages: any; lost: any; rej: any }) {
+  const late = figures?.lateList || [], lateN = figures?.late ?? 0;
   const { money } = useMoney();
   const [role, setRole] = useState<string>(() => localStorage.getItem("ax.homeRole") || "management"); const pick = (r: string) => { localStorage.setItem("ax.homeRole", r); setRole(r); };
   const t = todaySA(); const week = "from=" + new Date(new Date(t + "T12:00:00Z").getTime() - 6 * 86400000).toISOString().slice(0, 10) + "&to=" + t;
   const waste = useLoad<any>(() => (role === "management" ? axApi("/reports/waste?" + week) : Promise.resolve(null)), [role]);
-  const over = useLoad<any>(() => (role === "management" ? axApi("/reports/overproduction?from=" + t + "&to=" + t) : Promise.resolve(null)), [role]);
+  const over = useLoad<any>(() => (role === "management" ? axApi("/reports/overproduction?lines=0&from=" + t + "&to=" + t) : Promise.resolve(null)), [role]);
   const cover = useLoad<any>(() => (role === "stores" ? axApi("/materials/cover") : Promise.resolve(null)), [role]);
   const overMachines = rej ? rej.weekly.byMachine.filter((x: any) => x.over) : [];
   const lowCover = (cover.data?.rows || []).filter((r: any) => ["out", "order_now", "soon"].includes(r.state)).slice(0, 8);
@@ -55,7 +57,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
           <Tile href="/reports/waste" label="Yarn waste, 7 days" value={waste.data ? (waste.data.pct === null ? dash : waste.data.pct + "%") : dash} sub={waste.data && waste.data.targetPct !== null ? "Target " + waste.data.targetPct + "% of yarn issued" : undefined} tone={waste.data && waste.data.pct !== null && waste.data.targetPct !== null && waste.data.pct > waste.data.targetPct ? "bad" : undefined} />
           {money && <Tile href="/reports/overproduction" label="Overproduction cost" value={over.data ? fmtRand(over.data.totalCost) : dash} sub="Metres over at selling price" tone={over.data && over.data.totalCost ? "warn" : undefined} />}
           <Tile href="/reports/rejects" label="Machines over reject target" value={overMachines.length} sub={overMachines.length ? overMachines.map((x: any) => x.machine).join(", ") : "This week"} tone={overMachines.length ? "bad" : "good"} />
-          <Tile href="/orders?late=1" label="Late orders" value={late.length} sub="Risk to the customer" tone={late.length ? "bad" : "good"} />
+          <Tile href="/orders?status=late" label="Late orders" value={lateN} sub="Risk to the customer" tone={lateN ? "bad" : "good"} />
           <Tile href="/materials?tab=shortages" label="Material shortages" value={shortages ? shortages.shortages.length : dash} sub="Jobs that could stop" tone={shortages && shortages.shortages.length ? "bad" : undefined} />
         </div>
       )}
@@ -82,7 +84,7 @@ export default function Home() {
   const { data, err, reload } = usePoll(load, 30000);
   if (!data) return <div><PageHead title="Overview" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
   const { home, up, lost, rej, out, shortages, disp, fin, orders } = data; const t = todaySA();
-  const late = (orders || []).filter((o: any) => o.risk === "late"), risky = (orders || []).filter((o: any) => o.risk === "at_risk");
+  const late = orders?.lateList || [], risky = orders?.riskList || [], lateN = orders?.late ?? 0, riskN = orders?.atRisk ?? 0;
   const m = home?.machines; const outM = out ? out.depts.filter((x: any) => x.day === t).reduce((s: number, x: any) => s + x.metres, 0) : null;
   const sentToday = (disp || []).filter((d: any) => d.kind !== "transfer" && !d.cancelled && (d.day || saDayOf(d.createdAt)) === t);
   const noTime = up && up.total.plannedMin === 0; const upPct = up ? up.total.uptimePct : null;
@@ -118,13 +120,13 @@ export default function Home() {
         )}
       </section>
 
-      <Advanced><RoleView late={late} orders={orders || []} home={home} shortages={shortages} lost={lost} rej={rej} /><Trends /></Advanced>
+      <Advanced><RoleView figures={orders} home={home} shortages={shortages} lost={lost} rej={rej} /><Trends /></Advanced>
 
       <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Orders</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile href="/orders" label="Open orders" value={orders ? orders.length : dash} />
-        <Tile href="/orders?late=1" label="Late" value={orders ? late.length : dash} sub="Will not make the due date" tone={late.length ? "bad" : orders ? "good" : undefined} />
-        <Tile href="/orders" label="At risk" value={orders ? risky.length : dash} sub="Close to the due date" tone={risky.length ? "warn" : undefined} />
+        <Tile href="/orders" label="Open orders" value={orders ? orders.open : dash} />
+        <Tile href="/orders?status=late" label="Late" value={orders ? lateN : dash} sub="Will not make the due date" tone={lateN ? "bad" : orders ? "good" : undefined} />
+        <Tile href="/orders" label="At risk" value={orders ? riskN : dash} sub="Close to the due date" tone={riskN ? "warn" : undefined} />
         <Tile href="/planning" label="Unplanned jobs" value={home ? home.orders.unplanned : dash} sub="Not on a machine yet" tone={home && home.orders.unplanned ? "warn" : undefined} />
       </div>
 

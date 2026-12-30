@@ -38,7 +38,7 @@ export async function readiness() {
     const scope = f.key === "tapes" ? rows.filter((r: any) => TAPE_DEPTS.includes(r.dept)) : rows;
     const missing = scope.filter((r: any) => r[f.key] !== true);
     return { key: f.key, label: f.label, help: f.help, have: scope.length - missing.length, of: scope.length,
-      missing: missing.slice(0, 50).map((r: any) => ({ code: r.code, name: r.name, dept: r.dept, unit: r.unit, busyM: Math.round(r.busy), packaging: r.pack || "",
+      missing: missing.slice(0, 20).map((r: any) => ({ code: r.code, name: r.name, dept: r.dept, unit: r.unit, busyM: Math.round(r.busy), packaging: r.pack || "",
         ...(f.key === "weight" ? { packs: learnedGpm(packs.filter((p: any) => p.code === r.code).map((p: any) => p.gpm)) } : {}) })) };
   });
   // yarn prices are typed once per material and empty packaging weighed once per kind, so those two are listed that way

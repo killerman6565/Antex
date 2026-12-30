@@ -1,6 +1,6 @@
 import { say } from "@/lib/words";
 import { useMoney } from "../money";
-import { useMemo, type ReactElement, type ReactNode } from "react";
+import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Card, Notice, Table } from "@/components/erp";
 import { Stat, axApi, send, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR, toneFor } from "../shared";
@@ -12,10 +12,10 @@ export type ViewProps = { from: string; to: string; dept: string; view: "chart" 
 const td = "p-2"; const tdn = "whitespace-nowrap p-2 text-right tabular-nums";
 const qs = (p: ViewProps, withDept = true) => "from=" + p.from + "&to=" + p.to + (withDept && p.dept ? "&dept=" + encodeURIComponent(p.dept) : "");
 
-function Frame({ rep, csv, children }: { rep: { loading: boolean; err: string; at: string; reload: () => void }; csv: CsvSpec | null; children: ReactNode }) {
+function Frame({ rep, csv, csvLater, children }: { rep: { loading: boolean; err: string; at: string; reload: () => void }; csv: CsvSpec | null; csvLater?: () => Promise<CsvSpec>; children: ReactNode }) {
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><AsAtStamp at={rep.at} onRefresh={rep.reload} busy={rep.loading} /><CsvButton spec={csv} /></div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><AsAtStamp at={rep.at} onRefresh={rep.reload} busy={rep.loading} /><CsvButton spec={csv} later={csvLater} /></div>
       <Notice>{rep.err}</Notice>
       {rep.loading && !rep.at ? <p className="text-sm text-gray-500" role="status">Loading...</p> : children}
     </div>
@@ -182,20 +182,21 @@ export function RejectsView(p: ViewProps) {
 
 // ---------------------------------------------------------------- overproduction
 export function OverView(p: ViewProps) {
-  const rep = useReport<any>("/reports/overproduction?" + qs(p, false)); const d = rep.data;
-  const lines: any[] = useMemo(() => (d ? d.lines.filter((l: any) => !p.dept || l.dept === p.dept) : []), [d, p.dept]);
+  const where = "/reports/overproduction?" + qs(p, false) + "&dept=" + encodeURIComponent(p.dept || "");
+  const rep = useReport<any>(where); const d = rep.data;
+  const lines: any[] = d?.lines || [];
   const cost = (l: any): number | null => (l.cost === undefined ? null : l.cost); // the report carries the cost (metres over times the product's price per metre)
-  const total = lines.reduce((s, l) => s + (cost(l) || 0), 0);
-  const csv: CsvSpec | null = d ? { name: "antex-overproduction", head: ["Order", "Customer", "Product", "Department", "Ordered m", "Made m", "Packed m", "Over m", "Over %", "Cost at selling price (R)"], rows: lines.map((l) => [l.orderNo, l.customer, l.productCode, p.deptName(l.dept), l.ordered, l.made, l.packed, l.overM, l.overPct, cost(l) === null ? "" : Math.round(cost(l) as number)]) } : null;
+  const csv: CsvSpec | null = d && d.lines_over ? { name: "antex-overproduction", head: ["Order", "Customer", "Product", "Department", "Ordered m", "Made m", "Packed m", "Over m", "Over %", "Cost at selling price (R)"], rows: [] } : null;
+  const all = async () => ({ ...csv!, rows: (await axApi<{ lines: any[] }>(where + "&all=1")).lines.map((l) => [l.orderNo, l.customer, l.productCode, p.deptName(l.dept), l.ordered, l.made, l.packed, l.overM, l.overPct, cost(l)]) });
   return (
-    <Frame rep={rep} csv={csv}>
+    <Frame rep={rep} csv={csv} csvLater={all}>
       {d && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Order lines over" value={lines.length} />
-            <Stat label="Metres over" value={fmtM(Math.round(lines.reduce((s, l) => s + l.overM, 0) * 10) / 10, 1)} />
-            <Stat label="Cost at selling price" value={lines.some((l) => cost(l) !== null) ? fmtRand(total) : "No price set"} sub="Metres over x the price per metre, where a price is set" />
-            <Stat label="Flagged" value={lines.filter((l) => l.flag).length} sub={"Over by more than " + d.warnPct + "%"} tone={lines.some((l) => l.flag) ? "bad" : "good"} />
+            <Stat label="Order lines over" value={d.lines_over} />
+            <Stat label="Metres over" value={fmtM(d.totalOverM, 1)} />
+            <Stat label="Cost at selling price" value={d.priced && d.totalCost !== undefined ? fmtRand(d.totalCost) : "No price set"} sub="Metres over x the price per metre, where a price is set" />
+            <Stat label="Flagged" value={d.flagged} sub={"Over by more than " + d.warnPct + "%"} tone={d.flagged ? "bad" : "good"} />
           </div>
           {p.view === "chart" && lines.length > 0 && <div className="mb-4"><HBars labelW={190} rows={lines.slice(0, 12).map((l) => ({ label: l.orderNo + " line " + l.lineNo, value: l.overPct, text: l.overPct + "%", sub: fmtM(l.overM, 1) }))} /></div>}
           <Table head={["Order", "Customer", "Product", "Ordered", "Made", "Packed", "Over", "Over %", "Cost at selling price"]} empty="No order line has more made or packed than was ordered. The report looks at orders from the last 60 days.">
@@ -208,6 +209,7 @@ export function OverView(p: ViewProps) {
               </tr>
             ))}
           </Table>
+          {lines.length < d.lines_over ? <p className="mt-2 text-xs text-gray-500">The {lines.length} furthest over are shown. The download has all {d.lines_over}.</p> : null}
         </>
       )}
     </Frame>
@@ -268,11 +270,14 @@ export function HeadsView(p: ViewProps) {
 // ---------------------------------------------------------------- run rates
 const SOURCE: Record<string, string> = { default: "Department default (est.)", stopwatch: "Stopwatch", measured: "Measured", "": "Not set" };
 export function RatesView(p: ViewProps) {
-  const rep = useReport<any[]>("/reports/rates"); const d = rep.data;
-  const rows = useMemo(() => (d || []).filter((r) => !p.dept || r.dept === p.dept), [d, p.dept]);
-  const csv: CsvSpec | null = d ? { name: "antex-run-rates", head: ["Product", "Name", "Department", "Rate in product list m/min per head", "Source", "Measured m/min per head", "Runs", "Difference %", "Used for planning"], rows: rows.map((r) => [r.code, r.name, p.deptName(r.dept), r.setRate, r.source, r.measured, r.runs, r.diffPct, r.used ? "yes" : "no"]) } : null;
+  const [take, setTake] = useState(60);
+  const where = (more: string) => "/reports/rates?dept=" + encodeURIComponent(p.dept || "") + more;
+  const rep = useReport<{ rows: any[]; total: number; suspect: number }>(where("&limit=" + take)); const d = rep.data;
+  const rows = d?.rows || [];
+  const csv: CsvSpec | null = d && d.total ? { name: "antex-run-rates", head: ["Product", "Name", "Department", "Rate in product list m/min per head", "Source", "Measured m/min per head", "Runs", "Difference %", "Used for planning"], rows: [] } : null;
+  const all = async () => ({ ...csv!, rows: (await axApi<{ rows: any[] }>(where("&all=1"))).rows.map((r) => [r.code, r.name, p.deptName(r.dept), r.setRate, r.source, r.measured, r.runs, r.diffPct, r.used ? "yes" : "no"]) });
   return (
-    <Frame rep={rep} csv={csv}>
+    <Frame rep={rep} csv={csv} csvLater={all}>
       {d && (
         <>
           <p className="mb-3 text-sm text-gray-600">The speed in the product list against the speed measured from finished runs. A measured speed (the middle one of the last ten runs, working minutes less stops) replaces the listed one once a product has enough runs. One more than twice or less than half the listed speed waits for somebody to say it is right. This report does not use the date range.</p>
@@ -285,7 +290,7 @@ export function RatesView(p: ViewProps) {
               </tr>
             ))}
           </Table>
-          <p className="mt-2 text-xs text-gray-500">Speeds are metres a minute for one head.</p>
+          <p className="mt-2 text-xs text-gray-500">Speeds are metres a minute for one head. Showing {rows.length} of {d.total}: those waiting to be checked first, then the biggest differences. {rows.length < d.total ? <button type="button" className="text-primary underline" onClick={() => setTake(take + 40)}>Show more</button> : null}</p>
         </>
       )}
     </Frame>

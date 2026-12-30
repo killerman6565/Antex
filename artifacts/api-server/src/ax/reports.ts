@@ -143,7 +143,10 @@ router.get("/overproduction", view, async (req, res) => {
       coalesce((SELECT sum(metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status <> 'void'),0)::float AS packed
       FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE NOT l.cancelled AND o.status <> 'cancelled' AND o.created_at >= to_timestamp($1/1000.0) - interval '60 days' AND l.qty > 0`, [w.lo]);
     const out = rows.map((r: any) => { const m = Math.max(r.made, r.packed); return { ...r, overM: r1(Math.max(0, m - r.ordered)), overPct: r1((Math.max(0, m - r.ordered) / r.ordered) * 100), cost: r.pricePerM ? Math.round(Math.max(0, m - r.ordered) * r.pricePerM) : null, flag: m - r.ordered > r.ordered * warn / 100 }; }).filter((r: any) => r.overM > 0.5).sort((a: any, b: any) => b.overPct - a.overPct);
-    res.json({ lines: out.slice(0, 200), totalOverM: r1(out.reduce((s: number, r: any) => s + r.overM, 0)), totalCost: Math.round(out.reduce((s: number, r: any) => s + (r.cost || 0), 0)), unpriced: out.filter((r: any) => r.cost === null).length, lines_over: out.length, warnPct: warn });
+    // the figures cover every line over, in the department asked for; the screen gets the worst few, the download (all=1) gets them all
+    const dept = text(req.query.dept, 30); const mine = dept ? out.filter((r: any) => r.dept === dept) : out;
+    const limit = req.query.all === "1" ? mine.length : Math.min(100, Math.max(0, int(req.query.lines, 100)));
+    res.json({ lines: mine.slice(0, limit), flagged: mine.filter((r: any) => r.flag).length, priced: mine.filter((r: any) => r.cost !== null).length, totalOverM: r1(mine.reduce((s: number, r: any) => s + r.overM, 0)), totalCost: Math.round(mine.reduce((s: number, r: any) => s + (r.cost || 0), 0)), unpriced: mine.filter((r: any) => r.cost === null).length, lines_over: mine.length, warnPct: warn });
   } catch (e) { fail(res, e); }
 });
 
@@ -209,12 +212,17 @@ router.get("/heads", view, async (req, res) => {
 });
 
 // Speeds the system measured against the speed in the product list (and the stopwatch).
-router.get("/rates", view, async (_req, res) => {
+router.get("/rates", view, async (req, res) => {
   try {
-    const ctx = await loadCtx(); if (!ctx.rates.size) { res.json([]); return; }
+    const ctx = await loadCtx(); if (!ctx.rates.size) { res.json({ rows: [], total: 0, suspect: 0 }); return; }
     const codes = [...ctx.rates.keys()];
     const prods = await query("SELECT code, name, dept, run_rate_mpm::float AS rate, rate_source FROM ax_products WHERE code = ANY($1::text[])", [codes]);
-    res.json(prods.map((p: any) => { const m = ctx.rates.get(p.code)!; return { code: p.code, name: p.name, dept: p.dept, setRate: p.rate, source: p.rate_source, measured: r2(m.rate), runs: m.runs, diffPct: p.rate ? r1(((m.rate - p.rate) / p.rate) * 100) : null, suspect: speedSuspect(m.rate, p.rate) && !m.accepted, accepted: m.accepted, used: chooseRate(m, p.rate, 0, settingNum(ctx.st, "minRunsForMeasured", 3)).source === "measured" }; }).sort((a: any, b: any) => Math.abs(b.diffPct || 0) - Math.abs(a.diffPct || 0)));
+    const dept = text(req.query.dept, 30);
+    // those waiting for somebody to say they are right come first, then the biggest differences
+    const all = prods.map((p: any) => { const m = ctx.rates.get(p.code)!; return { code: p.code, name: p.name, dept: p.dept, setRate: p.rate, source: p.rate_source, measured: r2(m.rate), runs: m.runs, diffPct: p.rate ? r1(((m.rate - p.rate) / p.rate) * 100) : null, suspect: speedSuspect(m.rate, p.rate) && !m.accepted, accepted: m.accepted, used: chooseRate(m, p.rate, 0, settingNum(ctx.st, "minRunsForMeasured", 3)).source === "measured" }; }).sort((a: any, b: any) => Math.abs(b.diffPct || 0) - Math.abs(a.diffPct || 0));
+    const mine = all.filter((r: any) => !dept || r.dept === dept).sort((a: any, b: any) => Number(b.suspect && !b.used) - Number(a.suspect && !a.used) || Math.abs(b.diffPct ?? 0) - Math.abs(a.diffPct ?? 0) || a.code.localeCompare(b.code));
+    const limit = req.query.all === "1" ? mine.length : Math.min(100, Math.max(1, int(req.query.limit, 60))), offset = Math.max(0, int(req.query.offset, 0));
+    res.json({ rows: mine.slice(offset, offset + limit), total: mine.length, suspect: mine.filter((r: any) => r.suspect && !r.used).length });
   } catch (e) { fail(res, e); }
 });
 

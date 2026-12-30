@@ -69,8 +69,11 @@ export function downloadText(filename: string, text: string, mime = "text/csv;ch
   const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 export const downloadCsv = (c: CsvSpec) => downloadText(c.name + "-" + saToday() + ".csv", csvText(c));
-export function CsvButton({ spec }: { spec: CsvSpec | null }) {
-  return <Btn kind="plain" type="button" disabled={!spec || !spec.rows.length} onClick={() => spec && downloadCsv(spec)}>Download CSV</Btn>;
+/** A download whose rows are not on the screen is fetched when the button is pressed (later). */
+export function CsvButton({ spec, later }: { spec: CsvSpec | null; later?: () => Promise<CsvSpec> }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => { if (!spec) return; if (!later) { downloadCsv(spec); return; } setBusy(true); try { downloadCsv(await later()); } catch (e) { alert(e instanceof Error ? e.message : "The download did not work."); } finally { setBusy(false); } };
+  return <Btn kind="plain" type="button" disabled={busy || !spec || (!later && !spec.rows.length)} onClick={() => void save()}>{busy ? "Preparing..." : "Download CSV"}</Btn>;
 }
 
 // ---------------------------------------------------------------- a report's data: fetched on a change of path, with an "as at" time and a refresh

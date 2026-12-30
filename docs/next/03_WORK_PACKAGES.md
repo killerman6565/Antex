@@ -296,6 +296,8 @@ Done (30 December): reads made at the same moment go as one request (`/api/ax/ba
 **Do:** paging and named columns for orders, products, job costs (156 kB on two years) and speeds (439 kB).
 **Proven when:** no list call is over 40 kB on a `volume.sql` copy.
 
+Done (30 December): measured on every screen against two years of made-up work, the largest list is now 39 kB (lookups and materials). Before: orders for the dashboard 626 kB, speeds 521 kB, job costs 162 kB, order list 66 kB, overproduction 55 kB, setup gaps 45 kB. Orders, speeds, job costs and overproduction are paged; tiles, Home and dashboards read a server summary. Fixed on the way: overproduction counted only the first 200 lines; Home's late-order links opened every open order. Not proved: with their real order volume.
+
 ### D5. A nightly "does it all add up" (M)
 **Why:** the best protection against another list like `01_FINDINGS.md`.
 **Do:** after the backup, check: packed is not more than made by more than the tolerance. Metres on each order line = the sum of its jobs. Sent = the delivery lines. Yarn on hand = its ledger. Cape Town balance = its moves. No run is open on a finished job. No machine is over 100% uptime. The last backup is under 26 hours old. Settings, Health shows the list with links. The manual download gives all tables, not 19.

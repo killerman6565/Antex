@@ -90,7 +90,7 @@ export default function ReadyTab() {
             <span className="min-w-0"><span className="block text-sm font-semibold">{f.label}</span><span className="block text-xs text-gray-500">{f.help}</span></span>
             <span className={"shrink-0 text-sm font-medium " + (left ? "text-amber-800" : "text-green-800")}>{left ? left + " to go" : "All known"}</span>
           </button>
-          {open === f.key && left ? <ul className="border-t border-gray-100 px-3 pb-2">{list(f)}</ul> : null}
+          {open === f.key && left ? <><ul className="border-t border-gray-100 px-3 pb-2">{list(f)}</ul>{left > f.missing.length && f.key !== "yarnPrice" && f.key !== "packaging" ? <p className="px-3 pb-2 text-xs text-gray-500">The {f.missing.length} busiest are shown. More appear as these are filled in.</p> : null}</> : null}
         </Card>); })}
     </div>
   );

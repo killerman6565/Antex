@@ -161,7 +161,7 @@ const rs = (await call("GET", "/reasons")).j.filter((r) => r.kind === "reject");
 check("reject reasons have department tags", rs.some((r) => r.depts && r.depts.length));
 const pr = step("product measured speed", await call("GET", "/products/" + encodeURIComponent(prod)), (j) => JSON.stringify(j.measured));
 check("measured speed is sane (no millions)", pr.measured.ratePerHead === null || pr.measured.ratePerHead < 1000);
-step("rates report", await call("GET", "/reports/rates"), (j) => j.length + " products");
+step("rates report", await call("GET", "/reports/rates"), (j) => j.total + " products");
 step("shortages", await call("GET", "/materials/shortages"), (j) => j.shortages.length + " short, " + j.unchecked.length + " unchecked");
 step("job requirement", await call("GET", "/materials/job/" + (await call("GET", "/plan/board")).j.jobs[0].id), (j) => j.lines.length + " lines");
 

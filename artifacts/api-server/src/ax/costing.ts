@@ -170,8 +170,11 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
 router.get("/jobs", money, async (req, res) => {
   try {
     const ctx = await loadCtx(); const st = text(req.query.status, 10);
-    const rows = await jobCosts("($1 = '' OR (CASE WHEN $1 = 'done' THEN j.status = 'done' ELSE j.status <> 'done' END)) AND ($2 = '' OR j.dept = $2)", [st, text(req.query.dept, 30)], ctx);
-    res.json({ rows, minuteRate: shownRate(ratesOf(ctx).shared?.rate ?? null), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price), or what the recipe says when nothing was issued (est.). With neither, the cost and margin cannot be said. Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
+    // worked out over the latest 300 jobs with output, sent a page at a time
+    const all = await jobCosts("($1 = '' OR (CASE WHEN $1 = 'done' THEN j.status = 'done' ELSE j.status <> 'done' END)) AND ($2 = '' OR j.dept = $2)", [st, text(req.query.dept, 30)], ctx);
+    const limit = Math.min(300, Math.max(1, int(req.query.limit, 50))), offset = Math.max(0, int(req.query.offset, 0));
+    const over = all.filter((j) => j.variance !== null && j.variance > 0 && (j.quotedTotal ?? 0) > 0).sort((a, b) => b.variance! - a.variance!);
+    res.json({ rows: all.slice(offset, offset + limit), total: all.length, overQuote: { n: over.length, top: over[0] ? { no: over[0].no, customer: over[0].customer, variance: over[0].variance, variancePct: over[0].variancePct } : null }, minuteRate: shownRate(ratesOf(ctx).shared?.rate ?? null), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price), or what the recipe says when nothing was issued (est.). With neither, the cost and margin cannot be said. Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
   } catch (e) { fail(res, e); }
 });
 router.get("/jobs/:id", money, async (req, res) => { try { const r = await jobCosts("j.id = $1", [int(req.params.id)], await loadCtx()); if (!r.length) throw missing("Job with output"); res.json(r[0]); } catch (e) { fail(res, e); } });

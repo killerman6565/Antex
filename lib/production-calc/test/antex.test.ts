@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -363,4 +363,18 @@ test("two codes that differ only by a space are not mixed up", () => {
   const ours = [{ key: "a", name: "one", code: "AB 12" }, { key: "b", name: "two", code: "AB12" }];
   assert.deepEqual(matchSage(ours, [{ code: "AB12", name: "x" }, { code: "AB 12", name: "y" }], false).map((m) => [m.key, m.sageCode]), [["a", "AB 12"], ["b", "AB12"]]);
   assert.equal(matchSage(ours, [{ code: "AB-12", name: "x" }], false).length, 0, "which of the two is meant cannot be said");
+});
+
+test("the open-order figures: one set for tiles, Home and dashboards", () => {
+  const o = (id: number, due: string | null, risk: string, stage = "planned", extra: object = {}) => ({ id, no: "SO-" + id, customer: "Sample customer " + (id % 2 ? "A" : "B"), due, stage, risk, lateStep: risk === "late" ? "main" : null,
+    orderedM: 100, producedM: 40, packedM: 10, depts: ["knitting"], steps: [{ key: "cord", state: "na", late: false }, { key: "prep", state: "done", late: false }, { key: "main", state: "waiting", late: risk === "late" }], ...extra });
+  // 30 December 2026 is a Wednesday: this week ends before Monday 4 January
+  const s = orderSummary([o(1, "2026-12-29", "late"), o(2, "2026-12-20", "late"), o(3, "2027-01-02", "at_risk"), o(4, "2027-01-04", "on_track", "waiting"), o(5, null, "on_track", "running", { depts: ["weaving", "knitting"], steps: [{ key: "main", state: "running", late: false }] }), o(6, "2026-12-31", "on_track", "dispatched")], "2026-12-30");
+  assert.equal(s.open, 5); assert.equal(s.openM, 500); assert.equal(s.unplanned, 1);
+  assert.deepEqual([s.late, s.atRisk], [2, 1]); assert.deepEqual(s.lateList.map((x) => x.no), ["SO-2", "SO-1"]);
+  assert.deepEqual(s.noDue, { n: 1, first: "SO-5" });
+  assert.deepEqual(s.thisWeek, { n: 1, m: 100, notOnTrack: 1 }); assert.deepEqual(s.nextWeek, { n: 1, m: 100 });
+  assert.deepEqual(s.depts.knitting, { open: 5, late: 2, atRisk: 1 }); assert.deepEqual(s.depts.weaving, { open: 1, late: 0, atRisk: 0 });
+  assert.deepEqual(s.steps.main, { at: 5, running: 1, late: 2 }); assert.equal(s.steps.prep, undefined);
+  assert.deepEqual(s.customers[0], { customer: "Sample customer A", m: 270 });
 });

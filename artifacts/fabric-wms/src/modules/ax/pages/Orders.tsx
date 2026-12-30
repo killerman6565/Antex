@@ -4,6 +4,7 @@ import { PageHead, Btn, Notice, Table, useLoad, fmtDate } from "@/components/erp
 import { axApi, useLookups, useQueryParam, DeptButtons, fmtM, todaySA } from "../shared";
 import type { Risk } from "../types";
 import { isoDue } from "../orders/dates";
+import type { OrderSummary } from "@workspace/production-calc/antex";
 import { StepTracker, STEP_KEYS, type Step } from "../orders/StepTracker";
 import { Advanced, useMode } from "../mode";
 
@@ -52,24 +53,27 @@ export default function Orders(_p: any) {
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
 
-  // Open orders all come in one go (they are what the tiles and the route strip count). Finished orders are only fetched when asked for, a page at a time.
-  const [take, setTake] = useState(100);
+  // Fifty at a time. The tiles and the route strip are counted by the server over every open order, not only the ones on the screen.
+  const [take, setTake] = useState(50);
+  useEffect(() => setTake(50), [q, dept, status, lateStep]);
   const wantPast = (status === "done" || status === "all") && !lateStep;
-  const qs = (extra: string) => "?x=1" + (q ? "&q=" + encodeURIComponent(q) : "") + extra;
-  const narrow = (d: string) => (d ? "&dept=" + encodeURIComponent(d) : "");
-  const openPath = (d: string) => "/orders" + qs("&parts=1&status=open&limit=5000" + narrow(d) + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : ""));
-  const pastPath = (d: string) => "/orders" + qs("&parts=1&withTotal=1&limit=" + take + (status === "done" ? "&status=dispatched" : "") + narrow(d));
-  const list = useLoad<Row[]>(() => axApi(openPath(dept)), [q, dept, lateStep]);
-  const past = useLoad<{ rows: Row[]; total: number }>(() => (wantPast ? axApi(pastPath(dept)) : Promise.resolve({ rows: [], total: 0 })), [q, dept, status, take, wantPast]);
+  const filters = (q ? "&q=" + encodeURIComponent(q) : "") + (dept ? "&dept=" + encodeURIComponent(dept) : "") + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : "");
+  const listed = (extra: string) => axApi<{ rows: Row[]; total: number }>("/orders?parts=1&withTotal=1&limit=" + take + extra + filters);
+  const none = () => Promise.resolve({ rows: [] as Row[], total: 0 });
+  // "done" is what is packed and waiting to go, then what has gone; "all" is every order, newest first
+  const list = useLoad<{ rows: Row[]; total: number }>(() => (status === "all" && wantPast ? none() : listed(status === "done" ? "&status=packed" : status === "late" ? "&status=open&late=1" : "&status=open")), [filters, status, take, wantPast]);
+  const past = useLoad<{ rows: Row[]; total: number }>(() => (wantPast ? listed(status === "done" ? "&status=dispatched" : "") : none()), [filters, status, take, wantPast]);
+  const sum = useLoad<OrderSummary>(() => axApi("/orders/summary?x=1" + filters), [filters]);
   const depts = lookups?.departments || [];
 
-  const rows = list.data || [];
-  const tiles = useMemo(() => ({ open: rows.filter(isOpen).length, late: rows.filter((r) => isOpen(r) && r.risk === "late").length, risk: rows.filter((r) => isOpen(r) && r.risk === "at_risk").length, unplanned: rows.filter((r) => r.stage === "waiting").length }), [rows]);
+  const rows = list.data?.rows || [];
+  const tiles = { open: sum.data?.open ?? 0, late: sum.data?.late ?? 0, risk: sum.data?.atRisk ?? 0, unplanned: sum.data?.unplanned ?? 0 };
   // where the open orders are: an order is at a step when that step is running, or is the next one waiting after the finished steps
-  const counts = useMemo(() => { const out: Record<string, { at: number; running: number; late: number }> = Object.fromEntries(CHEV_HEAD.map(([k]) => [k, { at: 0, running: 0, late: 0 }])); for (const r of rows.filter(isOpen)) { const st = (r.steps || []).filter((x) => x.state !== "na"); const next = st.find((x) => x.state !== "done"); for (const x of st) { const c = out[x.key]; if (!c) continue; if (x.state === "running" || (x === next && x.state === "waiting")) { c.at++; if (x.state === "running") c.running++; if (x.late) c.late++; } } } return out; }, [rows]);
+  const counts = Object.fromEntries(CHEV_HEAD.map(([k]) => [k, sum.data?.steps[k] || { at: 0, running: 0, late: 0 }]));
   const { mode } = useMode(); const adv = mode === "advanced";
   const pastRows = past.data?.rows || [];
-  const shown = status === "all" ? (wantPast ? pastRows : rows) : status === "done" ? [...rows.filter((r) => r.stage === "packed"), ...pastRows] : status === "late" ? rows.filter((r) => isOpen(r) && r.risk === "late") : rows.filter(isOpen);
+  const shown = status === "all" ? (wantPast ? pastRows : rows) : status === "done" ? [...rows, ...pastRows] : rows;
+  const more = (status === "all" && wantPast ? 0 : (list.data?.total ?? 0) - rows.length) + (wantPast ? (past.data?.total ?? 0) - pastRows.length : 0);
 
   const tab = (key: string, label: string) => <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)} className={"rounded-md border px-3 py-1.5 text-sm font-medium " + (status === key ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{label}</button>;
 
@@ -78,7 +82,7 @@ export default function Orders(_p: any) {
       <PageHead title="Orders" sub="Every customer order, how far it has got and whether it will be on time.">
         <Btn onClick={() => go("/orders/new")}>New order</Btn>
       </PageHead>
-      <Notice>{list.err}</Notice>
+      <Notice>{list.err || sum.err}</Notice>
       <ol className="mb-3 flex overflow-x-auto" aria-label="Where the open orders are">
         <li className="-mr-1.5 flex min-w-[7.5rem] flex-1 flex-col justify-center py-2 pl-4 pr-6 text-white" style={{ background: "#1b5e20", clipPath: clip(true) }}><span className="text-xs">Orders open</span><span className="text-2xl font-black leading-none">{tiles.open}</span><span className="text-xs text-white">{tiles.unplanned ? tiles.unplanned + " not planned yet" : "all planned"}</span></li>
         {CHEV_HEAD.map(([k, label]) => { const c = counts[k]; return <li key={k} className="-mr-1.5 flex min-w-[7.5rem] flex-1 flex-col justify-center py-2 pl-6 pr-6 text-white" style={{ background: "#2d7d32", clipPath: clip(false) }}><span className="text-xs">{label}</span><span className="text-2xl font-black leading-none">{c.at}</span><span className="text-xs text-white">{k === "main" ? c.running + " running, " : ""}<span className={c.late ? "font-bold text-amber-100" : ""}>{c.late} late</span></span></li>; })}
@@ -127,7 +131,7 @@ export default function Orders(_p: any) {
         </Table>
       )}
       <Notice>{past.err}</Notice>
-      <p className="mt-2 text-xs text-gray-500">Showing {shown.length} orders. Open orders are all here, however old.{wantPast && past.data && pastRows.length < past.data.total ? <> {past.data.total - pastRows.length} older {status === "done" ? "sent orders" : "orders"} are not shown. <button type="button" className="text-primary underline" onClick={() => setTake(take + 200)}>Show more</button></> : null} The coloured bars show metres made against metres ordered in each department.</p>
+      <p className="mt-2 text-xs text-gray-500">Showing {shown.length} orders.{more > 0 ? <> {more} more {more === 1 ? "is" : "are"} not shown. <button type="button" className="text-primary underline" onClick={() => setTake(take + 50)}>Show 50 more</button></> : null} The coloured bars show metres made against metres ordered in each department.</p>
     </div>
   );
 }

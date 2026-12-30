@@ -28,7 +28,8 @@ router.get("/lookups", view, async (req, res) => {
     ]);
     res.json({
       departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour, yearlyCost: d.yearly_cost === null ? null : Number(d.yearly_cost) })),
-      machines, routes, reasons, settings: st, scope,
+      // empty notes and makes are left out: there are 124 machines in this one answer
+      machines: machines.map(({ sort: _sort, make, notes, ...m }: any) => ({ ...m, ...(make ? { make } : {}), ...(notes ? { notes } : {}) })), routes, reasons, settings: st, scope,
       targets: targetsFor(targets, saToday(), departments.map((d: any) => d.key)), // what applies today (Settings, Targets)
       packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold, est: p.est })),
       setupFields: SETUP_FIELDS, setupResultFields: SETUP_RESULT_FIELDS,

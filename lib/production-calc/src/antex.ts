@@ -690,3 +690,49 @@ export function matchSage(ours: { key: string; name: string; code?: string }[], 
   }
   return ours.flatMap((o) => (done.has(o.key) ? [done.get(o.key)!] : []));
 }
+
+/** One open order as the lists and dashboards see it. */
+export type SummaryOrder = {
+  id: number; no: string; customer: string; due: string | null; stage: string; risk: string; lateStep: string | null;
+  orderedM: number; producedM: number; packedM: number; depts: string[]; steps: { key: string; state: string; late: boolean }[];
+};
+type Count = { n: number; m: number };
+const mondayAfter = (day: string, weeks: number): string => { const d = new Date(day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + weeks * 7); return d.toISOString().slice(0, 10); };
+
+/**
+ * Every figure the Orders tiles, Home and the dashboards show about open orders, so that they cannot disagree and the orders themselves
+ * need not be sent to the screen to be counted. today is the South African day.
+ */
+export function orderSummary(all: SummaryOrder[], today: string) {
+  const open = all.filter((o) => o.stage !== "dispatched" && o.stage !== "cancelled");
+  const late = open.filter((o) => o.risk === "late").sort((a, b) => String(a.due || "9999").localeCompare(String(b.due || "9999")));
+  const atRisk = open.filter((o) => o.risk === "at_risk");
+  const nextMonday = mondayAfter(today, 1), after = mondayAfter(today, 2);
+  const inWeek = (from: string, to: string) => open.filter((o) => !!o.due && o.due >= from && o.due < to);
+  const thisWeek = inWeek(today, nextMonday), nextWeek = inWeek(nextMonday, after);
+  const metres = (list: SummaryOrder[]) => Math.round(list.reduce((s, o) => s + o.orderedM, 0) * 10) / 10;
+  const count = (list: SummaryOrder[]): Count => ({ n: list.length, m: metres(list) });
+  const stages: Record<string, Count> = {};
+  for (const o of open) { const c = (stages[o.stage] ||= { n: 0, m: 0 }); c.n++; c.m = Math.round((c.m + o.orderedM) * 10) / 10; }
+  const byCustomer = new Map<string, number>();
+  for (const o of open) byCustomer.set(o.customer, (byCustomer.get(o.customer) || 0) + Math.max(0, o.orderedM - o.packedM));
+  const depts: Record<string, { open: number; late: number; atRisk: number }> = {};
+  for (const o of open) for (const d of o.depts) { const c = (depts[d] ||= { open: 0, late: 0, atRisk: 0 }); c.open++; if (o.risk === "late") c.late++; if (o.risk === "at_risk") c.atRisk++; }
+  // an order is at a step when that step is running, or is the next one waiting after the finished ones
+  const steps: Record<string, { at: number; running: number; late: number }> = {};
+  for (const o of open) {
+    const mine = o.steps.filter((x) => x.state !== "na"); const next = mine.find((x) => x.state !== "done");
+    for (const x of mine) if (x.state === "running" || (x === next && x.state === "waiting")) { const c = (steps[x.key] ||= { at: 0, running: 0, late: 0 }); c.at++; if (x.state === "running") c.running++; if (x.late) c.late++; }
+  }
+  const noDue = open.filter((o) => !o.due);
+  const brief = (o: SummaryOrder) => ({ id: o.id, no: o.no, customer: o.customer, due: o.due, lateStep: o.lateStep, producedM: o.producedM, orderedM: o.orderedM });
+  return {
+    open: open.length, openM: metres(open), unplanned: open.filter((o) => o.stage === "waiting").length, late: late.length, atRisk: atRisk.length,
+    noDue: { n: noDue.length, first: noDue[0]?.no ?? null },
+    thisWeek: { ...count(thisWeek), notOnTrack: thisWeek.filter((o) => o.risk !== "on_track").length }, nextWeek: count(nextWeek),
+    stages, customers: [...byCustomer].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([customer, m]) => ({ customer, m: Math.round(m * 10) / 10 })),
+    lateList: late.slice(0, 10).map(brief), riskList: atRisk.slice(0, 4).map(brief), depts, steps,
+  };
+}
+export type OrderSummary = ReturnType<typeof orderSummary>;
+export type OrdersFigures = OrderSummary & { created7: { n: number; m: number } }; // what GET /api/ax/orders/summary sends

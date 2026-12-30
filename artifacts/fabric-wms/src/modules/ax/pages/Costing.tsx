@@ -150,7 +150,8 @@ function PriceForm({ m, onClose, onDone }: { m: any; onClose: () => void; onDone
 
 // ---------------------------------------------------------------- advanced: job cost and margin by customer
 function Jobs() {
-  const [st, setSt] = useState("done"); const { data, err } = useLoad<{ rows: any[]; note: string }>(() => axApi("/costing/jobs?status=" + st), [st]);
+  const [st, setSt] = useState("done"); const [take, setTake] = useState(50);
+  const { data, err } = useLoad<{ rows: any[]; total: number; note: string }>(() => axApi("/costing/jobs?status=" + st + "&limit=" + take), [st, take]);
   return (
     <div>
       <p className="mb-3 text-sm text-gray-600">{data ? data.note : "Loading..."}</p>
@@ -162,6 +163,8 @@ function Jobs() {
           <td className={tdn}>{money(j.actualPerM, 4)}</td><td className={tdn}>{j.quotedPerM === null ? "" : money(j.quotedPerM, 4)}{j.est.standardQuote ? <Est /> : null}</td>
           <td className={tdn + (j.variance > 0 ? " font-semibold text-red-700" : "")}>{j.variance === null ? "" : (j.variance > 0 ? "+" : "") + money(j.variance, 0)}<div className="text-xs">{j.variancePct === null ? "" : pct(j.variancePct)}</div></td><td className={tdn}>{j.marginPct === null ? (j.cannot ? <span className="text-xs text-amber-800">Cannot say: {j.cannot}</span> : "") : pct(j.marginPct)}</td></tr>)}
       </Table>}
+      {data && data.total > data.rows.length ? <p className="mt-2 text-xs text-gray-500">Showing {data.rows.length} of {data.total}. <button type="button" className="text-primary underline" onClick={() => setTake(take + 50)}>Show 50 more</button></p> : null}
+      {data && data.total >= 300 ? <p className="mt-1 text-xs text-gray-500">Only the 300 most recent jobs are costed here.</p> : null}
     </div>
   );
 }

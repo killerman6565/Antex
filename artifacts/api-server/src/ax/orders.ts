@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf, cordLate, cordMetres, saDay } from "@workspace/production-calc/antex";
+import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf, cordLate, cordMetres, saDay, addDays, orderSummary, type SummaryOrder } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
 import { allPlaces, balances } from "./places";
@@ -140,12 +140,12 @@ export const lateStepOf = (s: Step[]): Step | null => s.find((x) => x.late && x.
 // The list: filters by status, department, customer, search and late. Newest first. Closed orders (everything sent or closed short) are left out in SQL,
 // so an old open order can never drop off the end of the list however many orders there are.
 const OPEN_STATUSES = ["open", "waiting", "planned", "running", "made", "packed"];
-router.get("/", view, async (req, res) => {
-  try {
+/** The orders the list and the summary are worked out from. every = all that match, however many (for counting). */
+async function listOrders(req: { query: Record<string, unknown> }, every = false) {
     await freshen(); // the dates the list shows are worked out from "now"
     const r = await lineRules();
     const status = text(req.query.status, 20), late = text(req.query.late) === "1", lateStep = text(req.query.lateStep, 12), dept = text(req.query.dept, 30);
-    const limit = Math.min(5000, Math.max(1, int(req.query.limit, 200))), offset = Math.max(0, int(req.query.offset, 0));
+    const limit = every ? Number.MAX_SAFE_INTEGER : Math.min(5000, Math.max(1, int(req.query.limit, 50))), offset = every ? 0 : Math.max(0, int(req.query.offset, 0));
     const where: string[] = ["o.status <> 'cancelled'"]; const v: unknown[] = [];
     const q = text(req.query.q, 80);
     if (q) { v.push("%" + q.replace(/[%_]/g, "") + "%"); where.push("(o.no ILIKE $" + v.length + " OR o.customer ILIKE $" + v.length + " OR o.po ILIKE $" + v.length + " OR EXISTS (SELECT 1 FROM ax_order_lines x WHERE x.order_id = o.id AND (x.product_code ILIKE $" + v.length + " OR x.product_name ILIKE $" + v.length + ")))"); }
@@ -157,7 +157,7 @@ router.get("/", view, async (req, res) => {
     const filtered = late || !!lateStep || (!!status && status !== "dispatched");
     // open work: earliest due first, so what is overdue is at the top; everything else newest first
     let sql = "SELECT o.* FROM ax_orders o WHERE " + where.join(" AND ") + " ORDER BY " + (late || lateStep || OPEN_STATUSES.includes(status) ? "o.due ASC NULLS LAST, " : "") + "o.created_at DESC, o.id DESC";
-    if (!filtered) sql += " LIMIT " + limit + " OFFSET " + offset;
+    if (!filtered && !every) sql += " LIMIT " + limit + " OFFSET " + offset;
     const [orders, count] = await Promise.all([query(sql, v), filtered ? Promise.resolve(null) : query("SELECT count(*)::int AS n FROM ax_orders o WHERE " + where.join(" AND "), v)]);
     const lines = await loadLines(orders.map((o: any) => o.id));
     const by = new Map<number, LineView[]>();
@@ -180,11 +180,32 @@ router.get("/", view, async (req, res) => {
     if (lateStep) out = out.filter((o) => o.lateStep === lateStep && o.stage !== "dispatched" && o.stage !== "cancelled");
     const total = count ? count[0].n : out.length;
     const page = filtered ? out.slice(offset, offset + limit) : out;
-    res.json(text(req.query.withTotal) === "1" ? { rows: page, total, offset } : page);
-  } catch (e) { fail(res, e); }
+    return { rows: page, total, offset };
+}
+// Fields that say nothing are left out of the list, which is most of them on most orders.
+const compact = <T extends Record<string, any>>(o: T) => ({
+  ...Object.fromEntries(Object.entries(o).filter(([k, x]) => !(["source", "createdAt", "closedAt", "progressPct"].includes(k) || (k === "po" && x === "") || ((k === "stockOrder" || k === "closedShort") && x === false) || (k === "lateStep" && x === null) || ((k === "overM" || k === "notSentM") && x === 0)))),
+  steps: (o.steps || []).map((x: { key: string; state: string; late: boolean }) => (x.late ? x : { key: x.key, state: x.state })),
 });
 
-// Copy the last order for a customer (repeat orders are most of the work).
+router.get("/", view, async (req, res) => {
+  try {
+    const x = await listOrders(req);
+    const rows = x.rows.map(compact);
+    res.json(text(req.query.withTotal) === "1" ? { rows, total: x.total, offset: x.offset } : rows);
+  } catch (e) { fail(res, e); }
+});
+// The counts behind the tiles, Home and the dashboards, so the orders themselves need not be sent to be counted. Takes the same search, department and step filters.
+router.get("/summary", view, async (req, res) => {
+  try {
+    const q = { ...(req.query as Record<string, unknown>), status: "open" };
+    const x = await listOrders({ query: q }, true);
+    const since = addDays(saToday(), -6);
+    const [made] = await query(`SELECT count(DISTINCT o.id)::int AS n, coalesce(sum(l.qty) FILTER (WHERE NOT l.cancelled), 0)::float AS m FROM ax_orders o LEFT JOIN ax_order_lines l ON l.order_id = o.id
+      WHERE o.status <> 'cancelled' AND (o.created_at AT TIME ZONE 'Africa/Johannesburg')::date >= $1::date`, [since]);
+    res.json({ ...orderSummary(x.rows as SummaryOrder[], saToday()), created7: { n: made.n, m: r1(made.m) } });
+  } catch (e) { fail(res, e); }
+});
 router.get("/last", view, async (req, res) => {
   try {
     const name = text(req.query.customer, 120); if (!name) throw bad("Choose a customer.");

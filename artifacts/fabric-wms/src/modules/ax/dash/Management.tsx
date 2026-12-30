@@ -1,3 +1,4 @@
+import type { OrdersFigures } from "@workspace/production-calc/antex";
 import { Link } from "wouter";
 import { fmtM, fmtNum, fmtRand, useLookups, targetOf, toneFor } from "../shared";
 import { HBars } from "../reports/kit";
@@ -8,10 +9,10 @@ import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, toneVs, type
 async function load() {
   const [home, up, lost, rej, out, orders, tv, calls, care, qual, fin, cover] = await Promise.all([
     get<any>("/home"), get<any>("/reports/uptime"), get<any>("/reports/lost-time"), get<any>("/reports/rejects"), get<any>("/reports/output"),
-    get<any[]>("/orders?status=open&limit=5000"), get<any>("/tv"), get<any>("/calls/open"), get<any>("/care/overview"), get<any>("/quality/overview"), get<any>("/finished/summary"), get<any>("/materials/cover"),
+    get<OrdersFigures>("/orders/summary"), get<any>("/tv"), get<any>("/calls/open"), get<any>("/care/overview"), get<any>("/quality/overview"), get<any>("/finished/summary"), get<any>("/materials/cover"),
   ]);
   if (![home, up, lost, rej, out, orders, tv].some(Boolean)) throw new Error("No numbers came back from the server.");
-  return { home, up, lost, rej, out, orders: orders || [], tv, calls, care, qual, fin, cover };
+  return { home, up, lost, rej, out, orders, tv, calls, care, qual, fin, cover };
 }
 
 export default function Management() {
@@ -23,15 +24,15 @@ export default function Management() {
         const sum = (rows: any[] | undefined, k: string, f: (r: any) => number) => (rows || []).filter((r) => r[k] === undefined || true).reduce((a, r) => a + f(r), 0);
         const rows = depts.map((k) => {
           const u = (d.up?.depts || []).find((x: any) => x.dept === k); const l = (d.lost?.byDept || []).find((x: any) => x.dept === k); const r = (d.rej?.byDept || []).find((x: any) => x.dept === k);
-          const m = (d.tv?.machines || []).filter((x: any) => x.dept === k); const mine = d.orders.filter((o: any) => (o.depts || []).includes(k));
+          const m = (d.tv?.machines || []).filter((x: any) => x.dept === k); const mine = d.orders?.depts[k];
           return {
             key: k, name: deptName(k), colour: deptColour(k), target: (u?.target ?? targetOf(lookups, "uptime_pct", k)?.value ?? null) as number | null, uptime: u && u.plannedMin ? u.uptimePct : null,
             machines: m.length, running: m.filter((x: any) => x.state === "running").length, stopped: m.filter((x: any) => x.state === "stopped" || x.state === "down").length,
-            open: mine.length, late: mine.filter((o: any) => o.risk === "late").length, atRisk: mine.filter((o: any) => o.risk === "at_risk").length,
+            open: mine?.open ?? 0, late: mine?.late ?? 0, atRisk: mine?.atRisk ?? 0,
             lostMin: l?.minutes ?? 0, lostCost: l?.cost ?? 0, rejKg: r?.kg ?? 0, metres: sum((d.out?.depts || []).filter((x: any) => x.dept === k), "dept", (x) => x.metres),
           };
         });
-        const late = d.orders.filter((o: any) => o.risk === "late"); const atRisk = d.orders.filter((o: any) => o.risk === "at_risk");
+        const late = d.orders?.late ?? 0, atRisk = d.orders?.atRisk ?? 0, firstLate = d.orders?.lateList[0], openOrders = d.orders?.open ?? 0;
         const totalM = rows.reduce((a, r) => a + r.metres, 0); const upTot = d.up?.total; const tgt = targetOf(lookups, "uptime_pct"); const target = tgt?.value ?? null;
         const worst = [...rows].filter((r) => r.uptime !== null).sort((a, b) => a.uptime! - b.uptime!)[0];
         const topLost = d.lost?.pareto?.[0]; const topRej = (d.rej?.byReason || [])[0];
@@ -39,8 +40,8 @@ export default function Management() {
         const insights: InsightItem[] = [];
         const below = worst && worst.target !== null && worst.uptime! < worst.target;
         if (upTot) insights.push({ tone: toneVs(upTot.uptimePct, tgt), text: `Factory uptime is ${pct(upTot.uptimePct, 1)}` + (target === null ? "." : ` against the ${target}% target.` + (below ? ` ${worst.name} is lowest at ${pct(worst.uptime, 1)}.` : " Every department is at or above its target.")), href: "/reports/uptime" });
-        if (late.length) insights.push({ tone: "bad", text: `${plural(late.length, "order")} late.` + (late[0] ? ` The first is ${late[0].no} for ${late[0].customer}.` : "") + (atRisk.length ? ` ${plural(atRisk.length, "more order")} at risk.` : ""), href: "/orders?late=1" });
-        else if (atRisk.length) insights.push({ tone: "warn", text: `${plural(atRisk.length, "order")} at risk of being late. None late yet.`, href: "/orders" });
+        if (late) insights.push({ tone: "bad", text: `${plural(late, "order")} late.` + (firstLate ? ` The first is ${firstLate.no} for ${firstLate.customer}.` : "") + (atRisk ? ` ${plural(atRisk, "more order")} at risk.` : ""), href: "/orders?status=late" });
+        else if (atRisk) insights.push({ tone: "warn", text: `${plural(atRisk, "order")} at risk of being late. None late yet.`, href: "/orders" });
         else insights.push({ tone: "good", text: "No orders are late or at risk.", href: "/orders" });
         if (topLost && d.lost.totalMin) insights.push({ tone: "warn", text: `Stops cost ${fmtNum(d.lost.totalMin, 0)} minutes (${fmtRand(d.lost.totalCost)}) this week. ${topLost.reason} is the biggest cause at ${pct(topLost.pct, 0)} of it.`, href: "/reports/lost-time" });
         if (topRej && d.rej.totalKg) insights.push({ tone: d.rej.totalKg > 0 ? "warn" : "good", text: `${fmtNum(d.rej.totalKg, 0)} kg rejected this week. ${topRej.reason} leads with ${fmtNum(topRej.kg, 0)} kg.`, href: "/reports/rejects" });
@@ -56,7 +57,7 @@ export default function Management() {
             <KpiGrid cols={6}>
               <Kpi label="Uptime" value={upTot ? pct(upTot.uptimePct, 1) : "-"} tone={upTot ? toneVs(upTot.uptimePct, tgt) : undefined} target={target === null ? undefined : target + "%"} href="/reports/uptime" />
               <Kpi label="Metres, 7 days" value={fmtM(totalM)} sub={d.home?.finished ? fmtM(d.home.finished.metres) + " in finished stock" : undefined} href="/reports/output" />
-              <Kpi label="Late orders" value={late.length} sub={atRisk.length + " at risk, " + d.orders.length + " open"} tone={late.length ? "bad" : "good"} href="/orders?late=1" />
+              <Kpi label="Late orders" value={late} sub={atRisk + " at risk, " + openOrders + " open"} tone={late ? "bad" : "good"} href="/orders?status=late" />
               <Kpi label="Lost time" value={d.lost ? fmtRand(d.lost.totalCost) : "-"} sub={d.lost ? fmtNum(d.lost.totalMin, 0) + " min" : undefined} tone={d.lost?.totalCost ? "warn" : "good"} href="/reports/lost-time" />
               <Kpi label="Rejects" value={d.rej ? fmtNum(d.rej.totalKg, 0) + " kg" : "-"} tone={d.rej?.totalKg ? "warn" : "good"} href="/reports/rejects" />
               <Kpi label="Machines running" value={d.tv ? d.tv.kpis.running : "-"} sub={d.tv ? "of " + (d.tv.machines || []).filter((m: any) => m.state !== "idle").length + " in use, " + (d.tv.machines || []).filter((m: any) => m.state === "stopped" || m.state === "down").length + " stopped or down" : undefined} href="/tv" />

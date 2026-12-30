@@ -231,10 +231,13 @@ const BackLink = () => <p className="mb-2 text-sm"><Link href="/materials" class
 export default function Materials({ code }: { code?: string }) {
   const { isAdmin } = usePermissions(); const { lookups } = useLookups(); const { mode } = useMode();
   const [tab, setTab] = useQueryParam("tab", "stock"); const [receive, setReceive] = useState(false); const [stamp, setStamp] = useState(0);
+  const head = useLoad<{ summary: { low: number; short: number } }>(() => (code ? Promise.resolve({ summary: { low: 0, short: 0 } }) : axApi("/materials?limit=1&show=stocked")), [code, stamp]);
   if (code) return <MaterialPage code={decodeURIComponent(code)} canEdit={isAdmin} />;
   return (
     <div>
-      <PageHead title="Raw materials" sub="Yarn, spandex, rubber and thread in kilograms, by lot. Allocated is what planned jobs still need." />
+      <PageHead title="Raw materials" sub="Yarn, spandex, rubber and thread in kilograms, by lot. Allocated is what planned jobs still need."
+        answer={!head.data ? undefined : head.data.summary.short ? head.data.summary.short + (head.data.summary.short === 1 ? " material is" : " materials are") + " short for the jobs planned." : head.data.summary.low ? "Planned jobs have their material. " + head.data.summary.low + " below minimum." : "Planned jobs have their material and nothing is below its minimum."}
+        tone={head.data?.summary.short ? "bad" : head.data?.summary.low ? "warn" : "good"} />
       <div className="mb-5 grid gap-4 xl:grid-cols-2">
         <section aria-label="Receive yarn" className="rounded-2xl border-2 border-gray-200 bg-white p-4 shadow-sm">
           <h2 className="flex items-center gap-2 text-2xl font-black"><PackagePlus size={26} aria-hidden />Receive yarn</h2>

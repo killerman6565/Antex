@@ -32,7 +32,7 @@ const card = await get("/plan/jobs/" + laceJob.id + "/card"), cordCard = await g
 check("both job cards name the other", card.cord?.id === cordJob.id && cordCard.cordFor?.id === laceJob.id && card.prep.every((p) => p.id !== cordJob.id), JSON.stringify([card.cord?.no, cordCard.cordFor?.no]));
 const need = (await get("/materials/job/" + cordJob.id)).lines?.find((l) => l.code === mat)?.needKg;
 check("the yarn is counted on the cord job", Math.abs(need - 14.5 * 1.05) < 0.02, String(need));
-check("the order shows a cord step", o.steps.length === 6 && o.steps[0].key === "cord" && !o.steps[0].late, o.steps.map((s) => s.key).join());
+check("the order shows a cord step", o.steps.length === 7 && o.steps[0].key === "cord" && !o.steps[0].late, o.steps.map((s) => s.key).join());
 check("nothing is amber while the cord is in time", line.cordWhy === "" && line.risk !== "late", line.risk);
 const planned = await call("POST", "/plan/draft", { dept: cordCard.job.dept });
 o = await order(made.j.id);

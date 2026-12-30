@@ -53,8 +53,8 @@ export default function JobCard({ id, print }: { id: string; print?: boolean }) 
   return (
     <div>
       <PageHead title={"Job card " + job.no} sub={job.productName}>
-        <Link href={"/planning?dept=" + job.dept} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Back to planning</Link>
-        {job.orderId ? <Link href={"/orders/" + job.orderId} className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50">Open order</Link> : null}
+        <Link href={"/planning?dept=" + job.dept} className="inline-flex min-h-[40px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 px-3 text-sm font-medium hover:bg-gray-50">Back to planning</Link>
+        {job.orderId ? <Link href={"/orders/" + job.orderId} className="inline-flex min-h-[40px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 px-3 text-sm font-medium hover:bg-gray-50">Open order</Link> : null}
         <Btn onClick={doPrint}>Print job card</Btn>
         <RunLabelButton jobId={Number(id)} size={lookups?.settings.labelSize} />
       </PageHead>

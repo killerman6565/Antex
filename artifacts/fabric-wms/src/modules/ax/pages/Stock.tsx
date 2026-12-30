@@ -44,6 +44,8 @@ export default function Stock(_p: any) {
   const yarn = (cover.data?.rows || []).filter((r) => r.kind === "yarn");
   const reloadAll = () => { sum.reload(); list.reload(); cover.reload(); };
   const slowDays = sum.data?.slowDays || Number(lookups?.settings.slowDays) || 60;
+  const short = (sum.data?.byProduct || []).filter((p: any) => p.state === "below_min").length;
+  const stockAnswer = !sum.data ? undefined : [short ? short + (short === 1 ? " product is" : " products are") + " below the minimum." : "Nothing is below its minimum.", fmtM(sum.data.totals.metres) + " on hand" + (sum.data.places.filter((p: any) => p.metres > 0).map((p: any) => ", " + fmtM(p.metres) + " of it at " + p.name).join("")) + "."].join(" ");
   const price = useMemo(() => new Map((sum.data?.byProduct || []).map((p) => [p.code, p.price])), [sum.data]);
   const valueOf = (u: Unit) => { const p = price.get(u.productCode); return p ? u.metres * p : null; };
 
@@ -74,7 +76,7 @@ export default function Stock(_p: any) {
 
   return (
     <div>
-      <PageHead title="Finished stock" sub="Everything packed and labelled that no customer has had yet, in Durban and at any other stock place.">
+      <PageHead title="Finished stock" sub="Everything packed and labelled that no customer has had yet, in Durban and at any other stock place." answer={stockAnswer} tone={short ? "warn" : "good"}>
         {(sum.data?.places || []).map((w) => <Link key={w.key} href={"/stock/count/" + w.key} className="inline-flex min-h-[44px] items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-gray-50">Count {w.name}</Link>)}
         <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={reloadAll}>Refresh</Btn>
       </PageHead>

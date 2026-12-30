@@ -82,6 +82,7 @@ type Run = NonNullable<ReturnType<typeof parseRunLabel>>;
 const runRead = (r: Run) => "Run label read: " + r.pieceWeightGpm + " g/m, tare " + r.tareG + " g, tolerance +/- " + r.tolerancePct + "%. The weight check is filled in.";
 function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: Packaging[]; reasons: Reason[]; depts: { key: string; name: string; colour: string }[]; auto: boolean; print: (u: LabelUnit[]) => void }) {
   const [dept, setDept] = useState(""); const [q, setQ] = useState(""); const [qd, setQd] = useState("");
+  const [allCards, setAllCards] = useState(false); // on a phone the list stops at 20 until "Show more"
   const [sel, setSel] = useState<Ready | null>(null);
   const [run, setRun] = useState<Run | null>(null); const [scan, setScan] = useState(""); const [scanMsg, setScanMsg] = useState("");
   const readRun = async () => {
@@ -113,7 +114,7 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading the lines ready to pack...</p> : null}
       {data && !data.lines.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-4 text-gray-600">Nothing is waiting to be packed{dept || qd ? " with this filter" : ""}. Metres appear here once a machine has made them.</p> : null}
-      <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+      <ul className={"grid gap-2 md:grid-cols-2 xl:grid-cols-3" + (allCards ? "" : " max-sm:[&>li:nth-child(n+21)]:hidden")}>
         {data?.lines.map((l) => {
           const late = l.due && saDayOf(l.due) < todaySA();
           return (
@@ -127,6 +128,7 @@ function PiecePacking({ packaging, reasons, depts, auto, print }: { packaging: P
           );
         })}
       </ul>
+      {(data?.lines.length ?? 0) > 20 && <button type="button" className="mt-2 min-h-12 w-full rounded-lg border border-gray-300 bg-white text-sm font-medium text-primary sm:hidden" aria-expanded={allCards} onClick={() => setAllCards(!allCards)}>{allCards ? "Show fewer" : "Show more (" + (data!.lines.length - 20) + " more)"}</button>}
     </div>
   );
 }

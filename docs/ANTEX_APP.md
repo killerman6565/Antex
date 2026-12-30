@@ -190,6 +190,14 @@ Overview, Management. Three questions: are we delivering on time, are we losing 
 - Until the system has recorded a whole week, the week's figures say "Cannot say".
 - A week is judged by the target in force that week. A target changed since then is named beside it.
 
+### Every page opens with its answer (30 December)
+
+- Orders, Planning, Finished stock, Raw materials, Quality and Reports each start with one sentence: what is wrong, or that nothing is. Red is late or short, amber wants attention, green is fine.
+- The order route names the department that makes the goods and shows **Set-up**: done when a set-up sheet was signed, waiting when not. It never makes an order late.
+- On a phone, tables become cards and stop at 20, with "Show more".
+- Report charts are bars in the page itself, so the words stay 12 px or more on any screen.
+- `scripts/antex/walk-pages.mjs` checks sizes and sideways scroll on every main page.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

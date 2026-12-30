@@ -88,14 +88,15 @@ async function loadLines(orderIds: number[]): Promise<any[]> {
 // ---------------------------------------------------------------- the step tracker
 // Every order goes through prep, main, finishing, packing and dispatch. Each step gets a state, planned and actual dates, and a late mark, so back office sees where an order is stuck.
 // Prep and main come from the jobs; packing and dispatch from the packed and dispatched units. Finishing is not a job of its own: it shows only for products whose route has a finishing step, and counts as done once packing starts.
-export type Step = { key: "cord" | "prep" | "main" | "finishing" | "packing" | "dispatch"; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
-const STEP_NAME: Record<string, string> = { cord: "Cord", prep: "Prep", main: "Main run", finishing: "Finishing", packing: "Packing", dispatch: "Despatch" };
+export type Step = { key: "cord" | "prep" | "setup" | "main" | "finishing" | "packing" | "dispatch"; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
+// the machine step is shown under the name of the department that runs it; "Machines" only if that is not known
+const STEP_NAME: Record<string, string> = { cord: "Cord", prep: "Prep", setup: "Set-up", main: "Machines", finishing: "Finishing", packing: "Packing", dispatch: "Despatch" };
 const iso = (v: any): string | null => (v ? new Date(v).toISOString() : null);
 
 export async function stepsFor(orders: { id: number; due: string | null }[], ordered: Map<number, number>, packLead: number, finished: Set<number>): Promise<Map<number, Step[]>> {
   const ids = orders.map((o) => o.id); const out = new Map<number, Step[]>(); if (!ids.length) return out;
   const [jobs, units, gone, post] = await Promise.all([
-    query("SELECT order_id, CASE WHEN kind = 'main' AND feeds_job IS NOT NULL THEN 'cord' ELSE kind END AS kind, min(due) AS due, count(*)::int AS n, count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status IN ('running','stopped'))::int AS going, min(planned_start) AS ps, max(planned_end) AS pe, min(actual_start) AS a0, max(actual_end) AS a1 FROM ax_jobs WHERE order_id = ANY($1::int[]) AND status <> 'cancelled' GROUP BY 1, 2", [ids]),
+    query("SELECT order_id, CASE WHEN kind = 'main' AND feeds_job IS NOT NULL THEN 'cord' ELSE kind END AS kind, min(due) AS due, count(*)::int AS n, count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status IN ('running','stopped'))::int AS going, min(planned_start) AS ps, max(planned_end) AS pe, min(actual_start) AS a0, max(actual_end) AS a1, count(setup_at)::int AS signed, max(setup_at) AS s1, string_agg(DISTINCT coalesce((SELECT name FROM ax_departments d WHERE d.key = j.dept), j.dept), ' and ') AS depts FROM ax_jobs j WHERE order_id = ANY($1::int[]) AND status <> 'cancelled' GROUP BY 1, 2", [ids]),
     query("SELECT order_id, min(packed_at) AS p0, max(packed_at) AS p1, coalesce(sum(metres) FILTER (WHERE kind = 'unit'), 0)::float AS packed FROM ax_units WHERE order_id = ANY($1::int[]) AND status <> 'void' GROUP BY order_id", [ids]),
     query("SELECT order_id, sum(qty)::float AS sent, min(first_at) AS d0, max(last_at) AS d1 FROM ax_line_sent WHERE order_id = ANY($1::int[]) GROUP BY order_id", [ids]),
     query("SELECT DISTINCT ol.order_id FROM ax_order_lines ol JOIN ax_products p ON p.code = ol.product_code JOIN ax_routes r ON r.key = p.route WHERE ol.order_id = ANY($1::int[]) AND NOT ol.cancelled AND r.steps @> '[{\"kind\":\"post\"}]'::jsonb", [ids]),
@@ -114,6 +115,11 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
       return { key, name: STEP_NAME[key], state, plannedStart: r ? iso(r.ps) : null, plannedEnd: pe, actualStart: r ? iso(r.a0) : null, actualEnd: state === "done" && r ? iso(r.a1) : null, late: late || lateDone, why: late ? (pe ? "Planned to finish " + pe.slice(0, 10) + " and has not" : "No finish date planned and the order is past due") : lateDone ? "Finished after its planned end" : "" };
     };
     const prep = mk("prep", J.get(o.id + ":prep")), main = mk("main", J.get(o.id + ":main"));
+    const m: any = J.get(o.id + ":main"); if (m?.depts) main.name = m.depts;
+    // the set-up sheet the setter signs off on the tablet before the machine runs: a check, not a queue, so it is never "late" by itself
+    const signed = m ? Number(m.signed) : 0;
+    const setup: Step = { key: "setup", name: STEP_NAME.setup, state: !m ? "na" : signed >= m.n ? "done" : signed > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: main.plannedStart, actualStart: null, actualEnd: m && signed >= m.n ? iso(m.s1) : null, late: false,
+      why: m && signed < m.n && main.state === "done" ? "No set-up sheet was signed" : m && signed < m.n && main.state === "running" ? "Running without a signed set-up sheet" : "" };
     // the cord has its own date: it is late once that has passed, or when it is only planned to finish after it
     const c: any = J.get(o.id + ":cord"); let cord: Step | null = null;
     if (c) { cord = mk("cord", c); const needed = c.due ? String(c.due).slice(0, 10) : null; cord.late = cordLate({ done: cord.state === "done", due: needed, end: cord.plannedEnd ? saDay(new Date(cord.plannedEnd)) : null, today }); cord.why = cord.late ? "Needed by " + needed + " for the next step" : ""; }
@@ -130,7 +136,7 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
     const disp: Step = { key: "dispatch", name: STEP_NAME.dispatch, state: sentDone ? "done" : sent > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: dispPe, actualStart: g ? iso(g.d0) : null, actualEnd: lastSent, late: false, why: "" };
     disp.late = sentDone ? !!(o.due && lastSent && new Date(lastSent).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }) > o.due) : !!(o.due && o.due < today);
     if (disp.late) disp.why = sentDone ? "Left after the due date" : "Due " + o.due + " and not fully despatched";
-    out.set(o.id, cord ? [cord, prep, main, fin, pack, disp] : [prep, main, fin, pack, disp]);
+    out.set(o.id, cord ? [cord, prep, setup, main, fin, pack, disp] : [prep, setup, main, fin, pack, disp]);
   }
   return out;
 }

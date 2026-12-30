@@ -1,3 +1,4 @@
+import { poText } from "@workspace/production-calc/antex";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useConfirm } from "@/components/confirm";
@@ -48,7 +49,7 @@ function Row({ i, onChange }: { i: Item; onChange: () => void }) {
         {i.status === "new" && <div className="flex gap-2"><Link href={"/orders/new?inbox=" + i.id} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white">Make order</Link><Btn kind="plain" disabled={busy} onClick={dismiss}>Dismiss</Btn></div>}
         {i.status === "converted" && i.orderId && <Link href={"/orders/" + i.orderId} className="text-sm font-medium text-primary underline">{i.orderNo}</Link>}
       </div>
-      {p && <p className="mt-2 text-sm text-gray-700">Looks like: {p.customer ? <b>{p.customer}</b> : "customer not recognised"}{p.po ? ", PO " + p.po : ""}{p.due ? ", due " + p.due : ""}, {p.lines.length} line{p.lines.length === 1 ? "" : "s"} recognised.</p>}
+      {p && <p className="mt-2 text-sm text-gray-700">Looks like: {p.customer ? <b>{p.customer}</b> : "customer not recognised"}{p.po ? ", " + poText(p.po) : ""}{p.due ? ", due " + p.due : ""}, {p.lines.length} line{p.lines.length === 1 ? "" : "s"} recognised.</p>}
       <Advanced>{i.status === "new" && i.duplicates && i.duplicates.length > 0 && <p role="alert" className="mt-2 rounded border border-amber-400 bg-amber-50 p-2 text-sm text-amber-900">Possible duplicate: the same customer and PO number as {i.duplicates.map((d, n) => <span key={n}>{n ? ", " : ""}{d.kind === "order" ? <Link href={"/orders/" + d.id} className="underline">order {d.no}</Link> : d.no}</span>)}. Check before making another order.</p>}</Advanced>
       {i.note && <p className="mt-1 text-xs text-gray-500">Note: {i.note} ({i.handledBy})</p>}
       <button className="mt-2 text-xs text-primary underline" onClick={show}>{body === null ? "Show the email text" : "Hide the email text"}</button>

@@ -67,7 +67,7 @@ export default function WorkingTime({ lk, reloadLk }: { lk: Lookups; reloadLk: (
             return (
               <div key={name} className={box}>
                 <div className="mb-1 text-xs font-semibold">{name}</div>
-                <div className="grid grid-cols-7 gap-px text-center text-[11px]">
+                <div className="grid grid-cols-7 gap-px text-center text-xs">
                   {WEEK.map((w) => <span key={w} className="text-gray-400">{w[0]}</span>)}
                   {Array.from({ length: lead }, (_, i) => <span key={"x" + i} />)}
                   {Array.from({ length: days }, (_, i) => {

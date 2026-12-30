@@ -398,6 +398,11 @@ export async function buildFactory(q: Q, R: Rng, ctx: Ctx): Promise<Factory> {
   }
   await setSetting("sampleProducts", before);
 
+  // the set-up sheet of every job that has run was signed: at the changeover where there was one, else as it started
+  await q("UPDATE ax_jobs SET setup_at = actual_start WHERE created_by = 'sample' AND actual_start IS NOT NULL", []);
+  for (const s of switches) if (s.setup && s.to.id) await q("UPDATE ax_jobs SET setup_at = $2 WHERE id = $1", [s.to.id, s.setup]);
+  for (const [code, person] of operatorOf) await q("UPDATE ax_jobs SET setup_by = $2 WHERE created_by = 'sample' AND machine = $1 AND setup_at IS NOT NULL", [code, person.clock]);
+
   // ---------------------------------------------------------------- changeovers
   let n = 0;
   for (const s of switches) {

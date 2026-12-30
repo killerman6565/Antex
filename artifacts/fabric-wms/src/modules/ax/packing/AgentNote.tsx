@@ -1,3 +1,4 @@
+import { poText } from "@workspace/production-calc/antex";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { PageHead, Btn, Notice, Field, inputCls, useLoad } from "@/components/erp";
@@ -65,7 +66,7 @@ export default function AgentNote() {
   return (
     <div>
       <PageHead title="Agent note" sub={"Type " + name + "'s despatch note. It takes the quantity off " + name + "'s balance."}>
-        <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All notes</Link>
+        <Link href="/dispatch" className="inline-flex min-h-[40px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium hover:bg-gray-50">&larr; All notes</Link>
       </PageHead>
       {dialog}
       <Notice>{err || places.err}</Notice>
@@ -86,7 +87,7 @@ export default function AgentNote() {
             <Field label="Day it left"><input type="date" className={inputCls} value={leftOn} max={today()} onChange={(e) => setLeftOn(e.target.value)} /></Field>
           </div>
           <datalist id="an-customers">{custs.map((c) => <option key={c} value={c} />)}</datalist>
-          {orders.length ? <Field label="For an order (leave empty if it came off the shelf)"><select className={inputCls} value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Not for an order</option>{orders.map((o) => <option key={o.id} value={o.id}>{o.no}{o.po ? ", PO " + o.po : ""}: {fmtNum(o.orderedM - o.dispatchedM)} m still to send</option>)}</select></Field> : null}
+          {orders.length ? <Field label="For an order (leave empty if it came off the shelf)"><select className={inputCls} value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Not for an order</option>{orders.map((o) => <option key={o.id} value={o.id}>{o.no}{o.po ? ", " + poText(o.po) : ""}: {fmtNum(o.orderedM - o.dispatchedM)} m still to send</option>)}</select></Field> : null}
           <datalist id="an-products">{[...held.values()].map((s) => <option key={s.productCode} value={s.productCode}>{fmtNum(s.pieceLenCm ? Math.round((s.qty * 100) / s.pieceLenCm) : s.qty)} {s.pieceLenCm ? "pieces" : s.unit}</option>)}</datalist>
           <div>
             <div className="mb-1 text-xs font-medium text-gray-500">Products and quantities (Enter on a quantity starts the next line)</div>

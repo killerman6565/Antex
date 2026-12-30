@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
+import { poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -417,4 +417,12 @@ test("on time counts only what was sent in full by the date", () => {
   const due = "2026-12-22";
   assert.deepEqual(onTimeShare([{ due, sentOn: "2026-12-22" }, { due, sentOn: "2026-12-23" }, { due, sentOn: null }, { due, sentOn: "2026-12-18" }]), { due: 4, onTime: 2, pct: 50 });
   assert.deepEqual(onTimeShare([]), { due: 0, onTime: 0, pct: null });
+});
+
+test("a PO number is not given a second PO", () => {
+  assert.equal(poText("PO89648"), "PO89648");
+  assert.equal(poText("P.O. 12"), "P.O. 12");
+  assert.equal(poText("po-7"), "po-7");
+  assert.equal(poText("89648"), "PO 89648");
+  assert.equal(poText("POOL-3"), "PO POOL-3");
 });

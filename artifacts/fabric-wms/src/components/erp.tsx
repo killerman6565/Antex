@@ -9,12 +9,15 @@ import { columnAlign, nextSort, sortRows, sortWords, type SortDir, type SortKey 
 
 // Small building blocks the ERP modules share, so the new pages look like the existing ones (same cards, tables, buttons, tabs).
 
-export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: ReactNode }) {
+// A page opens with its answer in a sentence (what is wrong, or that nothing is), then what the page is.
+const ANSWER = { bad: "text-red-700", warn: "text-amber-800", good: "text-green-800", info: "text-foreground" };
+export function PageHead({ title, sub, answer, tone = "info", children }: { title: string; sub?: string; answer?: string; tone?: keyof typeof ANSWER; children?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="text-2xl font-display font-semibold text-foreground md:text-3xl">{say(title)}</h1>
-        {sub && <p className="mt-1 text-muted-foreground">{say(sub)}</p>}
+        {answer && <p role="status" className={"mt-1 text-lg font-semibold " + ANSWER[tone]}>{answer}</p>}
+        {sub && <p className={"mt-1 text-muted-foreground" + (answer ? " text-sm" : "")}>{say(sub)}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
@@ -80,11 +83,15 @@ export function useSort<T>(rows: T[], get: Array<((r: T) => SortKey) | null>, op
 // The heading row stays in view while a long table scrolls (the wrapper's .tbl-wrap, index.css). Columns of numbers are right-aligned, heading and cells together: name them in align ("right", or "left" to opt out), or
 // leave it to the rule in lib/tableUtils.ts, which only moves a column whose every filled cell is a plain number (no links, no inputs, no codes). loading shows grey rows while the first answer is awaited
 // (and dims the rows while a refresh runs); emptyAction adds the one next step to the empty message.
+const PHONE_ROWS = 20;
 export function Table({ head, children, empty, emptyAction, loading, align, sort }: { head: ReactNode[]; children: ReactNode; empty?: string; emptyAction?: { label: string; onClick: () => void }; loading?: boolean; align?: Array<"left" | "right" | undefined>; sort?: TableSort }) {
   const rows = Array.isArray(children) ? children.length : children ? 1 : 0;
   const ref = useRef<HTMLTableElement>(null);
+  // on a phone a long list stops at 20 cards until "Show more" is pressed (index.css, table.cards.capped)
+  const [drawn, setDrawn] = useState(0), [shownAll, setShownAll] = useState(false);
   useLayoutEffect(() => {
     const t = ref.current; if (!t) return;
+    const n = t.querySelectorAll(":scope > tbody > tr").length; if (n !== drawn) setDrawn(n);
     const ths = Array.from(t.querySelectorAll("thead th")) as HTMLElement[];
     const names = ths.map((h) => (h.textContent || "").replace(/\(\?\)$/, "").trim());
     t.querySelectorAll("tbody tr").forEach((tr) => Array.from(tr.children).forEach((td, i) => { if ((td as HTMLElement).getAttribute("colspan")) return; const n = names[i] || ""; if (n && td.getAttribute("data-label") !== n) td.setAttribute("data-label", n); }));
@@ -102,7 +109,7 @@ export function Table({ head, children, empty, emptyAction, loading, align, sort
   const note = sort ? (sort.col === null ? sort.label : sortWords(typeof head[sort.col] === "string" ? (head[sort.col] as string) : "this column", sort.kind || "text", sort.dir)) : undefined;
   return (
     <div className="tbl-wrap overflow-x-auto rounded border border-gray-200 bg-white">
-      <table ref={ref} className="cards w-full text-sm" aria-busy={loading || undefined}>
+      <table ref={ref} className={"cards w-full text-sm" + (drawn > PHONE_ROWS && !shownAll ? " capped" : "")} aria-busy={loading || undefined}>
         <thead className="bg-gray-50 text-left text-xs  text-gray-500">
           <tr>{head.map((h, i) => {
             const tip = explain(h), can = !!sort && (sort.can ? sort.can[i] : true), on = !!sort && sort.col === i;
@@ -121,6 +128,7 @@ export function Table({ head, children, empty, emptyAction, loading, align, sort
         </tbody>
         {note && <caption className="caption-bottom px-2 py-1.5 text-left text-xs text-gray-500" data-testid="sort-note">{note}</caption>}
       </table>
+      {drawn > PHONE_ROWS && <button type="button" className="min-h-12 w-full border-t border-gray-200 bg-gray-50 text-sm font-medium text-primary sm:hidden" aria-expanded={shownAll} onClick={() => setShownAll(!shownAll)}>{shownAll ? "Show fewer" : "Show more (" + (drawn - PHONE_ROWS) + " more)"}</button>}
     </div>
   );
 }

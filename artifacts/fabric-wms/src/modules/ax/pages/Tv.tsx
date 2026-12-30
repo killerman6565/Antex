@@ -112,7 +112,7 @@ export default function Tv({ dept }: { dept: string }) {
       </div>
 
       <footer className="flex items-center justify-between px-6 py-2" style={{ minHeight: 56 }}>
-        <div className="flex items-center gap-2" aria-label="Pages">{pages.length > 1 && pages.map((_, i) => <button key={i} type="button" aria-label={"Page " + (i + 1)} aria-current={i === page} onClick={() => setPage(i)} style={{ width: i === page ? 28 : 14, height: 14, borderRadius: 7, background: i === page ? th.text : th.line }} />)}</div>
+        <div className="flex flex-wrap items-center" aria-label="Pages">{pages.length > 1 && pages.map((_, i) => <button key={i} type="button" aria-label={"Page " + (i + 1)} aria-current={i === page} onClick={() => setPage(i)} className="flex min-h-[40px] min-w-[40px] items-center justify-center"><span aria-hidden style={{ display: "block", width: i === page ? 28 : 14, height: 14, borderRadius: 7, background: i === page ? th.text : th.line }} /></button>)}</div>
         <div className="flex items-center gap-2" style={{ opacity: showUi ? 1 : 0, transition: "opacity .4s", pointerEvents: showUi ? "auto" : "none" }}>
           {lookups && <select aria-label="Department" value={dept} onChange={(e) => go(e.target.value ? "/tv/" + e.target.value : "/tv")} style={{ background: th.panel, color: th.text, border: "1px solid " + th.line }} className="rounded px-3 py-2 text-base">
             <option value="">All departments</option>{lookups.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select>}

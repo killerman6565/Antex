@@ -54,9 +54,10 @@ router.get("/actuals", view, async (_req, res) => {
     const uptime: Record<string, (number | null)[]> = {}, reject: Record<string, (number | null)[]> = {}, waste: Record<string, (number | null)[]> = {};
     for (const d of ["", ...depts]) { uptime[d] = []; reject[d] = []; waste[d] = []; }
     const bal = await yarnBalanceFor(at(weeks[0]), at(monday) - 1, ""); // judged by the week the line finished
-    for (const w of weeks) {
-      const span = { lo: at(w), hi: at(addDays(w, 7)), from: w, to: addDays(w, 6) };
-      const [up, rej] = await Promise.all([uptimeReport(ctx, span), rejectSums(span.lo, span.hi, "")]);
+    // the weeks are read side by side: one after another is twelve round trips in a row
+    const read = await Promise.all(weeks.map((w) => { const span = { lo: at(w), hi: at(addDays(w, 7)), from: w, to: addDays(w, 6) }; return Promise.all([uptimeReport(ctx, span), rejectSums(span.lo, span.hi, "")]); }));
+    for (const [i, w] of weeks.entries()) {
+      const [up, rej] = read[i];
       // a week with no run time and no stops recorded has nothing to say: it is not a week at 0%
       const ran = (p: { runMin: number; stopMin?: number; plannedMin: number } | undefined, stopped: number) => !!p && p.plannedMin > 0 && (p.runMin > 0 || stopped > 0);
       const stopped = (d: string) => up.machines.filter((m: any) => !d || m.dept === d).reduce((s: number, m: any) => s + m.stopMin, 0);

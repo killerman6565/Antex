@@ -722,7 +722,7 @@ export function orderSummary(all: SummaryOrder[], today: string) {
   // an order is at a step when that step is running, or is the next one waiting after the finished ones
   const steps: Record<string, { at: number; running: number; late: number }> = {};
   for (const o of open) {
-    const mine = o.steps.filter((x) => x.state !== "na"); const next = mine.find((x) => x.state !== "done");
+    const mine = o.steps.filter((x) => x.state !== "na" && x.key !== "setup"); const next = mine.find((x) => x.state !== "done"); // set-up is a sign-off, not a place an order waits
     for (const x of mine) if (x.state === "running" || (x === next && x.state === "waiting")) { const c = (steps[x.key] ||= { at: 0, running: 0, late: 0 }); c.at++; if (x.state === "running") c.running++; if (x.late) c.late++; }
   }
   const noDue = open.filter((o) => !o.due && !o.stockOrder); // made to stock: there is no customer date to miss
@@ -776,3 +776,6 @@ export function onTimeShare(orders: { due: string; sentOn: string | null }[]): {
   const onTime = orders.filter((o) => o.sentOn !== null && o.sentOn <= o.due).length;
   return { due: orders.length, onTime, pct: orders.length ? Math.round((onTime / orders.length) * 100) : null };
 }
+
+/** A customer's order number as people read it: "PO 123" for 123, but an entry already written "PO123" is not given a second PO. */
+export const poText = (po: string): string => (/^p\.?\s?o\.?[\s.:#_-]*\d/i.test(po.trim()) ? po.trim() : "PO " + po.trim());

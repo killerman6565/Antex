@@ -31,7 +31,7 @@ function OneNote({ id }: { id: string }) {
   return (
     <div>
       <PageHead title={data ? noteName(data.kind) + " " + data.no : "Delivery note"} sub={data ? (data.kind === "transfer" ? "To " : "") + data.customer + ", " + (data.kind === "agent" ? "their note " + data.theirRef + ", left " + data.leftOn : fmtDateTime(data.createdAt)) : ""}>
-        <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All notes</Link>
+        <Link href="/dispatch" className="inline-flex min-h-[40px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium hover:bg-gray-50">&larr; All notes</Link>
         {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>{data.kind === "transfer" ? "Print transfer note" : data.kind === "agent" ? "Print" : "Print delivery note"}</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" hidden={data.kind === "agent"} onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
       </PageHead>
       <Notice>{err || msg}</Notice>

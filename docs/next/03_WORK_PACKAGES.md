@@ -349,6 +349,8 @@ Done (30 December): Overview, Management is now that one page, with a panel on e
 **Do:** the shared page head on orders, planning, stock, materials, quality and reports. Chart text of 12 px or more (40 are smaller today). On a phone, tables become cards and stop at 20 rows with "Show more" (the rejects page is 13,000 px tall today). Order steps carry department names and the **Set-up** step the proposal showed, not "Main". "PO PO89648" loses one PO.
 **Proven when:** walked at 1400, 1024 and 390 px, with no sideways scroll and no control under 40 px.
 
+Done (30 December): `scripts/antex/walk-pages.mjs` walks 39 pages at 1400, 1024 and 390 px in Basic and Advanced: no sideways scroll, nothing to press under 40 px below 1100 px wide, no text under 12 px, no list showing more than 20 cards at once on a phone. The same run over the order, job card, despatch note, settings, tablet and wall screen pages is clean. Orders, planning, finished stock, raw materials, quality and reports open with their answer in a sentence. Not proved: the 40 px rule on a 1400 px desktop (mouse sizes are kept there), the printed pages, and that the sentences are the ones Antex would choose.
+
 ### E6. Wall screen and prints (S)
 **Do:** the wall screen shows changeovers running over, and its limits come from Targets. The weekly report prints on one page, the way Antex's own Friday sheet looks, so it can replace it on day one.
 **Proven when:** the printed page sits next to their sheet and nothing they use is missing.

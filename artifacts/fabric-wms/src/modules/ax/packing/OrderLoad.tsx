@@ -1,3 +1,4 @@
+import { poText } from "@workspace/production-calc/antex";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useConfirm } from "@/components/confirm";
@@ -25,7 +26,7 @@ export default function OrderLoad({ onDone }: { onDone: () => void }) {
           <label className="text-sm">Customer (optional)<select className={inputCls + " mt-0.5 max-w-xs"} value={cust} onChange={(e) => setCust(e.target.value)}><option value="">All customers</option>{(Array.isArray(custs.data) ? custs.data : (custs.data as any)?.rows || []).map((c: any) => <option key={c.name}>{c.name}</option>)}</select></label>
           <Notice>{list.err}</Notice>
           <Table head={["Order", "Customer", "Due", "Ordered", "Packed, waiting", "Sent", ""]} empty={list.data ? "No orders with packed stock." : "Loading..."}>
-            {(list.data || []).map((o) => <tr key={o.id} className="border-t border-gray-100"><td className="p-2 font-medium">{o.no}{o.po ? <div className="text-xs font-normal text-gray-500">PO {o.po}</div> : null}</td><td className="p-2">{o.customer}</td><td className="p-2">{o.due || ""}</td><td className="p-2">{fmtM(o.orderedM)}</td><td className="p-2">{fmtM(o.readyM)}</td><td className="p-2">{fmtM(o.dispatchedM)}</td><td className="p-2"><Btn kind="plain" onClick={() => setOrderId(String(o.id))}>Load this order</Btn></td></tr>)}
+            {(list.data || []).map((o) => <tr key={o.id} className="border-t border-gray-100"><td className="p-2 font-medium">{o.no}{o.po ? <div className="text-xs font-normal text-gray-500">{poText(o.po)}</div> : null}</td><td className="p-2">{o.customer}</td><td className="p-2">{o.due || ""}</td><td className="p-2">{fmtM(o.orderedM)}</td><td className="p-2">{fmtM(o.readyM)}</td><td className="p-2">{fmtM(o.dispatchedM)}</td><td className="p-2"><Btn kind="plain" onClick={() => setOrderId(String(o.id))}>Load this order</Btn></td></tr>)}
           </Table>
         </>
       ) : <Loader id={orderId} back={() => setOrderId("")} onDone={onDone} />}
@@ -67,7 +68,7 @@ function Loader({ id, back, onDone }: { id: string; back: () => void; onDone: ()
   return (
     <div>
       {dialog}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><b>{data.order.no}</b> for {data.order.customer}{data.order.po ? ", PO " + data.order.po : ""}{data.order.due ? ", due " + data.order.due : ""}</div><div className="flex gap-2"><Link href={"/orders/" + data.order.id} className="rounded border border-gray-300 px-3 py-2 text-sm">Open the order</Link><Btn kind="plain" onClick={back}>Choose another order</Btn></div></div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><b>{data.order.no}</b> for {data.order.customer}{data.order.po ? ", " + poText(data.order.po) : ""}{data.order.due ? ", due " + data.order.due : ""}</div><div className="flex gap-2"><Link href={"/orders/" + data.order.id} className="rounded border border-gray-300 px-3 py-2 text-sm">Open the order</Link><Btn kind="plain" onClick={back}>Choose another order</Btn></div></div>
       {data.orderHold ? <div role="alert" className="mb-2 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900">This order is on quality hold: {data.orderHold}. Nothing can be loaded until a supervisor releases it.</div> : null}
       <Notice>{err}</Notice>
       <Table head={["Line", "Product", "Ordered", "Packed", "Already sent", "Waiting to go", "On this load", "Short after load", "Still to make"]} empty="No lines.">

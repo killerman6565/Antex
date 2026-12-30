@@ -120,7 +120,7 @@ export function RangePicker({ range, onChange }: { range: Range; onChange: (r: R
 // ---------------------------------------------------------------- charts
 export type BarRow = { label: string; value: number; text: string; colour?: string; sub?: string };
 /** Horizontal bars with the value written at the end. `marker` draws a thin line at a value (a target). */
-export function HBars({ rows, max, marker, markerLabel, labelW = 150 }: { rows: BarRow[]; max?: number; marker?: number; markerLabel?: string; labelW?: number }) {
+export function HBars({ rows, max, marker, markerLabel, labelW = 150, valueW = 112 }: { rows: BarRow[]; max?: number; marker?: number; markerLabel?: string; labelW?: number; valueW?: number }) {
   const m = max ?? Math.max(1e-9, ...rows.map((r) => r.value));
   if (!rows.length) return null;
   return (
@@ -133,7 +133,7 @@ export function HBars({ rows, max, marker, markerLabel, labelW = 150 }: { rows: 
               <div className="h-full" style={{ width: Math.max(0, Math.min(100, (r.value / m) * 100)) + "%", background: r.colour || GREEN }} />
               {marker !== undefined && <div className="absolute -bottom-0.5 -top-0.5 w-0.5 bg-gray-800" style={{ left: Math.min(100, (marker / m) * 100) + "%" }} />}
             </div>
-            <div className="w-28 shrink-0 tabular-nums text-gray-900">{r.text}{r.sub ? <span className="ml-1 text-xs text-gray-500">{r.sub}</span> : null}</div>
+            <div className="shrink-0 tabular-nums text-gray-900" style={{ width: valueW }}>{r.text}{r.sub ? <span className="ml-1 text-xs text-gray-500">{r.sub}</span> : null}</div>
           </li>
         ))}
       </ul>
@@ -174,11 +174,11 @@ export function Pareto({ rows }: { rows: { reason: string; minutes: number; cumP
         {rows.map((r, i) => { const h = (r.minutes / max) * (base - top - 20); return (
           <g key={r.reason}>
             <rect x={10 + bw * i + bw / 2 - Math.min(70, bw * 0.64) / 2} y={base - h} width={Math.min(70, bw * 0.64)} height={h} fill={GREEN} />
-            <text x={10 + bw * i + bw / 2} y={base - h - 4} textAnchor="middle" fontSize="11" fill="#111">{Math.round(r.minutes)}</text>
-            <text textAnchor="middle" fontSize="11" fill="#555">{wrap(r.reason).map((l, k) => <tspan key={k} x={10 + bw * i + bw / 2} y={base + 16 + k * 13}>{l}</tspan>)}</text>
+            <text x={10 + bw * i + bw / 2} y={base - h - 4} textAnchor="middle" fontSize="12" fill="#111">{Math.round(r.minutes)}</text>
+            <text textAnchor="middle" fontSize="12" fill="#555">{wrap(r.reason).map((l, k) => <tspan key={k} x={10 + bw * i + bw / 2} y={base + 16 + k * 13}>{l}</tspan>)}</text>
           </g>); })}
         <polyline points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke={GREY} strokeWidth="2" />
-        {pts.map((p, i) => <g key={i}><circle cx={p[0]} cy={p[1]} r="3" fill={GREY} /><text x={p[0]} y={p[1] - 7} textAnchor="middle" fontSize="11" fill="#555">{rows[i].cumPct}%</text></g>)}
+        {pts.map((p, i) => <g key={i}><circle cx={p[0]} cy={p[1]} r="3" fill={GREY} /><text x={p[0]} y={p[1] - 7} textAnchor="middle" fontSize="12" fill="#555">{rows[i].cumPct}%</text></g>)}
       </svg>
       <p className="text-xs text-gray-500">Bars are minutes lost. The grey line is the running share of all lost minutes.</p>
     </div>

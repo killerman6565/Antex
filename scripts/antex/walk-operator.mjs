@@ -36,6 +36,7 @@ await page.keyboard.type(WEB + "/tablet#badge=" + badge, { delay: 2 }); await pa
 await page.getByText(/Signed in with clock number/).waitFor({ timeout: 10000 });
 check("scanning a badge signs in with no tap and no PIN", true);
 const first = page.locator("button", { hasText: pick.machine }).first();
+await first.waitFor({ state: "visible", timeout: 10000 }); // allInnerTexts does not wait for the list to draw
 const order = await page.locator("div.space-y-3 > button > span:first-child").allInnerTexts();
 check("my machines come first", (await call("GET", "/floor/operator/" + pick.clock)).assigned.includes(order[0]), "first is " + order[0]);
 await tap(first, "my machine");

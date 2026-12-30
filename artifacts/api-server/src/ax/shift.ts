@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "./perm";
-import { saToday, addDays, shiftWindow, lateWhy, saDay } from "@workspace/production-calc/antex";
+import { saToday, addDays, shiftWindow, lateWhy, saDay, poText } from "@workspace/production-calc/antex";
 import { logger } from "../lib/logger";
 import { text, fail, bad, missing, int, dayStr, actor, event, mustText, settings, settingNum } from "./util";
 import { loadCtx, freshen, changeoverFor, type Ctx } from "./engine";
@@ -30,7 +30,7 @@ router.get("/find", view, async (req, res) => {
     ]);
     const j = encodeURIComponent;
     res.json([
-      ...orders.map((o: any) => ({ group: "Order", label: o.no + "  " + o.customer + (o.po ? "  PO " + o.po : ""), path: "/orders/" + o.id })),
+      ...orders.map((o: any) => ({ group: "Order", label: o.no + "  " + o.customer + (o.po ? "  " + poText(o.po) : ""), path: "/orders/" + o.id })),
       ...products.map((o: any) => ({ group: "Product", label: o.code + "  " + o.name, path: "/orders/new?product=" + j(o.code) })),
       ...machines.map((o: any) => ({ group: "Machine", label: o.code + "  " + o.name, path: "/planning?machine=" + j(o.code) })),
       ...people.map((o: any) => ({ group: "Person", label: o.name + "  (" + o.clock + ")", path: "/people?q=" + j(o.clock) })),

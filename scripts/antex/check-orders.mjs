@@ -23,7 +23,8 @@ const ord = step("order using their code and a group tag", await call("POST", "/
 const det = step("order detail", await call("GET", "/orders/" + ord.id), (j) => j.stage + ", steps " + j.steps.length);
 ok("line took our product code from their code", det.lines[0].productCode === code && det.lines[0].customerCode === alias);
 ok("group tag kept on both lines", det.lines.every((l) => l.groupTag === "G-" + tag));
-ok("five steps, in order", det.steps.map((s) => s.key).join() === "prep,main,finishing,packing,dispatch");
+ok("six steps, in order", det.steps.map((s) => s.key).join() === "prep,setup,main,finishing,packing,dispatch");
+ok("the machine step carries the department's name", !["Main run", "Machines", "Main"].includes(det.steps.find((s) => s.key === "main").name), det.steps.find((s) => s.key === "main").name);
 const groups = step("job groups", await call("GET", "/orders/groups"), (j) => JSON.stringify(j.filter((g) => g.groupTag === "G-" + tag)));
 ok("planner can list the group", groups.some((g) => g.groupTag === "G-" + tag && g.jobs === 2));
 const dup = step("duplicate PO check", await call("GET", "/orders/duplicate?customer=" + encodeURIComponent(CUST) + "&po=" + po), (j) => j.length + " found");
@@ -37,7 +38,7 @@ ok("late step is marked", ld.steps.some((s) => s.late), ld.steps.map((s) => s.ke
 const stuck = step("list filtered by late step", await call("GET", "/orders?lateStep=main&limit=400"), (j) => j.length + " orders");
 ok("filter returns the late order", stuck.some((o) => o.id === lateOrd.id) && stuck.every((o) => o.lateStep === "main"));
 step("list filtered by department", await call("GET", "/orders?dept=weaving&lateStep=packing"), (j) => j.length + " orders");
-const lst = (await call("GET", "/orders?limit=5")).j; ok("list rows carry steps", lst.length > 0 && lst[0].steps.length === 5);
+const lst = (await call("GET", "/orders?limit=5")).j; ok("list rows carry steps", lst.length > 0 && lst[0].steps.length === 6);
 
 // ---- quote that nets finished stock
 const stockProd = (await call("GET", "/finished/summary")).j.byProduct.find((p) => p.freeM > 0);

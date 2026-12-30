@@ -50,6 +50,8 @@ export default function Planning() {
   const scope = board?.scope || [], canIn = (d: string) => scope.length === 0 || scope.includes(d);
   const live = jobs.filter((j) => j.kind === "main" && !["done", "cancelled"].includes(j.status));
   const drafts = jobs.filter((j) => j.draft);
+  const lateN = live.filter((j) => j.risk === "late").length, waiting = queue.filter((j) => j.kind === "main").length;
+  const planAnswer = !board ? undefined : [lateN ? lateN + (lateN === 1 ? " job" : " jobs") + " will finish late." : "Nothing planned will finish late.", waiting ? waiting + (waiting === 1 ? " job is" : " jobs are") + " not on a machine yet." : "", drafts.length ? drafts.length + " drafted, waiting for approval." : ""].filter(Boolean).join(" ");
   const depts = lookups?.departments || [];
 
   const done = (text: string) => { setMsg({ kind: "ok", text }); reload(); };
@@ -63,7 +65,7 @@ export default function Planning() {
 
   return (
     <div>
-      <PageHead title="Planning" sub="Every machine against time. Hover a tile for the detail, click it to change it.">
+      <PageHead title="Planning" sub="Every machine against time. Hover a tile for the detail, click it to change it." answer={planAnswer} tone={lateN ? "bad" : queue.length || drafts.length ? "warn" : "good"}>
         {board && <span className="text-xs text-gray-500" aria-live="polite">As at {fmtHM(board.now)}{board.planAt ? ", plan worked out " + ago(board.planAt, board.now) : ""}</span>}
         <Btn kind="plain" onClick={reload}>Refresh</Btn>
       </PageHead>
@@ -98,8 +100,8 @@ export default function Planning() {
         {dept && <div className="mb-3"><Draft dept={dept} deptName={deptName(dept)} drafts={drafts} result={draftRes} onDone={(m) => { setDraftRes(null); done(m); }} onOpen={select} /></div>}
         {showQueue && <div className="mb-3"><Queue ref={queueRef} queue={queue} all={jobs} now={board.now} canEdit={dept ? canIn(dept) : scope.length === 0} onDone={done} onOpen={select} /></div>}
         <Advanced><div className="mb-3 space-y-2">
-          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
-          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
+          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="flex min-h-[40px] cursor-pointer items-center px-3 py-2 text-sm font-medium">Planned stops: services and shutdowns ({(board.blocks || []).filter((b) => !dept || board.machines.find((m) => m.code === b.machine)?.dept === dept).length} on the board)</summary><div className="border-t border-gray-100 p-3"><Stops machines={board.machines} dept={dept} canEdit={dept ? canIn(dept) : scope.length === 0} onChange={reload} /></div></details>
+          <details className="rounded-xl border border-gray-200 bg-white shadow-sm"><summary className="flex min-h-[40px] cursor-pointer items-center px-3 py-2 text-sm font-medium">Who runs which machines this shift</summary><div className="border-t border-gray-100 p-3"><Assign machines={board.machines.filter((m) => !dept || m.dept === dept)} canEdit={dept ? canIn(dept) : scope.length === 0} /></div></details>
         </div></Advanced>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <div className="inline-flex gap-1" role="group" aria-label="View"><button type="button" aria-pressed={view !== "list"} className={seg + (view !== "list" ? on : off)} onClick={() => setView("gantt")}>Gantt</button><button type="button" aria-pressed={view === "list"} className={seg + (view === "list" ? on : off)} onClick={() => setView("list")}>Department view (list)</button></div>

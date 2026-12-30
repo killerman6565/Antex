@@ -1,3 +1,4 @@
+import { poText } from "@workspace/production-calc/antex";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, fmtDate } from "@/components/erp";
@@ -19,14 +20,15 @@ function Drill({ id }: { id: number }) {
 
 // The route of an order as chevrons, as in the proposal: done light green, running dark green with its percentage, running and late red, not started grey, not needed left out.
 const clip = (first: boolean) => first ? "polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%)" : "polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%)";
-const NAME: Record<string, string> = { prep: "Prep", main: "Main", finishing: "Finish", packing: "Pack", dispatch: "Send" };
+const NAME: Record<string, string> = { prep: "Prep", setup: "Set-up", main: "Machines", finishing: "Finish", packing: "Pack", dispatch: "Send" };
 function Route({ r }: { r: Row }) {
+  const { deptName } = useLookups(); const name = (k: string) => (k === "main" && r.depts.length === 1 ? deptName(r.depts[0]) : NAME[k]);
   const steps = (r.steps || []).filter((x) => x.state !== "na"); const pctOf = (k: string) => { const v = k === "main" ? r.producedM : k === "packing" ? r.packedM : null; return v === null || !(r.orderedM > 0) ? null : Math.min(100, Math.round((v / r.orderedM) * 100)); };
   return (
-    <span className="flex" role="img" aria-label={"Route: " + steps.map((x) => NAME[x.key] + " " + (x.late && x.state !== "done" ? "late" : x.state)).join(", ")}>
+    <span className="flex" role="img" aria-label={"Route: " + steps.map((x) => name(x.key) + " " + (x.late && x.state !== "done" ? "late" : x.state)).join(", ")}>
       {steps.map((x, i) => { const late = x.late && x.state !== "done"; const p = x.state === "running" ? pctOf(x.key) : null;
         const cls = late ? "bg-red-600 text-white" : x.state === "done" ? "bg-green-200 text-green-900" : x.state === "running" ? "bg-green-700 text-white" : "bg-gray-200 text-gray-600";
-        return <span key={x.key} title={NAME[x.key] + ": " + x.state + (late ? ", late" : "")} className={"-ml-1.5 flex h-7 min-w-[3.6rem] items-center justify-center whitespace-nowrap px-3 text-xs font-semibold first:ml-0 " + cls} style={{ clipPath: clip(i === 0) }}>{NAME[x.key]}{p !== null ? " " + p + "%" : ""}</span>; })}
+        return <span key={x.key} title={name(x.key) + ": " + x.state + (late ? ", late" : "")} className={"-ml-1.5 flex h-7 min-w-[3.6rem] items-center justify-center whitespace-nowrap px-3 text-xs font-semibold first:ml-0 " + cls} style={{ clipPath: clip(i === 0) }}>{name(x.key)}{p !== null ? " " + p + "%" : ""}</span>; })}
     </span>
   );
 }
@@ -79,7 +81,9 @@ export default function Orders(_p: any) {
 
   return (
     <div className="p-4">
-      <PageHead title="Orders" sub="Every customer order, how far it has got and whether it will be on time.">
+      <PageHead title="Orders" sub="Every customer order, how far it has got and whether it will be on time."
+        answer={!sum.data ? undefined : sum.data.late ? sum.data.late + (sum.data.late === 1 ? " order is late" : " orders are late") + (sum.data.atRisk ? ", " + sum.data.atRisk + " more at risk." : ".") : sum.data.atRisk ? sum.data.atRisk + (sum.data.atRisk === 1 ? " order is" : " orders are") + " at risk of being late. None is late." : "Nothing is late."}
+        tone={sum.data?.late ? "bad" : sum.data?.atRisk ? "warn" : "good"}>
         <Btn onClick={() => go("/orders/new")}>New order</Btn>
       </PageHead>
       <Notice>{list.err || sum.err}</Notice>
@@ -107,7 +111,7 @@ export default function Orders(_p: any) {
           {shown.map((r) => (
             <Fragment key={r.id}>
             <tr className="cursor-pointer border-t border-gray-100 hover:bg-gray-50" onClick={() => go("/orders/" + r.id)}>
-              <td className="p-2 font-medium"><a href={"/orders/" + r.id} className="text-primary underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); go("/orders/" + r.id); }}>{r.no}</a>{r.po ? <div className="text-xs font-normal text-gray-500">PO {r.po}</div> : null}</td>
+              <td className="p-2 font-medium"><a href={"/orders/" + r.id} className="text-primary underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); go("/orders/" + r.id); }}>{r.no}</a>{r.po ? <div className="text-xs font-normal text-gray-500">{poText(r.po)}</div> : null}</td>
               <td className="p-2">{r.stockOrder ? "Stock order" : r.customer}<div className="text-xs text-gray-500">{r.lines} line{r.lines === 1 ? "" : "s"}</div></td>
               <td className="p-2 whitespace-nowrap">{isoDue(r.due) ? fmtDate(isoDue(r.due)) : "No date"}</td>
               <td className="p-2 whitespace-nowrap">{fmtM(r.orderedM)}<div className="text-xs text-gray-500">{fmtM(r.producedM)} made{r.overM > 0 ? ", +" + fmtM(r.overM) + " over" : ""}</div></td>

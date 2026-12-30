@@ -186,12 +186,12 @@ type OrderLine = { id: number; lineNo: number; productCode: string; qty: number;
 function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit; locations: string[]; size: ReturnType<typeof asLabelSize>; onClose: () => void; onChanged: () => void }) {
   const [step, setStep] = useState<"view" | "move" | "allocate" | "void">("view");
   const [kids, setKids] = useState<Unit[] | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const [loc, setLoc] = useState(unit.location); const [why, setWhy] = useState("");
+  const [loc, setLoc] = useState(unit.location); const [why, setWhy] = useState(""); const [outcome, setOutcome] = useState(""); const [sub, setSub] = useState(false);
   const [oq, setOq] = useState(""); const [orders, setOrders] = useState<OrderLite[]>([]); const [lines, setLines] = useState<{ o: OrderLite; lines: OrderLine[] } | null>(null);
   useEffect(() => { if (unit.kind === "box") axApi<{ children: Unit[] }>("/units/scan/" + encodeURIComponent(unit.label)).then((r) => setKids(r.children)).catch(() => setKids([])); }, [unit]);
   const act = async (path: string, body?: unknown) => { setBusy(true); setErr(""); try { await axApi("/units/" + unit.id + path, send("POST", body)); onChanged(); } catch (e: any) { setErr(e.message || "Did not work"); } finally { setBusy(false); } };
   const findOrders = async () => { setErr(""); try { setOrders(await axApi<OrderLite[]>("/orders?q=" + encodeURIComponent(oq))); } catch (e: any) { setErr(e.message); } };
-  const chooseOrder = async (o: OrderLite) => { try { const d = await axApi<{ lines: OrderLine[] }>("/orders/" + o.id); setLines({ o, lines: d.lines.filter((l) => !l.cancelled && l.productCode === unit.productCode) }); } catch (e: any) { setErr(e.message); } };
+  const chooseOrder = async (o: OrderLite) => { try { const d = await axApi<{ lines: OrderLine[] }>("/orders/" + o.id); setLines({ o, lines: d.lines.filter((l) => !l.cancelled && (sub || l.productCode === unit.productCode)) }); } catch (e: any) { setErr(e.message); } };
   const print = () => { setErr(printUnitLabels([{ ...unit, children: kids || [] } as LabelUnit], size) ? "" : "The label did not print (a pop-up was blocked or the sticker size was not confirmed)."); };
   const row = (k: string, v: string) => <div className="flex justify-between gap-3 border-b border-gray-100 py-1 text-sm"><dt className="text-gray-500">{k}</dt><dd className="text-right font-medium">{v}</dd></div>;
   const closed = unit.status === "dispatched";
@@ -225,18 +225,23 @@ function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit;
         </div>
       ) : step === "allocate" ? (
         <div className="space-y-3">
-          <p className="text-sm text-gray-600">Find the order. Only lines for {unit.productCode} are offered.</p>
+          <p className="text-sm text-gray-600">Find the order. {sub ? "All its lines are offered: a supervisor is sending " + unit.productCode + " as a substitute." : "Only lines for " + unit.productCode + " are offered."}</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sub} onChange={(e) => { setSub(e.target.checked); setLines(null); }} />Send as a substitute for a different product (supervisor)</label>
+          {sub ? <div><label htmlFor="sub-why" className="mb-1 block text-sm font-medium text-gray-600">Why is a different product being sent?</label><input id="sub-why" className={inputCls + " h-11"} value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} /></div> : null}
           <div className="flex gap-2"><input aria-label="Order number or customer" className={inputCls + " h-11"} placeholder="Order number or customer" value={oq} onChange={(e) => setOq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void findOrders(); }} /><Btn onClick={findOrders}>Find</Btn></div>
           {!lines ? <ul className="max-h-48 space-y-1 overflow-auto">{orders.map((o) => <li key={o.id}><button type="button" className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border border-gray-200 px-3 text-left hover:border-primary" onClick={() => chooseOrder(o)}>{o.no} &middot; {o.customer}</button></li>)}</ul>
-            : lines.lines.length ? <ul className="space-y-1">{lines.lines.map((l) => <li key={l.id}><button type="button" disabled={busy} className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border-2 border-primary px-3 text-left font-medium hover:bg-green-50" onClick={() => act("/allocate", { orderId: lines.o.id, lineId: l.id })}>Give to {lines.o.no} line {l.lineNo} ({lines.o.customer}, {fmtM(l.qty)} ordered)</button></li>)}</ul>
+            : lines.lines.length ? <ul className="space-y-1">{lines.lines.map((l) => <li key={l.id}><button type="button" disabled={busy} className="min-h-[44px] pointer-coarse:min-h-12 w-full rounded border-2 border-primary px-3 text-left font-medium hover:bg-green-50" onClick={() => act("/allocate", { orderId: lines.o.id, lineId: l.id, ...(l.productCode !== unit.productCode ? { substitute: true, reason: why.trim() } : {}) })}>Give to {lines.o.no} line {l.lineNo} ({l.productCode !== unit.productCode ? l.productCode + ", " : ""}{lines.o.customer}, {fmtM(l.qty)} ordered)</button></li>)}</ul>
             : <p className="text-sm text-amber-800">{lines.o.no} has no line for this product.</p>}
           <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => { if (lines) setLines(null); else setStep("view"); }}>Back</Btn>
         </div>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-red-800">Voiding takes {unit.kind === "box" ? "the box and every piece in it" : "this piece"} out of stock. It cannot be undone.</p>
+          <fieldset className="space-y-1"><legend className="mb-1 text-sm font-medium text-gray-600">What happened?</legend>
+            {[["wrong_label", "Wrong label", "The metres are fine: pack them again."], ["unpacked", "Unpacked", "Taken apart: pack them again."], ["scrapped", "Scrapped", "Thrown away: booked as a packing reject."]].map(([k, l, d]) => <label key={k} className={"flex min-h-[48px] cursor-pointer items-center gap-3 rounded-lg border-2 px-3 " + (outcome === k ? "border-primary bg-green-50" : "border-gray-200")}><input type="radio" name="outcome" checked={outcome === k} onChange={() => setOutcome(k)} /><span><span className="block text-sm font-semibold">{l}</span><span className="block text-xs text-gray-600">{d}</span></span></label>)}
+          </fieldset>
           <div><label htmlFor="vd-why" className="mb-1 block text-sm font-medium text-gray-600">Why is it being voided?</label><input id="vd-why" className={inputCls + " h-12 text-base"} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
-          <div className="grid grid-cols-2 gap-2"><Btn kind="danger" className="min-h-[48px]" disabled={busy || !why.trim()} onClick={() => act("/void", { reason: why.trim() })}>{busy ? "Voiding..." : "Void it"}</Btn><Btn kind="plain" className="min-h-[48px]" onClick={() => setStep("view")}>Keep it</Btn></div>
+          <div className="grid grid-cols-2 gap-2"><Btn kind="danger" className="min-h-[48px]" disabled={busy || !why.trim() || !outcome} onClick={() => act("/void", { reason: why.trim(), outcome })}>{busy ? "Voiding..." : "Void it"}</Btn><Btn kind="plain" className="min-h-[48px]" onClick={() => setStep("view")}>Keep it</Btn></div>
         </div>
       )}
     </Dialog>

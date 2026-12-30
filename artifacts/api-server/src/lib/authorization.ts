@@ -1,4 +1,4 @@
-import type { RequestHandler, Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { getAuth } from "@clerk/express";
 import { accounts, AccountError } from "./account-service.js";
 import { DEMO_MODE } from "./demo.js";
@@ -33,6 +33,15 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
 
 // Lets a person through when they are an administrator or hold the permission through a role (user_roles, see permissionMap.ts).
 // In the demo everyone passes, as with requireAdmin.
+/** The same question asked inside a route, for the parts of an action that need more than the route itself. */
+export async function can(req: Request, perm: string): Promise<boolean> {
+  if (DEMO_MODE) return true;
+  const { userId } = getAuth(req);
+  if (!userId) return false;
+  const p = await accounts.permissions(userId);
+  return hasPerm(await permsFor(userId, p.isAdmin), perm);
+}
+
 export function requirePerm(perm: string): RequestHandler {
   return async (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");

@@ -237,6 +237,34 @@ async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: s
   return { id: j[0].id, no };
 }
 
+/**
+ * Cancelling something that is on a machine now never leaves a run open. The office says what happens: "stop" ends the job (done with what it made, or cancelled if it made
+ * nothing); "keep" moves it, with its warping or winding job, onto a stock order so what it makes can still be packed.
+ */
+async function running(q: Q, where: "order_id" | "line_id", id: number) {
+  return q("SELECT * FROM ax_jobs WHERE " + where + " = $1 AND status IN ('running','stopped') ORDER BY (kind = 'main') DESC, id", [id]);
+}
+const askRunning = (rows: any[]) => Object.assign(new Error("Job " + rows.map((r) => r.no + " on " + r.machine).join(", ") + (rows.length === 1 ? " is" : " are") + " still on the machine. Stop it, or keep it running for stock?"), { status: 409, needsRunning: true });
+async function settleRunning(q: Q, rows: any[], how: "stop" | "keep", who: string) {
+  if (how === "stop") {
+    const ids = rows.map((r) => r.id);
+    await q("UPDATE ax_stops SET ended_at = now() WHERE job_id = ANY($1::int[]) AND ended_at IS NULL", [ids]);
+    await q("UPDATE ax_jobs SET status = CASE WHEN produced_m > 0 THEN 'done' ELSE 'cancelled' END, actual_end = now(), updated_at = now() WHERE id = ANY($1::int[])", [ids]);
+    await refreshSpeeds(rows.map((r) => r.product_code), q);
+    return;
+  }
+  const st = await settings(); const customer = String(st.stockOrderCustomer || "STOCK");
+  const cust = (await q("INSERT INTO ax_customers (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id", [customer]))[0];
+  const mains = rows.filter((r) => r.kind === "main");
+  for (const j of mains) {
+    const no = await nextDocNo("ORD", q, 5);
+    const o = (await q("INSERT INTO ax_orders (no, customer_id, customer, source, stock_order, notes, created_by) VALUES ($1,$2,$3,'back_office',TRUE,$4,$5) RETURNING id", [no, cust.id, customer, "Job " + j.no + " kept running for stock after its order was cancelled", who]))[0];
+    const l = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, piece_weight_gpm) VALUES ($1,1,$2,$3,$4,$5,'m',$6) RETURNING id", [o.id, j.product_code, j.product_name, j.dept, j.metres, j.piece_weight_gpm]))[0];
+    await q("UPDATE ax_jobs SET order_id = $2, line_id = $3, customer = $4, due = NULL, updated_at = now() WHERE id = $1 OR feeds_job = $1", [j.id, o.id, l.id, customer]);
+    await event("order", who, j.no + " kept running for stock on " + no, { orderId: o.id, jobId: j.id }, q);
+  }
+}
+
 router.post("/", edit, async (req, res) => {
   try {
     const b = req.body || {}; const who = actor(req);
@@ -251,6 +279,11 @@ router.post("/", edit, async (req, res) => {
     const codes = inLines.map((l) => text(l.productCode, 60)); const prods = await query("SELECT code, name, dept, unit FROM ax_products WHERE code = ANY($1::text[])", [codes]);
     const pm = new Map(prods.map((p: any) => [p.code, p]));
     for (const l of inLines) { const p = pm.get(text(l.productCode, 60)); if (!p) throw bad("Product " + text(l.productCode, 60) + " is not on the list."); if (!(num(l.qty)! > 0)) throw bad("Every line needs a quantity above zero (" + p.code + ")."); }
+    const po = text(b.po, 60);
+    if (po && !stock && !bool(b.confirmDuplicatePo)) {
+      const same = (await query("SELECT no FROM ax_orders WHERE customer = $1 AND lower(po) = lower($2) AND status <> 'cancelled' ORDER BY id DESC LIMIT 1", [customer, po]))[0];
+      if (same) { res.status(409).json({ message: customer + " already has order " + same.no + " with order number " + po + ". Enter it again only if it really is a second order.", needsConfirm: true, duplicatePo: true }); return; }
+    }
     const result = await withTx(async (q: Q) => {
       const cust = (await q("INSERT INTO ax_customers (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id", [customer]))[0];
       const no = await nextDocNo("ORD", q, 5);
@@ -451,10 +484,14 @@ router.put("/:id", edit, async (req, res) => {
       if (packed) throw bad("This order already has packed stock. Void or move the units first.");
       put("status", "cancelled", "Order cancelled");
     }
+    const how = b.running === "stop" || b.running === "keep" ? b.running : null;
+    if (b.cancel === true && !how) { const on = await running((t, p) => query(t, p as unknown[]), "order_id", o.id); if (on.length) throw askRunning(on); }
     if (!sets.length) throw bad("Nothing to change.");
     await withTx(async (q: Q) => { // one step: a cancel must not leave the order live with its jobs already cancelled, or the other way round
       if (b.cancel === true) {
-        await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE order_id = $1 AND status NOT IN ('running','done')", [o.id]);
+        const on = await running(q, "order_id", o.id);
+        if (on.length) { if (!how) throw askRunning(on); await settleRunning(q, on, how, who); }
+        await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE order_id = $1 AND status NOT IN ('running','stopped','done')", [o.id]);
         await q("UPDATE ax_order_lines SET cancelled = TRUE WHERE order_id = $1", [o.id]);
       }
       await q("UPDATE ax_orders SET " + sets.join(", ") + ", updated_at = now() WHERE id = $1", v);
@@ -462,7 +499,7 @@ router.put("/:id", edit, async (req, res) => {
       await event("order", who, said.join(". "), { orderId: o.id }, q);
     });
     res.json({ ok: true });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsRunning) { res.status(409).json({ message: e.message, needsRunning: true }); return; } fail(res, e); }
 });
 
 router.post("/:id/lines", edit, async (req, res) => {
@@ -503,9 +540,15 @@ router.put("/lines/:id", edit, async (req, res) => {
       if (packed) throw bad("This line already has packed stock.");
       put("cancelled", true); said.push("Line cancelled");
     }
+    const how = b.running === "stop" || b.running === "keep" ? b.running : null;
+    if (b.cancelled === true && !how) { const on = await running((t, p) => query(t, p as unknown[]), "line_id", l.id); if (on.length) throw askRunning(on); }
     if (!sets.length) throw bad("Nothing to change.");
     await withTx(async (q: Q) => { // the line, its jobs and the history line are written together or not at all
-      if (b.cancelled === true) await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = $1 AND status NOT IN ('running','done')", [l.id]);
+      if (b.cancelled === true) {
+        const on = await running(q, "line_id", l.id);
+        if (on.length) { if (!how) throw askRunning(on); await settleRunning(q, on, how, who); }
+        await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = $1 AND status NOT IN ('running','stopped','done')", [l.id]);
+      }
       await q("UPDATE ax_order_lines SET " + sets.join(", ") + " WHERE id = $1", v);
       if (newQty !== null && newQty !== Number(l.qty)) {
         const moved = await q("UPDATE ax_jobs SET metres = $2, updated_at = now() WHERE line_id = $1 AND kind = 'main' AND status IN ('queued','planned','ready','draft') RETURNING id", [l.id, newQty]);
@@ -518,7 +561,7 @@ router.put("/lines/:id", edit, async (req, res) => {
       await event("order", who, "Line " + l.line_no + " (" + l.product_code + "): " + said.join(". "), { orderId: l.order_id }, q);
     });
     res.json({ ok: true });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsRunning) { res.status(409).json({ message: e.message, needsRunning: true }); return; } fail(res, e); }
 });
 
 // ---------------------------------------------------------------- close short, and reopen

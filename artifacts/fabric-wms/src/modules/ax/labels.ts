@@ -203,7 +203,7 @@ export function printRunLabel(r: RunLabel, size: LabelSize = "100x50"): boolean 
 // ---------------------------------------------------------------- delivery note and packing list (A4)
 export type DispatchLine = { lineNo: number; productCode: string; productName: string; customerCode?: string; orderedM: number; loadedM: number; earlierM: number; shortM: number; overM: number; closedShort?: boolean };
 export type DispatchDoc = { no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
-  orderNo?: string; mode?: string; vehicle?: string; driver?: string; address?: string; signedBy?: string; signedAt?: string | null; signature?: string; signedCopyName?: string; lines?: DispatchLine[] };
+  orderNo?: string; mode?: string; vehicle?: string; driver?: string; address?: string; signedBy?: string; signedAt?: string | null; signature?: string; signedCopyName?: string; lines?: DispatchLine[]; cancelledAt?: string | null; cancelReason?: string; cancelledBy?: string };
 const DOC_CSS = "body{font-family:Arial,sans-serif;font-size:11px;color:#000}h1{font-size:20px;margin:0}table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border:1px solid #000;padding:3px 5px;text-align:left}th{background:#eee}td.n,th.n{text-align:right}.top{display:flex;justify-content:space-between;align-items:flex-start}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;padding-top:3px}.no{font-size:16px;font-weight:bold}.bc{height:11mm;width:50mm}.short{font-weight:bold}h2{font-size:13px;margin:12px 0 0}";
 
 function docTotals(d: DispatchDoc) {

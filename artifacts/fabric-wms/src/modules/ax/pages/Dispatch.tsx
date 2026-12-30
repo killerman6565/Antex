@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { FileText, ScanLine } from "lucide-react";
 import { ActionTile, Big } from "../floor/ui";
 import { Link } from "wouter";
-import { PageHead, Btn, Notice, Table, useLoad, inputCls } from "@/components/erp";
+import { PageHead, Btn, Notice, Table, useLoad, inputCls , Field } from "@/components/erp";
 import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
 import { Dialog } from "../packing/ui";
@@ -11,7 +11,7 @@ import OrderLoad from "../packing/OrderLoad";
 import Sign from "../packing/Sign";
 import type { Unit } from "../types";
 
-type Past = { id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number };
+type Past = { id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number; cancelled?: boolean };
 type Doc = DispatchDoc & { id: number; children: Unit[] };
 
 export default function Dispatch({ id }: { id?: string }) {
@@ -27,7 +27,7 @@ function OneNote({ id }: { id: string }) {
     <div>
       <PageHead title={data ? "Delivery note " + data.no : "Delivery note"} sub={data ? data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
         <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All delivery notes</Link>
-        {data ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
+        {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
       </PageHead>
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
@@ -36,12 +36,44 @@ function OneNote({ id }: { id: string }) {
           <Advanced>{data.lines && data.lines.length ? <div className="mb-3"><h2 className="mb-1 font-semibold">Order {data.orderNo}: ordered, sent and still to come</h2><Table head={["Line", "Product", "Ordered", "Sent before", "On this note", "Still to send"]} empty="">{data.lines.map((l) => <tr key={l.lineNo} className="border-t border-gray-100"><td className="p-2">{l.lineNo}</td><td className="p-2">{l.productCode}{l.customerCode ? <span className="text-xs text-blue-800"> (their code {l.customerCode})</span> : null}</td><td className="p-2">{fmtM(l.orderedM)}</td><td className="p-2">{fmtM(l.earlierM)}</td><td className="p-2">{fmtM(l.loadedM)}</td><td className={"p-2 " + (l.shortM > 0 ? "font-medium text-amber-800" : "")}>{l.shortM > 0 ? fmtM(l.shortM) + (l.closedShort ? " will not be sent" : " short") : l.overM > 0 ? fmtM(l.overM) + " over" : "complete"}</td></tr>)}</Table></div> : null}
             <p className="mb-3 text-sm text-gray-600">{[data.mode === "collection" ? "Collection" : "Delivery", data.address && "To: " + data.address, data.vehicle && "Vehicle: " + data.vehicle, data.driver && "Driver: " + data.driver, data.signedBy && "Signed by " + data.signedBy].filter(Boolean).join(" · ")}{data.signedCopyName ? <> · <a className="text-primary underline" href={"/api/ax/dispatch/" + data.id + "/signed-copy"}>Signed copy: {data.signedCopyName}</a></> : null}</p></Advanced>
           <p className="mb-3 text-sm text-gray-600">{[data.courier && "Courier: " + data.courier, data.waybill && "Waybill: " + data.waybill, data.note && "Note: " + data.note, "Made by " + data.createdBy].filter(Boolean).join(" · ")}</p>
+          {data.cancelledAt ? <div className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status"><b>Cancelled</b> on {fmtDateTime(data.cancelledAt)}{data.cancelledBy ? " by " + data.cancelledBy : ""}: {data.cancelReason}. The number is kept and the packs listed here went back into stock.</div> : null}
           <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
-            {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
+            {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}{(u as { returned?: boolean }).returned ? <span className="ml-2 rounded bg-amber-100 px-1 font-sans text-xs text-amber-900">came back</span> : null}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
           </Table>
-          <Advanced><div className="mt-4"><Sign dispatchId={data.id} already={data.signedBy} onSaved={reload} /></div></Advanced>
+          {!data.cancelledAt ? <><Undo doc={data} onDone={reload} />
+          <Advanced><div className="mt-4"><Sign dispatchId={data.id} already={data.signedBy} onSaved={reload} /></div></Advanced></> : null}
         </>
       ) : null}
+    </div>
+  );
+}
+
+// A note made by mistake is cancelled (the number is kept); goods that left and came back are booked as returned and go on quality hold.
+function Undo({ doc, onDone }: { doc: Doc; onDone: () => void }) {
+  const [mode, setMode] = useState<"" | "cancel" | "return">(""); const [why, setWhy] = useState(""); const [pick, setPick] = useState<number[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const here = doc.units.filter((u) => !(u as { returned?: boolean }).returned);
+  const signed = !!(doc.signedBy || doc.signedCopyName), anyBack = here.length < doc.units.length;
+  const go = async () => {
+    if (!why.trim()) { setErr("Say why."); return; }
+    if (mode === "return" && !pick.length) { setErr("Tick what came back."); return; }
+    setBusy(true); setErr("");
+    try { await axApi("/dispatch/" + doc.id + "/" + mode, send("POST", mode === "cancel" ? { reason: why.trim() } : { reason: why.trim(), unitIds: pick })); setMode(""); setWhy(""); setPick([]); onDone(); }
+    catch (e: any) { setErr(e.message || "Did not work"); } finally { setBusy(false); }
+  };
+  const open = (m: "cancel" | "return") => { setMode(m); setErr(""); setWhy(""); setPick([]); };
+  if (!here.length) return null;
+  return (
+    <div className="mt-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      {!mode ? <div className="flex flex-wrap items-center gap-2"><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("return")}>Goods came back</Btn>{!signed && !anyBack ? <Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("cancel")}>Cancel this note</Btn> : null}<span className="text-xs text-gray-500">{signed ? "Signed as received, so it cannot be cancelled." : "Cancel only if it did not leave."}</span></div> : (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{mode === "cancel" ? "Cancel " + doc.no : "What came back from " + doc.no + "?"}</h3>
+          <p className="text-xs text-gray-600">{mode === "cancel" ? "The packs go back into stock and the order is open again. The note keeps its number." : "They go back into stock on quality hold, and the order counts them as not sent."}</p>
+          <Notice>{err}</Notice>
+          {mode === "return" ? <div className="max-h-56 space-y-1 overflow-auto">{here.map((u) => <label key={u.id} className="flex min-h-[36px] items-center gap-2 text-sm"><input type="checkbox" checked={pick.includes(u.id)} onChange={(e) => setPick(e.target.checked ? [...pick, u.id] : pick.filter((x) => x !== u.id))} /><span className="font-mono font-semibold">{u.label}</span><span>{u.productCode}, {fmtM(u.metres)}</span></label>)}</div> : null}
+          <Field label="Why?"><input className={inputCls} value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} /></Field>
+          <div className="flex gap-2"><Btn kind={mode === "cancel" ? "danger" : "primary"} type="button" className="min-h-[44px]" disabled={busy} onClick={go}>{busy ? "Saving..." : mode === "cancel" ? "Cancel the note" : "Book as returned"}</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => setMode("")}>Leave it</Btn></div>
+        </div>
+      )}
     </div>
   );
 }
@@ -145,7 +177,7 @@ function NewNote() {
       <h2 className="mb-2 text-xl font-display font-semibold">Past delivery notes</h2>
       <div className="mb-2 max-w-sm"><label className="sr-only" htmlFor="ds-pq">Search delivery notes</label><input id="ds-pq" className={inputCls + " h-10"} placeholder="Search number, customer, waybill" value={pq} onChange={(e) => setPq(e.target.value)} /></div>
       <Table head={["Note", "Customer", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
-        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link></td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2"><span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span></td></tr>)}
+        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link>{p.cancelled ? <span className="ml-2 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">cancelled</span> : null}</td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2">{p.cancelled ? null : <span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span>}</td></tr>)}
       </Table>
       {ask ? (
         <Dialog title="Different customer" onClose={() => setAsk(null)}>

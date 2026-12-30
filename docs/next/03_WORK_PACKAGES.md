@@ -80,6 +80,8 @@ Done (30 December): each open job's need is its recipe for the metres left less 
 **Trap:** `packing/ready` already takes packing rejects off. If you book a reject **and** keep the void out of the packed total, check the sum once by hand.
 **Proven when:** F09, F14, F15 and F16 say GONE. Send, cancel, send again: stock and order are right each time.
 
+Done (30 December): voiding asks what happened (wrong label and unpacked are ready to pack again, scrapped books a packing reject); cancelling work on a machine asks to stop it or keep it running for stock; another product needs a supervisor and a reason; delivery notes can be cancelled (number kept) and goods returned go on quality hold; the server asks about a repeated customer order number. F09, F14, F15 and F16 say GONE; check-undo sends, cancels and sends again. Not proved: the supervisor permission check with real sign-in (no sign-in keys here; A12).
+
 ### A8. The tablet books what really happened (M)
 **Why:** F12, F13, F20, and finding 2 (tapes across).
 **Do:**

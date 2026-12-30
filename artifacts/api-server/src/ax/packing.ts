@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
-import { requirePerm } from "../lib/authorization";
+import { requirePerm, can } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
 import { targetGrossG, metresFromGross, weightCheck, stockState, saToday } from "@workspace/production-calc/antex";
 import { heldAmong, activeHold, assertNotHeld } from "./holds";
@@ -19,7 +19,7 @@ const UNIT_COLS = "id, label, kind, product_code AS \"productCode\", product_nam
 // Lines with metres made and not yet packed, newest orders last. availableM = made - packed - packing rejects.
 const READY_SQL = `
 WITH made AS (SELECT line_id, sum(produced_m) AS m, max(machine) AS machine, string_agg(DISTINCT no, ', ') AS jobs, max(piece_weight_gpm) AS gpm FROM ax_jobs WHERE kind = 'main' AND status <> 'cancelled' GROUP BY line_id),
-packed AS (SELECT line_id, sum(metres) AS m, count(*) AS n FROM ax_units WHERE kind = 'unit' AND status <> 'void' GROUP BY line_id),
+packed AS (SELECT line_id, sum(metres) AS m, count(*) AS n FROM ax_units WHERE kind = 'unit' AND (status <> 'void' OR void_outcome = 'lost') GROUP BY line_id),
 rej AS (SELECT line_id, sum(metres) AS m FROM ax_rejects WHERE stage = 'packing' GROUP BY line_id)
 SELECT l.id AS "lineId", o.id AS "orderId", o.no AS "orderNo", o.customer, o.due, o.stock_order AS "stockOrder", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty AS "orderedM", l.unit, l.customer_code AS "customerCode",
   coalesce(made.m,0)::float AS "madeM", coalesce(packed.m,0)::float AS "packedM", coalesce(packed.n,0)::int AS "units", coalesce(rej.m,0)::float AS "rejectedM",
@@ -143,14 +143,28 @@ router.get("/units/scan/:label", view, async (req, res) => {
 router.post("/units/:id/move", stock, async (req, res) => {
   try { const loc = text(req.body && req.body.location, 60); if (!loc) throw bad("Choose a location."); const u = await query("UPDATE ax_units SET location = $2 WHERE (id = $1 OR parent_id = $1) AND status <> 'dispatched' RETURNING id", [int(req.params.id), loc]); if (!u.length) throw missing("Unit"); res.json({ ok: true }); } catch (e) { fail(res, e); }
 });
+// What happened to a voided pack decides where its metres go: wrong label and unpacked are ready to pack again, scrapped is booked as a packing reject.
+const OUTCOMES: Record<string, string> = { wrong_label: "wrong label", unpacked: "unpacked", scrapped: "scrapped" };
 router.post("/units/:id/void", stock, async (req, res) => {
   try {
     const why = text(req.body && req.body.reason, 200); if (!why) throw bad("Say why it is being voided.");
+    const outcome = text(req.body && req.body.outcome, 12); if (!OUTCOMES[outcome]) throw bad("Say what happened to it: wrong label, unpacked or scrapped.");
     const u = (await query("SELECT * FROM ax_units WHERE id = $1", [int(req.params.id)]))[0]; if (!u) throw missing("Unit");
-    if (u.status === "dispatched") throw bad("It has been dispatched.");
+    if (u.status === "dispatched") throw bad("It has been despatched. Cancel the delivery note or book goods returned.");
+    if (u.status === "void") throw bad("It has already been voided.");
+    const who = actor(req);
     await withTx(async (q: Q) => {
-      await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE id = $1 OR parent_id = $1", [u.id, " [voided: " + why + "]"]);
-      await event("pack", actor(req), "Unit " + u.label + " voided: " + why, { orderId: u.order_id }, q);
+      const gone = await q("UPDATE ax_units SET status = 'void', void_outcome = $3, note = note || $2 WHERE (id = $1 OR parent_id = $1) AND status <> 'void' RETURNING *", [u.id, " [voided, " + OUTCOMES[outcome] + ": " + why + "]", outcome]);
+      let kg = 0;
+      if (outcome === "scrapped") for (const x of gone.filter((g: any) => g.kind === "unit" && g.line_id)) {
+        const net = x.net_g != null ? Number(x.net_g) : x.piece_weight_gpm ? Number(x.metres) * Number(x.piece_weight_gpm) : 0;
+        const job = (await q("SELECT id, dept, machine FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status <> 'cancelled' ORDER BY id DESC LIMIT 1", [x.line_id]))[0];
+        await q("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, kg, metres, reason, operator, note) VALUES ($1,$2,$3,$4,$5,$6,'packing',$7,$8,$9,$10,$11)",
+          [job ? job.id : null, x.order_id, x.line_id, x.product_code, x.machine || (job ? job.machine : ""), job ? job.dept : "", Math.round(net) / 1000, x.metres, why, who, "Pack " + x.label + " scrapped"]);
+        kg += net / 1000;
+      }
+      await refreshClosed(q, gone.map((g: any) => g.order_id));
+      await event("pack", who, "Unit " + u.label + " voided, " + OUTCOMES[outcome] + (kg ? " (" + r1(kg) + " kg booked as packing reject)" : "") + ": " + why, { orderId: u.order_id }, q);
     });
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
@@ -158,16 +172,25 @@ router.post("/units/:id/void", stock, async (req, res) => {
 // Stock made for Antex itself can be given to a customer order later.
 router.post("/units/:id/allocate", stock, async (req, res) => {
   try {
-    const o = (await query("SELECT o.id, o.no, o.customer, o.status, l.id AS line_id, l.cancelled FROM ax_orders o JOIN ax_order_lines l ON l.order_id = o.id WHERE o.id = $1 AND l.id = $2", [int(req.body && req.body.orderId), int(req.body && req.body.lineId)]))[0]; if (!o) throw bad("Choose the order line.");
+    const o = (await query("SELECT o.id, o.no, o.customer, o.status, l.id AS line_id, l.cancelled, l.product_code FROM ax_orders o JOIN ax_order_lines l ON l.order_id = o.id WHERE o.id = $1 AND l.id = $2", [int(req.body && req.body.orderId), int(req.body && req.body.lineId)]))[0]; if (!o) throw bad("Choose the order line.");
     if (o.status === "cancelled" || o.cancelled) throw bad("That order line is cancelled. Choose another.");
     const u = (await query("SELECT * FROM ax_units WHERE id = $1", [int(req.params.id)]))[0]; if (!u) throw missing("Unit");
     if (u.status !== "stock") throw bad("Only unallocated stock can be given to an order.");
+    const inside = await query("SELECT DISTINCT product_code FROM ax_units WHERE (id = $1 OR parent_id = $1) AND kind = 'unit'", [u.id]);
+    const wrong = inside.map((x: any) => x.product_code).filter((c: string) => c !== o.product_code);
+    const why = text(req.body && req.body.reason, 200);
+    if (wrong.length) {
+      if (!bool(req.body && req.body.substitute)) throw Object.assign(new Error("That pack is " + wrong.join(", ") + " and the order line is for " + o.product_code + ". A supervisor can send it as a substitute and must say why."), { status: 409, needsSubstitute: true });
+      if (!(await can(req, "ax.plan"))) throw Object.assign(new Error("Only a supervisor or planner can send a different product as a substitute."), { status: 403 });
+      if (!why) throw bad("Say why a different product is being sent.");
+    }
     // only while it is still stock: two people allocating the same unit at once cannot both win
     const got = await query("UPDATE ax_units SET status = 'allocated', order_id = $2, line_id = $3, order_no = $4, customer = $5 WHERE (id = $1 OR parent_id = $1) AND status = 'stock' RETURNING id", [u.id, o.id, o.line_id, o.no, o.customer]);
     if (!got.some((x: any) => x.id === u.id)) throw Object.assign(new Error("Someone else just changed that unit. Refresh and try again."), { status: 409 });
-    await event("pack", actor(req), "Stock " + u.label + " allocated to " + o.no, { orderId: o.id });
+    await refreshClosed((s, p) => query(s, p as unknown[]), [o.id]);
+    await event("pack", actor(req), "Stock " + u.label + " allocated to " + o.no + (wrong.length ? " as a substitute for " + o.product_code + ": " + why : ""), { orderId: o.id });
     res.json({ ok: true });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsSubstitute) { res.status(409).json({ message: e.message, needsSubstitute: true }); return; } fail(res, e); }
 });
 router.post("/units/:id/unallocate", stock, async (req, res) => {
   try { const u = await query("UPDATE ax_units SET status = 'stock', order_id = NULL, line_id = NULL, order_no = 'STOCK' WHERE (id = $1 OR parent_id = $1) AND status = 'allocated' RETURNING id", [int(req.params.id)]); if (!u.length) throw bad("That unit is not allocated."); res.json({ ok: true }); } catch (e) { fail(res, e); }
@@ -196,7 +219,7 @@ router.get("/finished/summary", view, async (_req, res) => {
 
 // ---------------------------------------------------------------- dispatch
 router.get("/dispatch", view, async (req, res) => {
-  try { res.json(await query("SELECT d.id, d.no, d.customer, d.courier, d.waybill, d.mode, d.created_by AS \"createdBy\", d.created_at AS \"createdAt\", d.order_id AS \"orderId\", (SELECT o.no FROM ax_orders o WHERE o.id = d.order_id) AS \"orderNo\", (d.signed_at IS NOT NULL) AS signed, (SELECT count(*)::int FROM ax_units u WHERE u.dispatch_id = d.id) AS units, (SELECT coalesce(sum(metres),0)::float FROM ax_units u WHERE u.dispatch_id = d.id AND u.kind = 'unit') AS metres FROM ax_dispatches d ORDER BY d.created_at DESC LIMIT $1", [Math.min(300, int(req.query.limit, 60))])); } catch (e) { fail(res, e); }
+  try { res.json(await query("SELECT d.id, d.no, d.customer, d.courier, d.waybill, d.mode, d.created_by AS \"createdBy\", d.created_at AS \"createdAt\", d.order_id AS \"orderId\", (SELECT o.no FROM ax_orders o WHERE o.id = d.order_id) AS \"orderNo\", (d.signed_at IS NOT NULL) AS signed, (d.cancelled_at IS NOT NULL) AS cancelled, (SELECT count(*)::int FROM ax_units u WHERE u.dispatch_id = d.id) AS units, (SELECT coalesce(sum(metres),0)::float FROM ax_units u WHERE u.dispatch_id = d.id AND u.kind = 'unit') AS metres FROM ax_dispatches d ORDER BY d.created_at DESC LIMIT $1", [Math.min(300, int(req.query.limit, 60))])); } catch (e) { fail(res, e); }
 });
 
 // Open orders of a customer with what is packed and waiting to go: the start of "dispatch against an order".
@@ -234,8 +257,10 @@ router.get("/dispatch/order/:orderId", view, async (req, res) => {
 router.get("/dispatch/:id", view, async (req, res) => {
   try {
     const d = (await query("SELECT * FROM ax_dispatches WHERE id = $1", [int(req.params.id)]))[0]; if (!d) throw missing("Delivery note");
-    const units = await query("SELECT " + UNIT_COLS + " FROM ax_units WHERE dispatch_id = $1 AND parent_id IS NULL ORDER BY id", [d.id]);
-    const kids = await query("SELECT " + UNIT_COLS + " FROM ax_units WHERE dispatch_id = $1 AND parent_id IS NOT NULL ORDER BY id", [d.id]);
+    const was: number[] = d.cancelled_at ? (d.cancelled_units || []) : [];
+    const on = "(dispatch_id = $1 OR returned_from = $1 OR id = ANY($2::int[]))";
+    const units = await query("SELECT " + UNIT_COLS + ", returned_from = $1 AS returned FROM ax_units WHERE " + on + " AND parent_id IS NULL ORDER BY id", [d.id, was]);
+    const kids = await query("SELECT " + UNIT_COLS + " FROM ax_units WHERE " + on + " AND parent_id IS NOT NULL ORDER BY id", [d.id, was]);
     // ordered, loaded on this note, sent on earlier notes and still short, for each line of the order
     let lines: any[] = [];
     if (d.order_id) lines = await query(`SELECT l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
@@ -245,6 +270,7 @@ router.get("/dispatch/:id", view, async (req, res) => {
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [d.order_id, d.id]);
     const orderNo = d.order_id ? ((await query("SELECT no FROM ax_orders WHERE id = $1", [d.order_id]))[0] || {}).no || "" : "";
     res.json({ id: d.id, no: d.no, customer: d.customer, courier: d.courier, waybill: d.waybill, note: d.note, createdBy: d.created_by, createdAt: d.created_at, units, children: kids,
+      cancelledAt: d.cancelled_at, cancelReason: d.cancel_reason, cancelledBy: d.cancelled_by,
       orderId: d.order_id, orderNo, mode: d.mode, vehicle: d.vehicle, driver: d.driver, address: d.address, signedBy: d.signed_by, signedAt: d.signed_at, signature: d.signature, signedCopyName: d.signed_copy_name,
       lines: lines.map((l: any) => ({ ...l, shortM: r1(Math.max(0, l.orderedM - l.earlierM - l.loadedM)), overM: r1(Math.max(0, l.earlierM + l.loadedM - l.orderedM)) })) });
   } catch (e) { fail(res, e); }
@@ -296,6 +322,49 @@ router.post("/dispatch", stock, async (req, res) => {
     });
     res.status(201).json(d);
   } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
+});
+
+// A delivery note made by mistake, or a load that did not leave: the number is kept, the packs go back where they were and the order is open again.
+router.post("/dispatch/:id/cancel", stock, async (req, res) => {
+  try {
+    const why = text(req.body && req.body.reason, 200); if (!why) throw bad("Say why the delivery note is being cancelled.");
+    const who = actor(req);
+    await withTx(async (q: Q) => {
+      const d = (await q("SELECT * FROM ax_dispatches WHERE id = $1 FOR UPDATE", [int(req.params.id)]))[0]; if (!d) throw missing("Delivery note");
+      if (d.cancelled_at) throw bad(d.no + " is already cancelled.");
+      if (d.signed_at || d.signed_copy_name) throw bad(d.no + " has been signed as received. Book goods returned instead.");
+      if ((await q("SELECT 1 FROM ax_units WHERE returned_from = $1 LIMIT 1", [d.id])).length) throw bad("Goods from " + d.no + " have already been booked as returned.");
+      const back = await q("UPDATE ax_units u SET dispatch_id = NULL, status = CASE WHEN u.order_id IS NULL OR EXISTS (SELECT 1 FROM ax_orders o WHERE o.id = u.order_id AND o.stock_order) THEN 'stock' ELSE 'allocated' END WHERE u.dispatch_id = $1 RETURNING u.id, u.order_id", [d.id]);
+      await q("UPDATE ax_dispatches SET cancelled_at = now(), cancelled_by = $2, cancel_reason = $3, cancelled_units = $4 WHERE id = $1", [d.id, who, why, JSON.stringify(back.map((x: any) => x.id))]);
+      await refreshClosed(q, back.map((x: any) => x.order_id));
+      for (const oid of new Set(back.map((x: any) => x.order_id).filter(Boolean))) await event("dispatch", who, "Delivery note " + d.no + " cancelled: " + why, { orderId: oid as number }, q);
+      if (!back.some((x: any) => x.order_id)) await event("dispatch", who, "Delivery note " + d.no + " cancelled: " + why, {}, q);
+    });
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+
+// Goods that came back: chosen from the delivery note or scanned. They return on quality hold, and count as not sent, so the order is open again until they are replaced or closed short.
+router.post("/dispatch/:id/return", stock, async (req, res) => {
+  try {
+    const b = req.body || {}; const why = text(b.reason, 200); if (!why) throw bad("Say why they came back.");
+    const labels: string[] = (Array.isArray(b.labels) ? b.labels : []).map((x: unknown) => text(x, 40).toUpperCase()).filter(Boolean);
+    const ids: number[] = (Array.isArray(b.unitIds) ? b.unitIds : []).map((x: unknown) => int(x)).filter(Boolean);
+    if (!labels.length && !ids.length) throw bad("Scan or choose what came back.");
+    const who = actor(req);
+    const n = await withTx(async (q: Q) => {
+      const d = (await q("SELECT * FROM ax_dispatches WHERE id = $1 FOR UPDATE", [int(req.params.id)]))[0]; if (!d) throw missing("Delivery note");
+      if (d.cancelled_at) throw bad(d.no + " is cancelled, so nothing left on it.");
+      const rows = await q("SELECT id, label FROM ax_units WHERE (upper(label) = ANY($1::text[]) OR id = ANY($2::int[])) AND dispatch_id = $3 AND parent_id IS NULL", [labels, ids, d.id]);
+      if (rows.length < new Set([...labels, ...ids.map(String)]).size) throw bad("One of those is not on " + d.no + ", or it is inside a box (scan the box).");
+      const back = await q("UPDATE ax_units u SET dispatch_id = NULL, returned_from = $2, returned_at = now(), status = CASE WHEN u.order_id IS NULL OR EXISTS (SELECT 1 FROM ax_orders o WHERE o.id = u.order_id AND o.stock_order) THEN 'stock' ELSE 'allocated' END WHERE (u.id = ANY($1::int[]) OR u.parent_id = ANY($1::int[])) AND u.dispatch_id = $2 RETURNING u.id, u.order_id", [rows.map((r: any) => r.id), d.id]);
+      for (const x of back) await q("INSERT INTO ax_holds (target_kind, target_id, reason, held_by) VALUES ('unit',$1,$2,$3)", [x.id, "Returned on " + d.no + ": " + why, who]);
+      await refreshClosed(q, back.map((x: any) => x.order_id));
+      for (const oid of new Set(back.map((x: any) => x.order_id).filter(Boolean))) await event("dispatch", who, "Goods returned from " + d.no + " (" + rows.map((r: any) => r.label).join(", ") + "), on quality hold: " + why, { orderId: oid as number }, q);
+      return rows.length;
+    });
+    res.json({ ok: true, returned: n });
+  } catch (e) { fail(res, e); }
 });
 
 // The signature of whoever received it, drawn on the screen, and/or a scanned copy of the signed paper. Either can be added later.
@@ -387,7 +456,7 @@ router.post("/counts/:id/approve", requirePerm("ax.admin"), async (req, res) => 
       const v = await countView(s.id);
       const pick: number[] = b.voidIds === "all" || b.voidIds === undefined ? v.missing.map((m: any) => m.id) : (Array.isArray(b.voidIds) ? b.voidIds.map((x: unknown) => int(x)) : []);
       const ok = new Set(v.missing.map((m: any) => m.id)); const toVoid = pick.filter((x) => ok.has(x));
-      if (toVoid.length) await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated')", [toVoid, " [voided: not found in stock count " + s.id + "]"]);
+      if (toVoid.length) await q("UPDATE ax_units SET status = 'void', void_outcome = 'lost', note = note || $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated')", [toVoid, " [voided: not found in stock count " + s.id + "]"]);
       // pieces found in the wrong place are moved to the counted location
       const moved = s.location ? v.unexpected.filter((x: any) => x.unitId && ["stock", "allocated"].includes(x.status) && !x.parentId).map((x: any) => x.unitId) : [];
       if (moved.length) await q("UPDATE ax_units SET location = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated')", [moved, s.location]);

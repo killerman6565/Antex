@@ -60,8 +60,24 @@ export default function OrderDetail({ id }: { id: string }) {
     if (!(Number(adding.qty) > 0)) { setErr("A quantity above zero is required."); return; }
     if (await run(() => axApi("/orders/" + o.id + "/lines", send("POST", { productCode: adding.product!.code, qty: Number(adding.qty), notes: adding.note.trim() })), "Line added. A job is waiting in its department's queue.")) setAdding(null);
   };
-  const cancelLine = async (l: LineV) => { if (await sure({ title: "Cancel line " + l.lineNo + " (" + l.productCode + ")?", body: "Jobs that have not started are cancelled. This cannot be undone.", confirm: "Cancel line " + l.lineNo, cancel: "Keep line", danger: true })) void run(() => axApi("/orders/lines/" + l.id, send("PUT", { cancelled: true })), "Line cancelled."); };
-  const cancelOrder = async () => { if (o && await sure({ title: "Cancel order " + o.no + "?", body: "Every job that has not started is cancelled. This cannot be undone.", confirm: "Cancel order " + o.no, cancel: "Keep order", danger: true })) void run(() => axApi("/orders/" + o.id, send("PUT", { cancel: true })), "Order cancelled."); };
+  // a job on the machine is never left open: the server asks, and the office chooses to stop it or keep it running for stock
+  const [onMachine, setOnMachine] = useState<{ message: string; path: string; body: Record<string, unknown>; ok: string } | null>(null);
+  const cancelAsking = (path: string, body: Record<string, unknown>, ok: string) => run(async () => {
+    try { await axApi(path, send("PUT", body)); setOnMachine(null); }
+    catch (e: any) { if (!e.body?.needsRunning) throw e; setOnMachine({ message: e.message, path, body, ok }); throw new Error("Choose what happens to the job on the machine, below."); }
+  }, ok);
+  const cancelLine = async (l: LineV) => { if (await sure({ title: "Cancel line " + l.lineNo + " (" + l.productCode + ")?", body: "Jobs that have not started are cancelled. This cannot be undone.", confirm: "Cancel line " + l.lineNo, cancel: "Keep line", danger: true })) void cancelAsking("/orders/lines/" + l.id, { cancelled: true }, "Line cancelled."); };
+  const cancelOrder = async () => { if (o && await sure({ title: "Cancel order " + o.no + "?", body: "Every job that has not started is cancelled. This cannot be undone.", confirm: "Cancel order " + o.no, cancel: "Keep order", danger: true })) void cancelAsking("/orders/" + o.id, { cancel: true }, "Order cancelled."); };
+  const onMachineBox = onMachine ? (
+    <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alertdialog" aria-label="A job is on the machine">
+      <p className="mb-2 text-sm font-medium">{onMachine.message}</p>
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="danger" type="button" onClick={() => void cancelAsking(onMachine.path, { ...onMachine.body, running: "stop" }, onMachine.ok + " The job was stopped.")}>Stop the job</Btn>
+        <Btn type="button" onClick={() => void cancelAsking(onMachine.path, { ...onMachine.body, running: "keep" }, onMachine.ok + " The job keeps running for stock.")}>Keep it running for stock</Btn>
+        <Btn kind="plain" type="button" onClick={() => setOnMachine(null)}>Do not cancel</Btn>
+      </div>
+    </div>
+  ) : null;
 
   const closeShort = async () => {
     if (!closing || !o) return;
@@ -107,6 +123,7 @@ export default function OrderDetail({ id }: { id: string }) {
         {!cancelled && <Btn kind="danger" disabled={busy} onClick={cancelOrder}>Cancel order</Btn>}
       </PageHead>
       <Notice>{err}</Notice><Notice kind="ok">{ok}</Notice>
+      {onMachineBox}
       {closing && !closing.lineId ? <div className="mb-3">{closeForm}</div> : null}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">

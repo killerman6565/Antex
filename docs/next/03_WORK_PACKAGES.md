@@ -57,6 +57,8 @@ Done (30 December): the speed lookup finds the product's own speed itself, so pl
 **Trap:** Knitting's 498 minutes and the others' 552 were derived from a cost sheet, not from a shift. Keep them as the starting pattern, marked est. **DECIDE** question 3 for nights.
 **Proven when:** F07 says GONE. A job placed on 15 December with a shutdown to 11 January finishes in January. `check-care` is fully green.
 
+Done (30 December): shifts for each department, closed, short and extra days (2027 public holidays loaded) and the shutdown are set under Settings, Working time, and planning, uptime, speeds and job cost read them. The plan works itself out again when a page asks and it is over 10 minutes old. F07 and F33 say GONE; a shutdown to 11 January pushes a 15 December job into January (sum test). Not proved: real shift times for each department (question 3); Knitting still has one 498-minute day until they are given (F23).
+
 ### A6. Yarn already issued is not needed again (S)
 **Why:** F08. Shortages appear that are not real.
 **Do:** Need = recipe need for the metres left, less what has been issued to that job and not used yet, never below zero. One SQL piece used by the list, shortages, capacity and cover.

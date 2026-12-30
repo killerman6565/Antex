@@ -55,49 +55,78 @@ export function chooseRate(measured: { rate: number; runs: number; accepted?: bo
 
 // ---------------------------------------------------------------- machine calendar (South African time, UTC+2, no daylight saving)
 
-export type Cal = { minutesPerDay: number; workDays: number; dayStart: string };
+/** A shift as working time: when it starts (minutes after midnight), how many minutes it works, and which weekdays (1 = Monday). It may run past midnight. */
+export type Shift = { start: number; minutes: number; days: number[] };
+/** A day that is not like the others. closed: nobody works. short: only this many minutes. extra: worked although it is normally off (a holiday or a Saturday). */
+export type SpecialDay = { kind: "closed" | "short" | "extra"; minutes?: number | null };
+export type Cal = { minutesPerDay: number; workDays: number; dayStart: string; shifts?: Shift[]; special?: Record<string, SpecialDay> };
+
 const SA = 2 * 3600 * 1000, DAY = 86400000;
-const startMin = (c: Cal) => { const m = /^(\d{1,2}):(\d{2})$/.exec(c.dayStart || "07:00"); return m ? Number(m[1]) * 60 + Number(m[2]) : 420; };
+const clockMin = (s: string | undefined, fallback: number) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : fallback; };
+const startMin = (c: Cal) => clockMin(c.dayStart, 420);
+/** A shift as it is typed in Settings (start, end, unpaid break) turned into working time. An end at or before the start is the next morning. */
+export function shiftOf(s: { start: string; end: string; breakMin?: number | null; days?: number[] }): Shift {
+  const a = clockMin(s.start, 420); let b = clockMin(s.end, a); if (b <= a) b += 1440;
+  return { start: a, minutes: Math.max(0, b - a - (Number(s.breakMin) || 0)), days: s.days && s.days.length ? s.days : [1, 2, 3, 4, 5] };
+}
 // "SA ms": the instant shifted so UTC getters read South African clock time.
 const toSA = (d: Date) => d.getTime() + SA;
 const fromSA = (ms: number) => new Date(ms - SA);
-const isWorkDay = (saMs: number, c: Cal) => { const wd = new Date(saMs).getUTCDay(); return wd >= 1 && wd <= Math.max(1, Math.min(7, c.workDays)); };
 const dayFloor = (saMs: number) => Math.floor(saMs / DAY) * DAY;
+const weekday = (d0: number) => ((new Date(d0).getUTCDay() + 6) % 7) + 1;
+const shiftsOn = (c: Cal, wd: number): Shift[] =>
+  c.shifts && c.shifts.length ? c.shifts.filter((s) => s.days.includes(wd))
+  : wd <= Math.max(1, Math.min(7, c.workDays)) ? [{ start: startMin(c), minutes: c.minutesPerDay, days: [wd] }] : [];
 
-/** The first moment work can happen at or after `from`: inside the working window of a working day. */
-export function workStart(from: Date, c: Cal): Date {
-  let t = toSA(from); const s = startMin(c) * 60000, len = c.minutesPerDay * 60000;
-  for (let i = 0; i < 20; i++) {
-    const d0 = dayFloor(t);
-    if (!isWorkDay(d0, c)) { t = d0 + DAY + s; continue; }
-    if (t < d0 + s) return fromSA(d0 + s);
-    if (t >= d0 + s + len) { t = d0 + DAY + s; continue; }
-    return fromSA(t);
+/** The working windows that begin on one SA day, in SA ms. */
+function windowsOn(d0: number, c: Cal): [number, number][] {
+  const sp = c.special ? c.special[new Date(d0).toISOString().slice(0, 10)] : undefined;
+  if (sp && sp.kind === "closed") return [];
+  let shifts = shiftsOn(c, weekday(d0));
+  if (!shifts.length && sp && sp.kind === "extra") shifts = shiftsOn(c, 1); // an extra day is worked like a Monday
+  let out: [number, number][] = shifts.map((s): [number, number] => [d0 + s.start * 60000, d0 + (s.start + s.minutes) * 60000]).sort((a, b) => a[0] - b[0]);
+  if (sp && sp.minutes !== undefined && sp.minutes !== null) {
+    let left = sp.minutes * 60000;
+    out = out.map(([a, b]): [number, number] => { const e = Math.min(b, a + Math.max(0, left)); left -= e - a; return [a, e]; }).filter(([a, b]) => b > a);
   }
-  return fromSA(t);
+  return out;
 }
 
-/** `from` plus working minutes, skipping evenings and weekends. */
-export function addWorkingMinutes(from: Date, minutes: number, c: Cal): Date {
-  const s = startMin(c) * 60000, len = c.minutesPerDay * 60000;
-  let t = toSA(workStart(from, c)), left = Math.max(0, minutes) * 60000;
-  for (let i = 0; i < 4000 && left > 0; i++) {
-    const d0 = dayFloor(t), end = d0 + s + len, avail = end - t;
-    if (left <= avail) { t += left; left = 0; break; }
-    left -= avail; t = toSA(workStart(fromSA(d0 + DAY + s), c));
+/** Every working window from `from` (SA ms) onwards, in order, never overlapping. Starts the day before, because a night shift runs into the morning. */
+function* windows(from: number, c: Cal): Generator<[number, number]> {
+  let last = from;
+  for (let i = -1; i < 4000; i++) {
+    for (const [a, b] of windowsOn(dayFloor(from) + i * DAY, c)) { const s = Math.max(a, last); if (b > s) { yield [s, b]; last = b; } }
   }
-  return fromSA(t);
+}
+
+/** The working windows that begin on a day, as minutes after that day's midnight (past 1440 when a night shift runs into the morning). The board shades the rest. */
+export function workingWindows(day: string, c: Cal): [number, number][] {
+  const d0 = Date.parse(day + "T00:00:00Z");
+  return windowsOn(d0, c).map(([a, b]): [number, number] => [(a - d0) / 60000, (b - d0) / 60000]);
+}
+
+/** The first moment work can happen at or after `from`. */
+export function workStart(from: Date, c: Cal): Date {
+  for (const [a] of windows(toSA(from), c)) return fromSA(a);
+  return from;
+}
+
+/** `from` plus working minutes, skipping nights, days off, holidays and shutdowns. */
+export function addWorkingMinutes(from: Date, minutes: number, c: Cal): Date {
+  let left = Math.max(0, minutes) * 60000, end = toSA(from);
+  for (const [a, b] of windows(toSA(from), c)) {
+    if (left <= b - a) return fromSA(a + left);
+    left -= b - a; end = b;
+  }
+  return fromSA(end);
 }
 
 /** Working minutes between two instants. */
 export function workingMinutesBetween(a: Date, b: Date, c: Cal): number {
   if (b <= a) return 0;
-  const s = startMin(c) * 60000, len = c.minutesPerDay * 60000; let total = 0;
-  for (let d0 = dayFloor(toSA(a)); d0 <= toSA(b); d0 += DAY) {
-    if (!isWorkDay(d0, c)) continue;
-    const lo = Math.max(d0 + s, toSA(a)), hi = Math.min(d0 + s + len, toSA(b));
-    if (hi > lo) total += hi - lo;
-  }
+  const hi = toSA(b); let total = 0;
+  for (const [s, e] of windows(toSA(a), c)) { if (s >= hi) break; total += Math.min(e, hi) - s; }
   return total / 60000;
 }
 

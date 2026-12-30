@@ -1,5 +1,5 @@
 // Shapes returned by /api/ax. See artifacts/api-server/src/ax/*.ts for the source of each.
-export type Dept = { key: string; name: string; lanes: boolean; minutesPerDay: number; workDays: number; dayStart: string; targetEff: number; changeoverMin: number; defaultRate: number; colour: string };
+export type Dept = { key: string; name: string; lanes: boolean; minutesPerDay: number; workDays: number; dayStart: string; shifts?: { start: string; end: string; breakMin?: number; days: number[] }[] | null; targetEff: number; changeoverMin: number; defaultRate: number; colour: string };
 export type Machine = { code: string; name: string; dept: string; grp: string; kind: "production" | "prep" | "packing"; make?: string; heads: number; active: boolean; status: "ok" | "down"; sort: number; notes?: string };
 export type RouteStep = { key: string; name: string; group: string; kind: "prep" | "main" | "post" | "pack"; optional?: boolean };
 export type Packaging = { key: string; name: string; tareG: number; defaultM: number; canHold: boolean };

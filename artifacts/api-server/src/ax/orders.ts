@@ -6,6 +6,7 @@ import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, lineSettled, overproduction, saToday, daysBetween } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
+import { freshen } from "./engine";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, r1, type Q } from "./util";
 
 // Orders: a customer order with lines in metres. A line goes to a department from its product's route and lands in that department's queue as a job.
@@ -127,6 +128,7 @@ export const lateStepOf = (s: Step[]): Step | null => s.find((x) => x.late && x.
 const OPEN_STATUSES = ["open", "waiting", "planned", "running", "made", "packed"];
 router.get("/", view, async (req, res) => {
   try {
+    await freshen(); // the dates the list shows are worked out from "now"
     const r = await lineRules();
     const status = text(req.query.status, 20), late = text(req.query.late) === "1", lateStep = text(req.query.lateStep, 12), dept = text(req.query.dept, 30);
     const limit = Math.min(5000, Math.max(1, int(req.query.limit, 200))), offset = Math.max(0, int(req.query.offset, 0));

@@ -78,7 +78,7 @@ function EditMachine({ m, lk, groups, onClose, onSaved }: { m: Machine | null; l
 export function Departments({ lk, reloadLk }: Props) {
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">The working time planning and uptime are worked out from. Only these hours count, so a job left open overnight does not look like a night of production. Speeds below are the fallback when a product has none.</p>
+      <p className="mb-3 text-sm text-gray-600">The working time used when a department has no shift times set under Working time. Speeds below are the fallback when a product has none.</p>
       <Table head={["Department", "Working minutes a day", "Work days a week", "Day starts", "Uptime target (%)", "Changeover (min)", "Default speed (m/min per head)", ""]}>
         {lk.departments.map((d) => <DeptRow key={d.key + JSON.stringify(d)} d={d} onSaved={reloadLk} />)}
       </Table>

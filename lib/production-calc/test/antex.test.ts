@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -128,4 +128,28 @@ test("a measured speed far from the product's own waits to be accepted", () => {
   assert.deepEqual(pickRate({ rate: 13, runs: 5 }, 6, 3), { rate: 6, source: "product" });
   assert.deepEqual(pickRate({ rate: 13, runs: 5, accepted: true }, 6, 3), { rate: 13, source: "measured" });
   assert.deepEqual(pickRate({ rate: 7, runs: 5 }, 6, 3), { rate: 7, source: "measured" });
+});
+
+test("closed days, short days, two shifts, night shifts and shutdowns", () => {
+  const at = (d: string, t: string) => new Date(d + "T" + t + ":00+02:00");
+  const base = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
+  // Monday 4 January 2027 closed: work starts on Tuesday
+  const closed = { ...base, special: { "2027-01-04": { kind: "closed" as const } } };
+  assert.equal(workStart(at("2027-01-04", "08:00"), closed).toISOString(), at("2027-01-05", "07:00").toISOString());
+  assert.equal(workingMinutesBetween(at("2027-01-04", "00:00"), at("2027-01-05", "23:00"), closed), 552);
+  // two shifts
+  const two = { ...base, shifts: [shiftOf({ start: "06:00", end: "14:00" }), shiftOf({ start: "14:00", end: "22:00", breakMin: 30 })] };
+  assert.equal(workingMinutesBetween(at("2027-01-05", "00:00"), at("2027-01-05", "23:59"), two), 480 + 450);
+  // a night shift over midnight, Monday to Friday
+  const night = { ...base, shifts: [shiftOf({ start: "22:00", end: "06:00" })] };
+  assert.equal(workStart(at("2027-01-06", "01:00"), night).toISOString(), at("2027-01-06", "01:00").toISOString()); // Tuesday's night shift is still running
+  assert.equal(addWorkingMinutes(at("2027-01-05", "22:00"), 480 + 60, night).toISOString(), at("2027-01-06", "23:00").toISOString());
+  // a short day and an extra Saturday
+  const odd = { ...base, special: { "2027-01-05": { kind: "short" as const, minutes: 300 }, "2027-01-09": { kind: "extra" as const } } };
+  assert.equal(workingMinutesBetween(at("2027-01-05", "00:00"), at("2027-01-05", "23:59"), odd), 300);
+  assert.equal(workingMinutesBetween(at("2027-01-09", "00:00"), at("2027-01-09", "23:59"), odd), 552);
+  // a shutdown: a job placed on 15 December with a shutdown to 11 January finishes in January
+  const special: Record<string, { kind: "closed" }> = {};
+  for (let d = Date.parse("2026-12-16"); d <= Date.parse("2027-01-11"); d += 86400000) special[new Date(d).toISOString().slice(0, 10)] = { kind: "closed" };
+  assert.equal(addWorkingMinutes(at("2026-12-15", "07:00"), 1000, { ...base, special }).toISOString(), at("2027-01-12", "14:28").toISOString());
 });

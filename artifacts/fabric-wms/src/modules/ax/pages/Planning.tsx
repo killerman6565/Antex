@@ -12,6 +12,7 @@ import Stops from "../planning/Stops";
 import Assign from "../planning/Assign";
 import { Advanced } from "../mode";
 
+const ago = (at: string, now: string) => { const m = Math.max(0, Math.round((Date.parse(now) - Date.parse(at)) / 60000)); return m < 1 ? "just now" : m < 90 ? m + " min ago" : Math.round(m / 60) + " hours ago"; };
 const seg = "rounded-md border px-3 py-1.5 text-sm font-medium ";
 const on = "border-primary bg-primary text-white", off = "border-gray-300 bg-white text-gray-700 hover:bg-gray-50";
 
@@ -61,7 +62,7 @@ export default function Planning() {
   return (
     <div>
       <PageHead title="Planning" sub="Every machine against time. Hover a tile for the detail, click it to change it.">
-        {board && <span className="text-xs text-gray-500" aria-live="polite">As at {fmtHM(board.now)}</span>}
+        {board && <span className="text-xs text-gray-500" aria-live="polite">As at {fmtHM(board.now)}{board.planAt ? ", plan worked out " + ago(board.planAt, board.now) : ""}</span>}
         <Btn kind="plain" onClick={reload}>Refresh</Btn>
       </PageHead>
       <div className="mb-3 flex flex-wrap items-center gap-2">

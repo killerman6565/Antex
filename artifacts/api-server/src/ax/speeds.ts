@@ -1,6 +1,6 @@
-import { runMinutes, median, type Cal } from "@workspace/production-calc/antex";
+import { runMinutes, median } from "@workspace/production-calc/antex";
 import { query } from "../lib/pg";
-import { calOf } from "./engine";
+import { loadCals } from "./calendar";
 import type { Q } from "./util";
 
 const LAST = 10;               // how many finished runs a speed is taken from
@@ -22,20 +22,19 @@ export async function stopsAround(q: Q, runs: { machine: string; started_at: Dat
 export async function refreshSpeeds(codes?: string[], q: Q = (s, p) => query(s, p as unknown[])): Promise<number> {
   const wanted = codes ? [...new Set(codes.filter(Boolean))] : null;
   if (wanted && !wanted.length) return 0;
-  const [runs, depts] = await Promise.all([
+  const [runs, calFor] = await Promise.all([
     q(`SELECT * FROM (SELECT j.product_code AS code, m.dept, r.machine, greatest(1, r.heads)::int AS heads, r.metres::float AS metres, r.started_at, r.ended_at,
         row_number() OVER (PARTITION BY j.product_code ORDER BY r.ended_at DESC, r.id DESC) AS n
       FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id JOIN ax_machines m ON m.code = r.machine
       WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' AND j.product_code <> '' AND ($1::text[] IS NULL OR j.product_code = ANY($1::text[]))) x WHERE n <= ${LAST}`, [wanted]),
-    q("SELECT key, minutes_per_day, work_days, day_start FROM ax_departments"),
+    loadCals(q),
   ]);
   const stops = await stopsAround(q, runs as any);
   const stopsOf = new Map<number, typeof stops>();
   for (const s of stops) { const l = stopsOf.get(s.i) || []; l.push(s); stopsOf.set(s.i, l); }
-  const cals = new Map<string, Cal>(depts.map((d: any) => [d.key, calOf(d)]));
   const by = new Map<string, { rates: number[]; metres: number; headMin: number }>();
   runs.forEach((r: any, k: number) => {
-    const min = runMinutes({ start: new Date(r.started_at), end: new Date(r.ended_at) }, (stopsOf.get(k + 1) || []).map((s) => ({ start: new Date(s.started_at), end: s.ended_at ? new Date(s.ended_at) : null, share: s.scope === "head" ? 1 / r.heads : 1 })), cals.get(r.dept) || calOf(null));
+    const min = runMinutes({ start: new Date(r.started_at), end: new Date(r.ended_at) }, (stopsOf.get(k + 1) || []).map((s) => ({ start: new Date(s.started_at), end: s.ended_at ? new Date(s.ended_at) : null, share: s.scope === "head" ? 1 / r.heads : 1 })), calFor(r.dept));
     const headMin = min * r.heads;
     if (headMin < MIN_HEAD_MIN) return;
     const g = by.get(r.code) || { rates: [], metres: 0, headMin: 0 }; by.set(r.code, g);

@@ -2,7 +2,9 @@ import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, isValidPin } from "../lib/tabletPin";
-import { text, num, fail, bad, missing, int, bool, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
+import { text, num, fail, bad, missing, int, bool, dayStr, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
+import { shiftOf, daysBetween, saToday } from "@workspace/production-calc/antex";
+import { freshen } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS, SETTINGS } from "./defaults";
 
 // Masters: what back office owns so that four departments never keep four versions of the truth. Mounted at /api/ax.
@@ -23,7 +25,7 @@ router.get("/lookups", view, async (req, res) => {
       settings(), scopeOf(req),
     ]);
     res.json({
-      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour })),
+      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour })),
       machines, routes, reasons, settings: st, scope,
       packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold, est: p.est })),
       setupFields: SETUP_FIELDS, setupResultFields: SETUP_RESULT_FIELDS,
@@ -151,15 +153,64 @@ router.put("/machines/:code", admin, async (req, res) => {
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
+/** After working time changes, every department's plan is worked out again straight away. */
+async function replan() { await query("DELETE FROM ax_plan_runs"); await freshen(); }
+function cleanShifts(v: unknown): string | null {
+  if (v === null || (Array.isArray(v) && !v.length)) return null; // back to the single shift
+  if (!Array.isArray(v) || v.length > 4) throw bad("Give up to four shifts.");
+  const time = (x: unknown) => { const t = text(x, 5); if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) throw bad("A shift needs a start and an end time, like 07:00."); return t; };
+  return JSON.stringify(v.map((s: any) => {
+    const days: number[] = [...new Set<number>((Array.isArray(s.days) ? s.days : []).map((d: unknown) => int(d)).filter((d: number) => d >= 1 && d <= 7))].sort();
+    if (!days.length) throw bad("Tick the days each shift works.");
+    const out = { start: time(s.start), end: time(s.end), breakMin: Math.min(600, Math.max(0, int(s.breakMin, 0))), days };
+    if (!(shiftOf(out).minutes >= 30)) throw bad("A shift needs at least 30 minutes of work after the break.");
+    return out;
+  }));
+}
+
+// ---------------------------------------------------------------- closed, short and extra days (holidays, the shutdown, a worked Saturday)
+router.get("/calendar", view, async (req, res) => {
+  try {
+    const year = int(req.query.year, Number(saToday().slice(0, 4)));
+    res.json(await query("SELECT day::text AS day, CASE WHEN kind IN ('short','extra') THEN kind ELSE 'closed' END AS kind, minutes, note FROM ax_calendar WHERE day >= make_date($1, 1, 1) AND day <= make_date($1, 12, 31) ORDER BY day", [year]));
+  } catch (e) { fail(res, e); }
+});
+router.put("/calendar", admin, async (req, res) => {
+  try {
+    const b = req.body || {}; const from = dayStr(b.from), to = dayStr(b.to) || from;
+    if (!from || !to || to < from) throw bad("Choose the first and last day.");
+    if (daysBetween(from, to) > 120) throw bad("Choose at most 120 days at a time.");
+    const kind = ["closed", "short", "extra"].includes(text(b.kind, 10)) ? text(b.kind, 10) : "closed";
+    const minutes = kind === "closed" ? null : num(b.minutes);
+    if (kind === "short" && !(minutes! > 0)) throw bad("Say how many minutes are worked on a short day.");
+    await query("INSERT INTO ax_calendar (day, kind, minutes, note, by) SELECT d::date, $3, $4, $5, $6 FROM generate_series($1::date, $2::date, '1 day') d ON CONFLICT (day) DO UPDATE SET kind = excluded.kind, minutes = excluded.minutes, note = excluded.note, by = excluded.by",
+      [from, to, kind, minutes, text(b.note, 120), actor(req)]);
+    await event("plan", actor(req), "Working days: " + from + (to === from ? "" : " to " + to) + " marked " + kind);
+    await replan();
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+router.delete("/calendar", admin, async (req, res) => {
+  try {
+    const from = dayStr(req.query.from), to = dayStr(req.query.to) || from; if (!from || !to) throw bad("Choose the day.");
+    await query("DELETE FROM ax_calendar WHERE day BETWEEN $1::date AND $2::date", [from, to]);
+    await event("plan", actor(req), "Working days: " + from + (to === from ? "" : " to " + to) + " back to normal");
+    await replan();
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+
 router.put("/departments/:key", admin, async (req, res) => {
   try {
     const b = req.body || {}; const sets: string[] = []; const v: unknown[] = [req.params.key];
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
     if ("lanes" in b) put("lanes", bool(b.lanes)); if ("minutesPerDay" in b) put("minutes_per_day", Math.max(60, int(b.minutesPerDay, 552))); if ("workDays" in b) put("work_days", Math.min(7, Math.max(1, int(b.workDays, 5))));
     if ("dayStart" in b && /^\d{1,2}:\d{2}$/.test(text(b.dayStart))) put("day_start", text(b.dayStart)); if ("targetEff" in b) put("target_eff", num(b.targetEff) || 85); if ("changeoverMin" in b) put("changeover_min", num(b.changeoverMin) || 0); if ("defaultRate" in b) put("default_rate", num(b.defaultRate) || 1);
+    if ("shifts" in b) put("shifts", cleanShifts(b.shifts));
     if (!sets.length) throw bad("Nothing to change.");
     const r = await query("UPDATE ax_departments SET " + sets.join(", ") + " WHERE key = $1 RETURNING key", v);
     if (!r.length) throw missing("Department");
+    await replan();
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

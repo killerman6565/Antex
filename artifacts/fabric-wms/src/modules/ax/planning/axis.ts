@@ -1,4 +1,4 @@
-import { planStatus, addDays, daysBetween, saDay, workingMinutesBetween, type Cal } from "@workspace/production-calc/antex";
+import { planStatus, addDays, daysBetween, saDay, workingMinutesBetween, workingWindows, type Cal } from "@workspace/production-calc/antex";
 import type { Job, Risk } from "../types";
 import type { CSSProperties } from "react";
 
@@ -7,7 +7,7 @@ export const DAY = 86400000, SA = 2 * 3600000;
 export type CalEntry = Cal & { name: string; colour: string; lanes: boolean };
 export type BMachine = { code: string; name: string; dept: string; grp: string; kind: "production" | "prep" | "packing"; heads: number; status: "ok" | "down" };
 export type PJob = Job & { dueIso: string | null };
-export type Board = { now: string; dept: string; scope: string[]; calendar: Record<string, CalEntry>; machines: BMachine[]; blocks?: { id: number; machine: string; startsAt: string; endsAt: string; kind: string; note: string; serviceId: number | null }[]; jobs: Job[]; queue: Job[]; counts: { draft: number; late: number; atRisk: number; queued: number } };
+export type Board = { now: string; planAt?: string | null; dept: string; scope: string[]; calendar: Record<string, CalEntry>; machines: BMachine[]; blocks?: { id: number; machine: string; startsAt: string; endsAt: string; kind: string; note: string; serviceId: number | null }[]; jobs: Job[]; queue: Job[]; counts: { draft: number; late: number; atRisk: number; queued: number } };
 export type Axis = { startSA: number; days: number; dayW: number; startDow: number };
 
 export const MOVABLE = ["queued", "draft", "planned", "ready"];
@@ -54,20 +54,22 @@ export function makeAxis(now: Date, jobs: Job[], dayW: number): Axis {
 export const xOf = (ax: Axis, iso: string | Date) => ((typeof iso === "string" ? Date.parse(iso) : iso.getTime()) + SA - ax.startSA) / DAY * ax.dayW;
 export const timeAtX = (ax: Axis, x: number) => new Date(ax.startSA + (x / ax.dayW) * DAY - SA);
 
-const startMin = (c: Cal) => { const m = /^(\d{1,2}):(\d{2})$/.exec(c.dayStart || "07:00"); return m ? Number(m[1]) * 60 + Number(m[2]) : 420; };
-/** Background for a machine row: grey for time that is not worked (weekends and, when zoomed in, nights), a thin line between days. */
+/** Background for a machine row: grey for time that is not worked (days off, holidays, shutdowns and, when zoomed in, nights), a thin line between days. */
 export function rowBackground(ax: Axis, c: Cal, nights: boolean): CSSProperties {
-  const shade = "rgba(15,23,42,0.07)", stops: string[] = [];
-  for (let i = 0; i < 7; i++) {
-    const dow = (ax.startDow + i) % 7, work = dow >= 1 && dow <= Math.min(7, c.workDays);
-    const a = (i / 7) * 100, b = ((i + 1) / 7) * 100, w = 100 / 7;
-    if (!work) stops.push(`${shade} ${a}% ${b}%`);
-    else if (nights) {
-      const s = startMin(c) / 1440, e = Math.min(1, (startMin(c) + c.minutesPerDay) / 1440);
-      stops.push(`${shade} ${a}% ${a + s * w}%`, `transparent ${a + s * w}% ${a + e * w}%`, `${shade} ${a + e * w}% ${b}%`);
-    } else stops.push(`transparent ${a}% ${b}%`);
+  const shade = "rgba(15,23,42,0.07)", stops: string[] = [], total = ax.days * 1440;
+  // working time across the whole axis, in minutes from its first midnight; the day before is included for a night shift that runs into it
+  const first = new Date(ax.startSA).toISOString().slice(0, 10), work: [number, number][] = [];
+  for (let i = -1; i < ax.days; i++) {
+    const w = workingWindows(addDays(first, i), c);
+    if (!nights) { if (w.length && i >= 0) work.push([i * 1440, (i + 1) * 1440]); }
+    else for (const [a, b] of w) work.push([i * 1440 + a, i * 1440 + b]);
   }
-  return { backgroundImage: `linear-gradient(to right,#e5e7eb 1px,transparent 1px), linear-gradient(to right,${stops.join(",")})`, backgroundSize: `${ax.dayW}px 100%, ${ax.dayW * 7}px 100%`, backgroundRepeat: "repeat-x" };
+  work.sort((a, b) => a[0] - b[0]);
+  let at = 0; const pc = (m: number) => ((m / total) * 100).toFixed(3) + "%";
+  const off = (to: number) => { if (to > at) stops.push(`transparent ${pc(at)}`, `${shade} ${pc(at)} ${pc(to)}`, `transparent ${pc(to)}`); };
+  for (const [a, b] of work) { off(Math.min(total, a)); at = Math.max(at, Math.min(total, b)); }
+  off(total);
+  return { backgroundImage: `linear-gradient(to right,#e5e7eb 1px,transparent 1px)` + (stops.length ? `, linear-gradient(to right,${stops.join(",")})` : ""), backgroundSize: `${ax.dayW}px 100%` + (stops.length ? `, ${ax.days * ax.dayW}px 100%` : ""), backgroundRepeat: "repeat-x, no-repeat" };
 }
 
 /** Stack jobs that overlap in time into sub rows on one machine. */

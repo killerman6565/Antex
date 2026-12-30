@@ -3,7 +3,7 @@ import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
 import { text, fail, int, dayStr, settings, settingNum, r1, r2, minuteRateOf, missing, actor, event } from "./util";
-import { loadCtx, type Ctx } from "./engine";
+import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
 import { tiles } from "./floor";
 import { jobOut } from "./plan";
@@ -233,6 +233,7 @@ router.get("/tv", view, async (req, res) => {
 // The home page: what needs attention today, in a handful of numbers.
 router.get("/home", view, async (_req, res) => {
   try {
+    await freshen();
     const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
     const week = span({}); const today = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
     const [jobs, t, up, lost, rej, packed, fin, orders, low, drafts, longStops] = await Promise.all([

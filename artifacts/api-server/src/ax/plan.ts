@@ -2,9 +2,9 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, saDay } from "@workspace/production-calc/antex";
+import { lineRisk, saDay, saToday, addDays } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
-import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor } from "./engine";
+import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
 
 // The planning board. One board for the whole factory and a filtered board for each department (the department buttons on the screen). Mounted at /api/ax/plan.
@@ -31,6 +31,7 @@ export function jobOut(j: any, pack: number, buf: number, now = new Date()) {
 router.get("/board", view, async (req, res) => {
   try {
     const dept = text(req.query.dept, 30);
+    await freshen(dept ? [dept] : undefined);
     const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
     const mach = [...ctx.machines.values()].filter((m: any) => (!dept || m.dept === dept) && m.kind !== "packing").sort((a: any, b: any) => a.sort - b.sort);
     const rows = await query(JOB_SQL + " WHERE ($1::text = '' OR j.dept = $1) AND j.status IN ('draft','planned','ready','running','stopped','queued') ORDER BY j.machine, j.seq", [dept]);
@@ -40,7 +41,8 @@ router.get("/board", view, async (req, res) => {
     const blocks = await query("SELECT id, machine, starts_at AS \"startsAt\", ends_at AS \"endsAt\", kind, note, service_id AS \"serviceId\" FROM ax_blocks WHERE ends_at > now() - interval '2 days' AND machine = ANY($1::text[]) ORDER BY starts_at", [mach.map((m: any) => m.code)]);
     res.json({ blocks,
       now: new Date().toISOString(), dept, scope: await scopeOf(req),
-      calendar: Object.fromEntries([...ctx.depts.values()].map((d: any) => [d.key, { minutesPerDay: Number(d.minutes_per_day), workDays: Number(d.work_days), dayStart: d.day_start, name: d.name, colour: d.colour, lanes: !!d.lanes }])),
+      calendar: Object.fromEntries([...ctx.depts.values()].map((d: any) => { const c = ctx.cal(d.key); return [d.key, { ...c, special: Object.fromEntries(Object.entries(c.special || {}).filter(([day]) => day >= addDays(saToday(), -7) && day <= addDays(saToday(), 180))), name: d.name, colour: d.colour, lanes: !!d.lanes }]; })),
+      planAt: (await query("SELECT min(at) AS at FROM ax_plan_runs WHERE $1::text = '' OR dept = $1", [dept]))[0].at,
       machines: mach.map((m: any) => ({ code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, downReason: m.status === "down" ? String(m.notes || "") : "" })),
       jobs: jobs.filter((j) => j.status !== "queued"), queue: jobs.filter((j) => j.status === "queued" && j.kind === "main"),
       counts: { draft: jobs.filter((j) => j.status === "draft").length, late: jobs.filter((j) => j.risk === "late").length, atRisk: jobs.filter((j) => j.risk === "at_risk").length, queued: jobs.filter((j) => j.status === "queued").length },

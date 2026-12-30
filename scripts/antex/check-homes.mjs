@@ -7,7 +7,7 @@ const check = (name, good, seen = "") => { console.log((good ? "ok   " : "FAIL "
 // fact: the tables it lives in, and the only places that may write it. Loading start-up data and sample data is not editing.
 const LOADERS = ["seed.ts", "sample.ts", "sampleExtra.ts"];
 const HOMES = {
-  "Product figures (weight, speed, price, packaging, unit, made from)": { tables: ["ax_products"], home: "Settings, Products", writers: ["masters.ts post /products", "masters.ts post /products/:code/rate", "masters.ts post /products/bulk", "masters.ts put /products/:code", "imports.ts post /", "imports.ts post /:id/undo", "floor.ts post /jobs/:id/setup"] },
+  "Product figures (weight, speed, price, packaging, unit, made from)": { tables: ["ax_products"], home: "Settings, Products", writers: ["sage.ts (top)", "masters.ts post /products", "masters.ts post /products/:code/rate", "masters.ts post /products/bulk", "masters.ts put /products/:code", "imports.ts post /", "imports.ts post /:id/undo", "floor.ts post /jobs/:id/setup"] },
   "Recipe (yarn per 100 m)": { tables: ["ax_bom"], home: "Stores, Recipes", writers: ["materials.ts put /recipes/:code", "materials.ts post /recipes/import", "imports.ts setRecipe"] },
   "Yarn price": { tables: ["ax_material_prices"], home: "Costing, Prices", writers: ["costing.ts put /prices/:code", "imports.ts post /", "imports.ts post /:id/undo", "materials.ts receiveLot"] },
   "Reasons": { tables: ["ax_reasons", "ax_reason_tags"], home: "Settings, Reasons", writers: ["masters.ts post /reasons", "masters.ts put /reasons/:id"] },
@@ -25,6 +25,8 @@ for (const [fact, h] of Object.entries(HOMES)) {
   const extra = found.filter((a) => !h.writers.includes(a));
   check(fact + " has one home: " + h.home, found.length > 0 && !extra.length, extra.length ? "also written by " + extra.join(", ") : found.length + " write routes");
 }
+const sage = [...readFileSync(new URL("sage.ts", dir), "utf8").matchAll(/UPDATE ax_\w+ SET ([^"]+?) WHERE/g)].map((m) => m[1]);
+check("the Sage match writes nothing but the Sage code", sage.length === 2 && sage.every((x) => /^sage_code = \$2(, updated_at = now\(\))?$/.test(x)), sage.join(" | "));
 // a setting is changed through one route, which logs it
 const callers = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".check.ts") && !LOADERS.includes(f) && f !== "util.ts").flatMap((f) => (/setSetting\(/.test(readFileSync(new URL(f, dir), "utf8")) ? [f] : []));
 check("only Settings saves a setting", callers.join() === "masters.ts", callers.join());

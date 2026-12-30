@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -340,4 +340,27 @@ test("cord needed for laces, and when the cord is late", () => {
   assert.equal(cordLate({ done: false, due: "2027-01-05", end: "2027-01-04", today }), false);
   assert.equal(cordLate({ done: false, due: "2027-01-05", end: null, today }), false);
   assert.equal(cordLate({ done: true, due: "2026-12-01", end: null, today }), false);
+});
+
+test("a Sage list is read with or without its heading row", () => {
+  assert.deepEqual(readSageList("Account Code\tAccount Name\nAC01\tAcme (Pty) Ltd\n\nAC02\tBeta").rows.map((r) => [r.code, r.name]), [["AC01", "Acme (Pty) Ltd"], ["AC02", "Beta"]]);
+  assert.deepEqual(readSageList('AC01,"Acme, Durban"').rows.map((r) => [r.code, r.name]), [["AC01", "Acme, Durban"]]);
+  assert.ok(readSageList("Name,Balance\nAcme,1").problem);
+  assert.ok(readSageList("").problem);
+});
+
+test("matching to Sage: code, then the same name, then names a person has to accept", () => {
+  assert.equal(nameKey("The Acme & Co. (Pty) Ltd."), "ACME AND CO");
+  const ours = [{ key: "1", name: "Sample Textiles (Pty) Ltd" }, { key: "2", name: "Sample Clothing" }, { key: "3", name: "Sample Uniforms Durban" }, { key: "4", name: "Nothing Like It" }, { key: "5", name: "x", code: "AB-12" }];
+  const theirs = [{ code: "S1", name: "SAMPLE TEXTILES" }, { code: "S2", name: "Sample Clothng" }, { code: "S3", name: "Sample Uniforms" }, { code: "AB12", name: "Different words" }];
+  const m = matchSage(ours, theirs);
+  assert.deepEqual(m.map((x) => [x.key, x.sageCode, x.how]), [["1", "S1", "exact"], ["2", "S2", "close"], ["3", "S3", "close"], ["5", "AB12", "code"]]);
+  assert.equal(matchSage(ours, theirs, false).length, 2, "without fuzzy only code and exact names");
+  assert.equal(matchSage([{ key: "a", name: "Sample One" }, { key: "b", name: "Sample One" }], [{ code: "S9", name: "Sample One" }]).length, 1, "a Sage code is used once");
+});
+
+test("two codes that differ only by a space are not mixed up", () => {
+  const ours = [{ key: "a", name: "one", code: "AB 12" }, { key: "b", name: "two", code: "AB12" }];
+  assert.deepEqual(matchSage(ours, [{ code: "AB12", name: "x" }, { code: "AB 12", name: "y" }], false).map((m) => [m.key, m.sageCode]), [["a", "AB 12"], ["b", "AB12"]]);
+  assert.equal(matchSage(ours, [{ code: "AB-12", name: "x" }], false).length, 0, "which of the two is meant cannot be said");
 });

@@ -291,6 +291,9 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /reports/value | money | x | x | x | x | x |  |  |  |  |  |
 | GET /reports/waste | view | x | x | x | x | x | x | x | x | x | x |
 | PUT /routes/:key | admin | x | x |  |  |  |  |  |  |  |  |
+| POST /sage/accept | edit | x |  | x | x | x |  |  |  |  |  |
+| POST /sage/match | edit | x |  | x | x | x |  |  |  |  |  |
+| GET /sage/unmatched | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /settings | view | x | x | x | x | x | x | x | x | x | x |
 | PUT /settings/:key | admin | x | x |  |  |  |  |  |  |  |  |
 | POST /shift/actions | edit | x |  | x | x | x |  |  |  |  |  |

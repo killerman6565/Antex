@@ -570,13 +570,10 @@ export const PASTE_HEADS: Record<string, string> = {
 };
 const headKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** A pasted block: tabs (straight from Excel), else semicolons, else commas. The first line names the columns. */
-export function readPaste(text: string): { rows: { line: number; cells: Record<string, string> }[]; heads: string[]; ignored: string[]; problem?: string } {
-  const none = (problem: string) => ({ rows: [], heads: [], ignored: [], problem });
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const first = lines.findIndex((l) => l.trim()); if (first < 0) return none("Paste the list first.");
-  const d = lines[first].includes("\t") ? "\t" : lines[first].includes(";") ? ";" : ",";
-  const split = (l: string) => {
+/** Splits a line of a pasted block: tabs (straight from Excel), else semicolons, else commas, as the first line shows. */
+function splitterFor(firstLine: string): (l: string) => string[] {
+  const d = firstLine.includes("\t") ? "\t" : firstLine.includes(";") ? ";" : ",";
+  return (l: string) => {
     const out: string[] = []; let cur = "", quoted = false;
     for (let i = 0; i < l.length; i++) {
       const c = l[i];
@@ -586,6 +583,14 @@ export function readPaste(text: string): { rows: { line: number; cells: Record<s
     }
     out.push(cur.trim()); return out;
   };
+}
+
+/** A pasted block: tabs (straight from Excel), else semicolons, else commas. The first line names the columns. */
+export function readPaste(text: string): { rows: { line: number; cells: Record<string, string> }[]; heads: string[]; ignored: string[]; problem?: string } {
+  const none = (problem: string) => ({ rows: [], heads: [], ignored: [], problem });
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.findIndex((l) => l.trim()); if (first < 0) return none("Paste the list first.");
+  const split = splitterFor(lines[first]);
   const head = split(lines[first]); const keys = head.map((h) => PASTE_HEADS[headKey(h)] || "");
   const heads = keys.filter(Boolean);
   if (!keys.includes("code") && !keys.includes("material")) return none("The first line must name the columns, starting with code (or material, for yarn prices).");
@@ -623,4 +628,65 @@ export const cordMetres = (productMetres: number, perM: number): number => Math.
 export function cordLate(c: { done: boolean; due: string | null | undefined; end: string | null | undefined; today: string }): boolean {
   if (c.done || !c.due) return false;
   return c.today > c.due || (!!c.end && c.end > c.due);
+}
+
+// ---------------------------------------------------------------- matching a list from Sage to ours
+
+/** A customer or item list from Sage: a code and a name on each line. A heading row is used when there is one, else the first column is the code. */
+export function readSageList(text: string): { rows: { line: number; code: string; name: string }[]; problem?: string } {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.findIndex((l) => l.trim()); if (first < 0) return { rows: [], problem: "Paste the list first." };
+  const split = splitterFor(lines[first]); const head = split(lines[first]).map((h) => h.toLowerCase().replace(/[^a-z]/g, ""));
+  if (head.length < 2) return { rows: [], problem: "Each line needs a code and a name." };
+  let code = head.findIndex((h) => /code|^account$|^accountno|number$/.test(h));
+  let name = head.findIndex((h, i) => i !== code && /name|description/.test(h));
+  const headed = code >= 0 && name >= 0;
+  if (!headed) { if (head.some((h) => /code|name|description/.test(h))) return { rows: [], problem: "The heading row needs both a code column and a name column." }; code = 0; name = 1; }
+  const rows = lines.slice(headed ? first + 1 : first).map((l, i) => ({ l, line: (headed ? first + 2 : first + 1) + i })).filter((r) => r.l.trim())
+    .map(({ l, line }) => { const c = split(l); return { line, code: (c[code] || "").trim(), name: (c[name] || "").trim() }; }).filter((r) => r.code);
+  return rows.length ? { rows } : { rows, problem: "No lines with a code were found." };
+}
+
+/** A name with the legal endings and punctuation taken off, so "Acme (Pty) Ltd." and "ACME" read the same. */
+export const nameKey = (s: string): string => s.toUpperCase().replace(/&/g, " AND ").replace(/\bT\s*\/\s*A\b/g, " ").replace(/[^A-Z0-9]+/g, " ")
+  .split(" ").filter((w) => w && !["PTY", "LTD", "LIMITED", "PROPRIETARY", "CC", "INC", "THE"].includes(w)).join(" ");
+
+const pairsOf = (s: string) => { const t = s.replace(/ /g, ""), m = new Map<string, number>(); for (let i = 0; i < t.length - 1; i++) { const p = t.slice(i, i + 2); m.set(p, (m.get(p) || 0) + 1); } return m; };
+/** How alike two names are, 0 to 1: shared pairs of letters, or one name being the other with words added. */
+export function nameScore(a: string, b: string): number {
+  const x = nameKey(a), y = nameKey(b); if (!x || !y) return 0;
+  if (x.replace(/ /g, "") === y.replace(/ /g, "")) return 1;
+  const p = pairsOf(x), q = pairsOf(y); let same = 0, n = 0, m = 0;
+  for (const [k, v] of p) { n += v; same += Math.min(v, q.get(k) || 0); }
+  for (const v of q.values()) m += v;
+  const dice = n + m ? (2 * same) / (n + m) : 0;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  const inside = short.length >= 5 && (" " + long + " ").includes(" " + short + " ") ? 0.85 : 0;
+  return Math.min(0.99, Math.max(dice, inside));
+}
+
+export type SageMatch = { key: string; sageCode: string; sageName: string; how: "code" | "exact" | "close"; score: number };
+/**
+ * Suggest which Sage code belongs to which of ours. Each side is used once, best matches first. `fuzzy` also offers names that are only alike;
+ * a person has to accept those. Nothing is saved here.
+ */
+export function matchSage(ours: { key: string; name: string; code?: string }[], theirs: { code: string; name: string }[], fuzzy = true): SageMatch[] {
+  const flat = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const byCode = new Map<string, number>(), byName = new Map<string, number[]>();
+  // the same code first; a code that differs only by a space or a dash counts only when nothing else looks like it, on either side
+  const exactCode = new Map(theirs.map((t, i) => [t.code.toUpperCase(), i] as const));
+  const seen = (list: string[]) => list.reduce((m, f) => m.set(f, (m.get(f) || 0) + 1), new Map<string, number>());
+  const ourFlat = seen(ours.flatMap((o) => (o.code ? [flat(o.code)] : []))), theirFlat = seen(theirs.map((t) => flat(t.code)));
+  theirs.forEach((t, i) => { if (theirFlat.get(flat(t.code)) === 1) byCode.set(flat(t.code), i); const k = nameKey(t.name).replace(/ /g, ""); if (k) byName.set(k, [...(byName.get(k) || []), i]); });
+  const taken = new Set<number>(), done = new Map<string, SageMatch>();
+  const take = (o: { key: string }, i: number, how: SageMatch["how"], score: number) => { taken.add(i); done.set(o.key, { key: o.key, sageCode: theirs[i].code, sageName: theirs[i].name, how, score: Math.round(score * 100) / 100 }); };
+  for (const o of ours) { const i = o.code ? exactCode.get(o.code.toUpperCase()) : undefined; if (i !== undefined && !taken.has(i)) take(o, i, "code", 1); }
+  for (const o of ours) { if (done.has(o.key) || !o.code || ourFlat.get(flat(o.code)) !== 1) continue; const i = byCode.get(flat(o.code)); if (i !== undefined && !taken.has(i)) take(o, i, "code", 1); }
+  for (const o of ours) { if (done.has(o.key)) continue; const i = (byName.get(nameKey(o.name).replace(/ /g, "")) || []).find((j) => !taken.has(j)); if (i !== undefined) take(o, i, "exact", 1); }
+  if (fuzzy) {
+    const pairs: { o: { key: string; name: string }; i: number; s: number }[] = [];
+    for (const o of ours) if (!done.has(o.key)) theirs.forEach((t, i) => { if (!taken.has(i)) { const s = nameScore(o.name, t.name); if (s >= 0.72) pairs.push({ o, i, s }); } });
+    for (const p of pairs.sort((a, b) => b.s - a.s)) if (!done.has(p.o.key) && !taken.has(p.i)) take(p.o, p.i, "close", p.s);
+  }
+  return ours.flatMap((o) => (done.has(o.key) ? [done.get(o.key)!] : []));
 }

@@ -20,6 +20,7 @@ import care from "./care";
 import quality from "./quality";
 import targets from "./targetsPage";
 import places from "./placesPage";
+import sage from "./sage";
 import { hideMoney } from "./money";
 
 // Antex production system, mounted at /api/ax. One router per area; see docs/ANTEX_APP.md for what each does.
@@ -41,6 +42,7 @@ router.use("/", packing);          // /packing/* /units/* /finished/* /dispatch/
 router.use("/materials", materials);
 router.use("/reports", reports);
 router.use("/admin", admin);
+router.use("/sage", sage);
 router.use("/admin/sample", sample);
 router.use("/targets", targets);
 router.use("/places", places);

@@ -46,6 +46,8 @@ The first four change figures all through the app.
 12. How long may rubber and spandex be kept? Do they work oldest first? (F6)
 13. Can we have, for the 50 busiest products: grams a metre, speed, tapes across, and yarn per 100 m? Even on paper. (C2)
 14. Which printer, scale and handheld models, and which spots have no Wi-Fi? Can we take one tablet and one printer onto the floor for an hour?
+15. Four pairs of product codes on their list differ only by a space, dash or full stop (for example DE84796060-DT9 and DE84796060DT9). Are these two products or one typed twice?
+16. Is the Sage item code the same as their product code? (C8)
 
 ## Words to agree
 

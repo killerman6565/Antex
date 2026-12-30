@@ -133,6 +133,10 @@ A check can ask for a figure with a low and a high limit, by product where it di
 
 Labels are 100 x 150 mm unless changed in Settings. A run label prints when the set-up is signed; scanning it at Packing fills everything in but the scale reading. Machine labels (Settings, Machines) open a machine on the tablet. Print again from Packing if the printer drops off. Not yet printed on a real Zebra.
 
+### Sage codes (30 December)
+
+Customers and products hold their Sage code. "Match Sage codes" takes Sage's list, suggests matches and saves only what a person ticks. This is the groundwork for the Sage file, which waits for their import template.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

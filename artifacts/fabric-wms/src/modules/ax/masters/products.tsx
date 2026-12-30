@@ -6,6 +6,7 @@ import { axApi, fmtNum, send } from "../shared";
 import type { Lookups } from "../types";
 import { Modal, downloadCsv, useDebounced } from "../reports/kit";
 import { PasteModal } from "./paste";
+import { SageModal } from "./sage";
 import { Est, useSaver } from "./common";
 
 // Products: 2,554 of them. Search, edit one, set the stopwatch speed, and change many at once from a CSV file (round trip: download, edit in Excel, import).
@@ -18,7 +19,7 @@ export default function Products({ lk }: { lk: Lookups }) {
   const [seen, setSeen] = useState(0); const suggest = useLoad<{ code: string; lenCm: number }[]>(() => axApi("/products/piece-suggestions"), [seen]);
   const cords = useLoad<{ code: string; from: string }[]>(() => axApi("/products/made-from-suggestions"), [seen]);
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || ""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [route, setRoute] = useState(""); const [missing, setMissing] = useState(""); const [page, setPage] = useState(0);
-  const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState<boolean | string>(false); const [msg, setMsg] = useState("");
+  const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState<boolean | string>(false); const [msg, setMsg] = useState(""); const [sage, setSage] = useState(false);
   const path = "/products?limit=" + PAGE + "&offset=" + page * PAGE + "&q=" + encodeURIComponent(dq.trim()) + "&dept=" + dept + "&route=" + route + "&missing=" + missing;
   const { data, err, reload } = useLoad<{ rows: P[]; total: number }>(() => axApi(path), [path]);
   useEffect(() => setPage(0), [dq, dept, route, missing]);
@@ -37,7 +38,7 @@ export default function Products({ lk }: { lk: Lookups }) {
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-40"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{lk.departments.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Route<select className={inputCls + " mt-0.5 !w-40"} value={route} onChange={(e) => setRoute(e.target.value)}><option value="">All</option>{lk.routes.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-500">Missing<select className={inputCls + " mt-0.5 !w-44"} value={missing} onChange={(e) => setMissing(e.target.value)}><option value="">Nothing</option><option value="rate">No run speed</option><option value="weight">No weight per metre</option></select></label>
-        <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Paste from Excel</Btn></div>
+        <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Paste from Excel</Btn><Btn kind="plain" type="button" onClick={() => setSage(true)}>Match Sage codes</Btn></div>
       </div>
       {cords.data?.length ? <p className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{cords.data.length} {cords.data.length === 1 ? "product looks" : "products look"} like a length of cord on the list (for example {cords.data[0].code} from {cords.data[0].from}). Linked ones raise the cord job when they are ordered.
         <Btn kind="plain" type="button" className="min-h-[40px]" onClick={() => setImp("code\tmade from\n" + cords.data!.map((p) => p.code + "\t" + p.from).join("\n"))}>Look at them</Btn></p> : null}
@@ -63,6 +64,7 @@ export default function Products({ lk }: { lk: Lookups }) {
       )}
       {edit && <EditProduct code={edit} lk={lk} onClose={() => setEdit(null)} onSaved={reload} />}
       {imp && <PasteModal initial={imp === true ? "" : imp} onClose={() => setImp(false)} onDone={() => { reload(); setSeen((n) => n + 1); }} />}
+      {sage && <SageModal kind="products" onClose={() => setSage(false)} onDone={() => { reload(); setSeen((n) => n + 1); }} />}
     </div>
   );
 }
@@ -73,13 +75,13 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
   const [f, setF] = useState<Record<string, string>>({}); const [sw, setSw] = useState(""); const s = useSaver(); const loaded = useRef(false);
   useEffect(() => {
     if (!data || loaded.current) return; loaded.current = true;
-    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM), unit: data.unit === "each" ? "each" : "m", pieceLenCm: str(data.pieceLenCm), madeFrom: data.madeFrom || "", cordQty: str(data.unit === "each" && data.pieceLenCm ? Math.round((data.madeFromPerM ?? 1) * data.pieceLenCm * 10) / 10 : data.madeFromPerM ?? 1) });
+    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM), unit: data.unit === "each" ? "each" : "m", pieceLenCm: str(data.pieceLenCm), madeFrom: data.madeFrom || "", sageCode: (data as { sageCode?: string }).sageCode || "", cordQty: str(data.unit === "each" && data.pieceLenCm ? Math.round((data.madeFromPerM ?? 1) * data.pieceLenCm * 10) / 10 : data.madeFromPerM ?? 1) });
   }, [data]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const fromCode = pieceLenFromText(code) ?? pieceLenFromText(f.name || "");
   const NUM = ["pieceLenCm", "widthMm", "tapesAcross", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
   const save = () => s.run(async () => {
-    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging, unit: f.unit, madeFrom: (f.madeFrom || "").trim() };
+    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging, unit: f.unit, madeFrom: (f.madeFrom || "").trim(), sageCode: (f.sageCode || "").trim() };
     // cord is typed per piece for something sold by the piece, and kept as metres of cord for each metre
     const typed = (v: string | undefined) => Number(String(v || "").replace(",", ".")), cordQty = typed(f.cordQty), len = typed(f.pieceLenCm);
     if ((f.madeFrom || "").trim() && cordQty > 0) body.madeFromPerM = f.unit === "each" && len > 0 ? Math.round((cordQty / len) * 10000) / 10000 : cordQty;
@@ -110,6 +112,7 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
             {f.madeFrom ? <Field label={f.unit === "each" ? "Cord for one piece (cm)" : "Metres of cord for each metre"}><input className={inputCls} inputMode="decimal" value={f.cordQty || ""} onChange={set("cordQty")} /></Field> : null}
             <Field label="Default metres per spool"><input className={inputCls} inputMode="decimal" value={f.boxQty || ""} onChange={set("boxQty")} /></Field>
             <Field label={f.unit === "each" ? "Price per piece (R)" : "Price per metre (R)"}><input className={inputCls} inputMode="decimal" value={f.pricePerM || ""} onChange={set("pricePerM")} /></Field>
+            <Field label="Sage code (optional)"><input className={inputCls} value={f.sageCode || ""} maxLength={40} onChange={set("sageCode")} /></Field>
             <Field label={"Speed (m/min per head)" + (rateEst(data) ? " est." : "")}><input className={inputCls} inputMode="decimal" value={f.runRateMpm || ""} onChange={set("runRateMpm")} /></Field>
             <Field label="Minimum finished stock (m)"><input className={inputCls} inputMode="decimal" value={f.minStockM || ""} onChange={set("minStockM")} /></Field>
             <Field label="Maximum finished stock (m)"><input className={inputCls} inputMode="decimal" value={f.maxStockM || ""} onChange={set("maxStockM")} /></Field>

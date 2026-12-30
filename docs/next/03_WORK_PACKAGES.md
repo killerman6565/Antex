@@ -257,6 +257,8 @@ Done (30 December): 100 x 150 mm is the default, on existing data too. The run l
 **Do:** `sage_code` on customers and products. Load Sage's lists by CSV, suggest matches by name, a person accepts.
 **Proven when:** 453 customers match in one sitting, and the unmatched are listed.
 
+Done (30 December): Settings, Customers and Products have "Match Sage codes": paste or load Sage's list, ticked matches for the same code or name, unticked ones for names that are only alike, one save, and the unmatched listed and downloadable. Checked on all 459 customer records against a made-up Sage list with legal endings, capitals, slips and gaps: 410 same name, 40 offered as alike, 450 of 450 suggestions right, 9 listed as unmatched, under a tenth of a second. Not proved: against their real Sage export (the column names and how their names differ are unknown).
+
 ### C9. The Sage file (M) DECIDE question 6
 **Design 7.** Do not start without their template and one real example.
 **Proven when:** Antex imports one real delivery note into a test company in their Sage. Nothing less counts.

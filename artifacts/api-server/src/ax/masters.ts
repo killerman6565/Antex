@@ -37,7 +37,7 @@ router.get("/lookups", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- products
-const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, pieceLenCm: p.piece_len_cm === null || p.piece_len_cm === undefined ? null : Number(p.piece_len_cm), madeFrom: p.made_from || "", madeFromPerM: Number(p.made_from_per_m ?? 1), packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
+const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, sageCode: p.sage_code || "", widthMm: p.width_mm, unit: p.unit, pieceLenCm: p.piece_len_cm === null || p.piece_len_cm === undefined ? null : Number(p.piece_len_cm), madeFrom: p.made_from || "", madeFromPerM: Number(p.made_from_per_m ?? 1), packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
 
 // Search by code, name, width and colour words. Each word must appear in the code or the name. A customer's remembered codes are found too.
 router.get("/products", view, async (req, res) => {
@@ -107,7 +107,7 @@ router.get("/products/:code", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-const PRODUCT_COLS: Record<string, string> = { madeFrom: "made_from", madeFromPerM: "made_from_per_m", name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", pieceLenCm: "piece_len_cm", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
+const PRODUCT_COLS: Record<string, string> = { madeFrom: "made_from", madeFromPerM: "made_from_per_m", name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", pieceLenCm: "piece_len_cm", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes", sageCode: "sage_code" };
 const NUMERIC = new Set(["madeFromPerM", "widthMm", "pieceLenCm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
 function productSets(b: any, v: unknown[]) {
   const sets: string[] = [];
@@ -360,7 +360,7 @@ router.post("/people/:clock/pin", edit, async (req, res) => {
 router.get("/customers", view, async (req, res) => {
   try {
     const q = text(req.query.q, 60);
-    res.json(await query("SELECT id, name, codes, active FROM ax_customers WHERE active AND ($1 = '' OR name ILIKE '%' || $1 || '%') ORDER BY name LIMIT $2", [q, Math.min(500, int(req.query.limit, 60))]));
+    res.json(await query("SELECT id, name, codes, active, sage_code AS \"sageCode\" FROM ax_customers WHERE active AND ($1 = '' OR name ILIKE '%' || $1 || '%') ORDER BY name LIMIT $2", [q, Math.min(500, int(req.query.limit, 60))]));
   } catch (e) { fail(res, e); }
 });
 router.post("/customers", edit, async (req, res) => {
@@ -374,7 +374,7 @@ router.post("/customers", edit, async (req, res) => {
 router.put("/customers/:id", edit, tracked("Customer", "ax_customers", "id", (req) => req.params.id), async (req, res) => {
   try {
     const b = req.body || {};
-    const r = await query("UPDATE ax_customers SET name = coalesce(nullif($2,''), name), active = coalesce($3, active), codes = coalesce($4::jsonb, codes) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 120), "active" in b ? bool(b.active) : null, b.codes && typeof b.codes === "object" ? JSON.stringify(b.codes) : null]);
+    const r = await query("UPDATE ax_customers SET name = coalesce(nullif($2,''), name), active = coalesce($3, active), codes = coalesce($4::jsonb, codes), sage_code = coalesce($5, sage_code) WHERE id = $1 RETURNING id", [int(req.params.id), text(b.name, 120), "active" in b ? bool(b.active) : null, b.codes && typeof b.codes === "object" ? JSON.stringify(b.codes) : null, "sageCode" in b ? text(b.sageCode, 40) : null]);
     if (!r.length) throw missing("Customer");
     res.json({ ok: true });
   } catch (e) { fail(res, e); }

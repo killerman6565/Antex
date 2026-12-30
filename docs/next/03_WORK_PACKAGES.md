@@ -363,6 +363,8 @@ Done (30 December): the wall screen shows a changeover on its tile, red once it 
 
 Pick these after the pilot has two weeks of real data. None needs a new module.
 
+Done (30 December): F2. New order, "Check the date" puts the line in the queue, runs the real planner and rolls it back: earliest date it can leave, whether the due date is met, what comes from stock, the machines and jobs ahead, yarn that is short, and which waiting jobs it would push late (`check-orders.mjs`). Not proved: the dates themselves, which rest on estimated speeds and pack days. F7 was already there (Planning, "Who runs which machines this shift"; the tablet puts "my machines" first).
+
 | No. | What | Why it fits an elastics factory |
 |---|---|---|
 | F1 | **Better order on a machine.** Suggest a swap: "Run white before black and save 95 minutes of changeover." | Uses B6. BMA `sequence.ts` has the search |

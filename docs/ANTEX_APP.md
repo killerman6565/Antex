@@ -204,6 +204,10 @@ Overview, Management. Three questions: are we delivering on time, are we losing 
 - Performance, **Weekly sheet**: the six reports Antex types by hand (uptime by machine, rejects in kg, reject % on knitted elastic, yarn waste, packed metres per packer per day, packed metres against capacity) for one week, Monday to Sunday, on one A4 page. It opens on the last whole week. A star marks a figure that misses its target.
 - Capacity is our reading of "metres at 100%": planned minutes on each machine at the speed of what it ran that week (or last ran), on all its heads. Under 60% of planned time with a known speed it says "Cannot say". Speeds are estimates until measured.
 
+### Can we take this order? (30 December)
+
+New order, **Check the date** on a line. The line goes into the department's queue, the real planner drafts it (queue, changeovers, splits, warping and winding), the finish plus the pack days is the date it can leave, and the whole draft is rolled back, so nothing is saved. It says whether the due date is met, what comes from finished stock (stock held elsewhere is named, not counted), which machines after how many jobs, yarn that would be short and what is on order, and which waiting jobs it would make late.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

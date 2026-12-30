@@ -157,5 +157,14 @@ step("cancel a count", await call("POST", "/counts/" + cs2.id + "/cancel", {}));
 const ot = step("on time in full", await call("GET", "/orders/otif?days=365"), (j) => j.orders + " orders, " + j.totalPct + "%");
 ok("otif rows have the figures", Array.isArray(ot.rows) && ot.rows.every((r) => "otifPct" in r && r.otif <= r.orders));
 
+// the date check: the line goes in the queue, the real planner drafts it, and everything is rolled back
+const count = async () => (await call("GET", "/orders?limit=2000")).j.length;
+const n0 = await count(), small = (await call("POST", "/plan/promise", { product: code, metres: 2000 })).j;
+ok("the date check gives a date", !!small.ready && Math.abs(small.toMakeM + small.fromStockM - 2000) < 0.01, JSON.stringify(small));
+const huge = (await call("POST", "/plan/promise", { product: code, metres: 3000000, due: new Date(Date.now() - 86400000).toISOString().slice(0, 10) })).j;
+ok("an impossible date is refused, with the earliest one", huge.meets === false && huge.ready > small.ready, JSON.stringify([huge.ready, small.ready, huge.cannot]));
+ok("and nothing was saved", (await count()) === n0, n0 + " and " + (await count()));
+expectFail("date check without metres", await call("POST", "/plan/promise", { product: code }), 400);
+
 console.log(fails ? "\n" + fails + " FAILED" : "\nALL OK");
 process.exit(fails ? 1 : 0);

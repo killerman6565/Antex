@@ -5,6 +5,7 @@ import { PageHead, Btn, Card, Notice, Field, inputCls } from "@/components/erp";
 import { ProductBox, type Product } from "../orders/ProductBox";
 import { axApi, send, useLookups, fmtNum, fmtM, fmtQty, pieceLen, minutesText, todaySA } from "../shared";
 import { Advanced, useMode } from "../mode";
+import { DateCheck } from "../orders/DateCheck";
 
 type Line = { key: number; code: string; product: Product | null; qty: string; note: string; group: string; hint?: string; candidates?: Product[] };
 type Net = { freeM: number; fromStockM: number; toMakeM: number; away?: { place: string; metres: number }[] };
@@ -15,7 +16,7 @@ type Parsed = { customer: string; po: string; due: string; lines: { raw: string;
 let nextKey = 1;
 const blank = (): Line => ({ key: nextKey++, code: "", product: null, qty: "", note: "", group: "" });
 
-function QuoteLine({ line }: { line: Line }) {
+function QuoteLine({ line, due }: { line: Line; due: string }) {
   const { mode } = useMode();
   const { lookups, deptName } = useLookups();
   const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState(""); const [net, setNet] = useState<Net | null>(null);
@@ -37,14 +38,12 @@ function QuoteLine({ line }: { line: Line }) {
   const p = line.product; if (!p) return null;
   const ms = (lookups?.machines || []).filter((m) => m.dept === p.dept && m.kind === "production");
   const down = ms.filter((m) => m.status === "down").length;
-  // shortcut: earliest finish = now + one-head time shared over the working machines, ignores queue already booked, use /plan for the real answer.
-  const finish = quote && quote.machines > 0 ? new Date(Date.now() + (quote.minutesOnOneHead / quote.machines) * 60000) : null;
-  const when = (d: Date) => d.toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short" });
   return (
     <div className="mt-1 rounded bg-gray-50 px-2 py-1 text-xs text-gray-600">
-      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtQty(net.fromStockM, len)} already in stock{net.toMakeM > 0 ? ", so only " + fmtQty(net.toMakeM, len) + " to make" : ", so nothing needs making"}, earliest delivery, if every machine is free, {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.{net.away?.length ? " Also " + net.away.map((w) => fmtQty(w.metres, len) + " in " + w.place).join(" and ") + ", which is not counted above." : ""}</div> : null}
+      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtQty(net.fromStockM, len)} already in stock{net.toMakeM > 0 ? ", so only " + fmtQty(net.toMakeM, len) + " to make." : ", so nothing needs making."}{net.away?.length ? " Also " + net.away.map((w) => fmtQty(w.metres, len) + " in " + w.place).join(" and ") + ", which is not counted above." : ""}</div> : null}
       {len && qty > 0 ? fmtM(metres) + " of cord for " + fmtNum(qty) + " pieces of " + len + " cm. " : ""}{deptName(p.dept)}, {ms.length} machine{ms.length === 1 ? "" : "s"}{down ? " (" + down + " down)" : ""}{p.packaging ? ", packed in " + p.packaging : ""}.
-      {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head{quote.machines > 1 ? ", about " + minutesText(quote.minutesOnOneHead / quote.machines) + " across " + quote.machines + " machines" : ""}.{finish ? " Earliest finish about " + finish.toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " (est.)." : ""}</span> : net && net.toMakeM === 0 ? null : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
+      {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head.</span> : net && net.toMakeM === 0 ? null : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
+      {code && metres > 0 && <DateCheck product={code} metres={metres} due={due} lenCm={len} />}
     </div>
   );
 }
@@ -215,7 +214,7 @@ export default function OrderNew(_p: any) {
               {l.hint && <p className="mt-1 text-xs text-amber-800">{l.hint}</p>}
               {l.candidates && l.candidates.length > 0 && <div className="mt-1 flex flex-wrap gap-1 text-xs">Did you mean: {l.candidates.map((c) => <button key={c.code} type="button" className="rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50" onClick={() => set(l.key, { product: c, code: c.code, candidates: undefined, hint: "" })}>{c.code} {c.name}</button>)}</div>}
               <Advanced><input className={inputCls + " mt-2"} placeholder="Note for this line (optional)" aria-label="Note for this line" value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} /></Advanced>
-              <QuoteLine line={l} />
+              <QuoteLine line={l} due={due} />
               <Advanced><div className="mt-2 grid items-end gap-2 sm:grid-cols-[14rem_auto]"><Field label="Run together with other lines (group tag, optional)"><input className={inputCls} maxLength={30} value={l.group} placeholder="e.g. SETUP-A" onChange={(e) => set(l.key, { group: e.target.value })} /></Field>{customer.trim() && l.product ? <span className="mb-2 text-xs text-gray-500">Customer codes on file for {l.product.code}: {aliases.filter((a) => a.productCode === l.product!.code).map((a) => a.alias).join(", ") || "none"}</span> : null}</div></Advanced>
             </div>
           ))}

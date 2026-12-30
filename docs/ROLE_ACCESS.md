@@ -219,6 +219,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /plan/jobs/:id/move | plan | x |  | x | x | x |  |  |  |  |  |
 | POST /plan/jobs/:id/split | plan | x |  | x | x | x |  |  |  |  |  |
 | POST /plan/jobs/:id/unassign | plan | x |  | x | x | x |  |  |  |  |  |
+| POST /plan/promise | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /plan/quote | view | x | x | x | x | x | x | x | x | x | x |
 | POST /plan/recalc | plan | x |  | x | x | x |  |  |  |  |  |
 | GET /products | view | x | x | x | x | x | x | x | x | x | x |

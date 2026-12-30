@@ -28,6 +28,22 @@ LEFT JOIN (SELECT coalesce(x.feeds_job, x.id) AS job, t.material_code, -sum(t.qt
 WHERE j.kind = 'main' AND j.${OPEN_JOB}`;
 const NEED_SQL = `SELECT code, sum(kg)::float AS kg FROM (${JOB_NEED_SQL}) jn GROUP BY code`;
 
+/**
+ * The yarn a new length of one product would need against what is free after the open jobs: only the materials that would fall short.
+ * expected is the earliest date a sent purchase order for it is due.
+ */
+export async function yarnFor(productCode: string, metres: number, allow: number) {
+  const rows = await query(`SELECT m.code, m.name, b.kg_per_100m::float AS per, coalesce(l.onhand,0)::float AS "onHand", coalesce(n.kg,0)::float AS promised, ${ON_ORDER("m")} AS "onOrder",
+      (SELECT to_char(min(p.expected), 'YYYY-MM-DD') FROM ax_po_lines pl JOIN ax_purchase_orders p ON p.id = pl.po_id WHERE pl.material_code = m.code AND p.status IN ('sent','part') AND pl.qty_kg > pl.received_kg) AS expected
+    FROM ax_bom b JOIN ax_materials m ON m.code = b.material_code
+    LEFT JOIN (SELECT material_code, sum(qty) AS onhand FROM ax_mat_lots WHERE status <> 'quarantine' AND ${NOT_HELD} GROUP BY material_code) l ON l.material_code = m.code
+    LEFT JOIN (${NEED_SQL}) n ON n.code = m.code WHERE b.product_code = $2 ORDER BY m.code`, [allow, productCode]);
+  const short = rows.map((r: any) => { const need = (metres / 100) * r.per * (1 + allow / 100), free = Math.max(0, r.onHand - r.promised);
+    return { code: r.code as string, name: r.name as string, neededKg: r2(need), freeKg: r2(free), shortKg: r2(need - free), onOrderKg: r2(r.onOrder), expected: (r.expected as string | null) || null };
+  }).filter((r) => r.shortKg > 0.01);
+  return { hasRecipe: rows.length > 0, short };
+}
+
 /** The planned jobs that need a material there is not enough of, with the name of one of them: the same sums as the shortages page. */
 export async function shortJobs(allow: number): Promise<Map<number, string>> {
   const rows = await query(`SELECT jn.id, min(m.name) AS name FROM (${JOB_NEED_SQL}) jn JOIN ax_materials m ON m.code = jn.code

@@ -278,7 +278,7 @@ function sold(p: { unit: string; piece_len_cm?: unknown; code: string }, typed: 
   return { metres: metresOfPieces(typed, len), lenCm: len };
 }
 
-async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string, cordNeed?: number) {
+export async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string, cordNeed?: number) {
   const no = await nextDocNo("JC", q, 4);
   const seq = Number((await q("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE dept = $1", [line.dept]))[0].s);
   // the job holds only what this run weighs (the set-up sample). Until then the order line's weight, then the product's, is read where needed (weightFor).

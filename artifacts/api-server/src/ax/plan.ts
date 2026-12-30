@@ -4,6 +4,7 @@ import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
+import { promiseDate } from "./promise";
 import { loadCtx, recalcDept, draftPlan, previewDraft, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen, changeoverFor } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
 
@@ -247,6 +248,15 @@ router.get("/quote", view, async (req, res) => {
     const step = mainStep(ctx, p.route);
     const eligible = [...ctx.machines.values()].filter((m: any) => m.dept === p.dept && m.kind === "production" && m.status !== "down" && (!step || !step.group || m.grp === step.group));
     res.json({ product: p.code, metres, ratePerHead: r1(rt.rate * 100) / 100, rateSource: rt.source, machines: eligible.length, minutesOnOneHead: Math.round(metres / (rt.rate * (ctx.planEff / 100))) });
+  } catch (e) { fail(res, e); }
+});
+
+// The same question answered by the planner itself (ax/promise.ts). Nothing is saved: the draft it makes is rolled back.
+router.post("/promise", requirePerm("ax.edit"), async (req, res) => {
+  try {
+    const b = req.body || {}; const code = text(b.product, 60); if (!code) throw bad("Choose a product.");
+    const due = b.due ? dayStr(b.due) : null; if (b.due && !due) throw bad("The due date is not a date.");
+    res.json(await promiseDate(code, num(b.metres) || 0, due, actor(req)));
   } catch (e) { fail(res, e); }
 });
 

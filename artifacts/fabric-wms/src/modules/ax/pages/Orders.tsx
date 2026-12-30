@@ -36,8 +36,8 @@ function StatusChip({ r }: { r: Row }) {
   const [word, cls] = r.stage === "dispatched" ? (r.closedShort ? ["Closed short", "bg-amber-100 text-amber-900"] : ["Sent", "bg-green-100 text-green-900"]) : r.risk === "late" ? [(over > 0 ? "Late " + over + (over === 1 ? " day" : " days") : "Late") + (r.stage === "packed" ? ", packed, waiting to go" : ""), "bg-red-100 text-red-900"] : r.risk === "at_risk" ? ["Tight", "bg-amber-100 text-amber-900"] : r.stage === "waiting" || r.risk === "no_date" ? ["Planned", "bg-gray-100 text-gray-700"] : ["On time", "bg-green-100 text-green-900"];
   return <span className={"inline-block whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold " + cls}>{word}</span>;
 }
-const CHEV_HEAD: [string, string][] = [["prep", "Warping and winding"], ["main", "Machines"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Dispatch"]];
-const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Dispatched", cancelled: "Cancelled" };
+const CHEV_HEAD: [string, string][] = [["prep", "Warping and winding"], ["main", "Machines"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Despatch"]];
+const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Despatched", cancelled: "Cancelled" };
 const isOpen = (r: Row) => r.stage !== "dispatched" && r.stage !== "cancelled";
 
 export default function Orders(_p: any) {

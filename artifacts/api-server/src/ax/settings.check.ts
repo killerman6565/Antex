@@ -21,6 +21,8 @@ check("a list of names is kept and trimmed", JSON.stringify(cs("locations", [" A
 check("an empty list is refused", throws(() => cs("locations", [])));
 check("a list with a number in it is refused", throws(() => cs("locations", ["A", 3])));
 check("text must not be empty", throws(() => cs("labelSize", "  ")));
+check("Antex's own words are kept", JSON.stringify(cs("words", { reject: ["Scrap", "", ""] })) === '{"reject":["Scrap","",""]}');
+check("a word with markup is refused", throws(() => cs("words", { reject: ["<b>x</b>"] })));
 check("a key with no default passes through", checkSetting("sampleLoaded", undefined, "x") === "x");
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

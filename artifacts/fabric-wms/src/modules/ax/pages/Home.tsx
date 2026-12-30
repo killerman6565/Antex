@@ -136,9 +136,9 @@ export default function Home() {
         <Tile href="/packing" label="Packed today" value={home ? fmtM(Math.round(home.packedToday.metres)) : dash} sub={home ? home.packedToday.units + " units" : undefined} />
       </div>
 
-      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Stock and dispatch</h2>
+      <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Stock and despatch</h2>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile href="/dispatch" label="Dispatches today" value={disp ? sentToday.length : dash} sub={disp ? fmtM(Math.round(sentToday.reduce((s: number, d: any) => s + (d.metres || 0), 0))) : undefined} />
+        <Tile href="/dispatch" label="Despatches today" value={disp ? sentToday.length : dash} sub={disp ? fmtM(Math.round(sentToday.reduce((s: number, d: any) => s + (d.metres || 0), 0))) : undefined} />
         <Tile href="/materials" label="Raw materials low" value={home ? home.rawBelowMin : dash} sub="Below the reorder level" tone={home && home.rawBelowMin ? "warn" : undefined} />
         <Tile href="/materials?tab=shortages" label="Short for planned jobs" value={shortages ? shortages.shortages.length : dash} sub="Materials" tone={shortages && shortages.shortages.length ? "bad" : undefined} />
         <Tile href="/stock" label="Slow-moving finished stock" value={fin ? fin.totals.slow : dash} sub={fin ? "Products not moved for " + fin.slowDays + " days" : undefined} tone={fin && fin.totals.slow ? "warn" : undefined} />

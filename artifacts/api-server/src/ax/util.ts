@@ -36,6 +36,11 @@ export const settingNum = (s: Record<string, any>, key: string, d: number): numb
 /** Checks a value sent for a setting against the shape of its default (a number stays a number, a rate keeps its rand, a list stays a list), so a typo cannot turn every cost into NaN. Returns the value to store. */
 export function checkSetting(key: string, def: unknown, v: unknown): unknown {
   const pos = (x: unknown, what: string) => { const n = typeof x === "string" && x.trim() !== "" ? Number(x.replace(",", ".")) : x; if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e9) throw bad(what + " must be a number that is not negative."); return n; };
+  if (key === "words") {
+    const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    if (!o || Object.keys(o).length > 40 || Object.entries(o).some(([k, f]) => k.length > 20 || !Array.isArray(f) || f.length > 4 || f.some((x) => typeof x !== "string" || x.length > 40 || /[<>]/.test(x)))) throw bad("A word is plain text of up to 40 letters.");
+    return o;
+  }
   if (Array.isArray(def)) { if (!Array.isArray(v) || !v.length || v.length > 100 || v.some((x) => typeof x !== "string" || !x.trim() || x.length > 80)) throw bad("This setting is a list of names, with at least one."); return v.map((x: string) => x.trim()); }
   if (typeof def === "number") return pos(v, "This setting");
   if (typeof def === "string") { if (typeof v !== "string" || !v.trim() || v.length > 80) throw bad("This setting cannot be empty."); return v.trim(); }

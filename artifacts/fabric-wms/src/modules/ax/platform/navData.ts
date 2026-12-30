@@ -25,12 +25,12 @@ export const GROUPS: NavGroup[] = [
     { to: "/quality", label: "Quality", match: /^\/quality/, words: "hold reject check ncr complaint" },
     { to: "/trace", label: "Trace", match: /^\/trace/, words: "trace label lot batch recall" }] },
   { key: "stock", label: "Stores and despatch", items: [
-    { to: "/dash/stock", label: "Dashboard", match: /^\/dash\/stock/, words: "dashboard kpi insight overview stock yarn finished dispatch" },
+    { to: "/dash/stock", label: "Dashboard", match: /^\/dash\/stock/, words: "dashboard kpi insight overview stock yarn finished despatch dispatch" },
     { to: "/packing", label: "Packing", match: /^\/packing/, words: "pack label scale weigh print" },
     { to: "/stock", label: "Finished stock", match: /^\/stock/, words: "finished goods boxes customer stock" },
     { to: "/materials", label: "Raw materials", match: /^\/materials/, words: "yarn spandex rubber thread kg receive issue" },
     { to: "/purchasing", label: "Purchasing", match: /^\/purchasing/, words: "buy supplier purchase order reorder" },
-    { to: "/dispatch", label: "Dispatch", match: /^\/dispatch/, words: "delivery note courier waybill ship" }] },
+    { to: "/dispatch", label: "Despatch", match: /^\/dispatch/, words: "dispatch despatch delivery note courier waybill ship" }] },
   { key: "money", label: "Performance", items: [
     { to: "/dash/money", label: "Dashboard", match: /^\/dash\/money/, words: "dashboard kpi insight overview performance cost minute rate efficiency" },
     { to: "/costing", label: "Costing", money: true, match: /^\/costing/, words: "cost minute rate price margin" },

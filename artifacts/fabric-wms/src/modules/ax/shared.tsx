@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { axApi, send } from "@/lib/erpApi";
 import { useLoad } from "@/components/erp";
@@ -67,7 +68,7 @@ export function DeptButtons({ value, onChange, allLabel = "All departments", dep
 /** A small number tile for the top of a page. */
 export function Stat({ label, value, sub, tone }: { label: ReactNode; value: ReactNode; sub?: ReactNode; tone?: "good" | "warn" | "bad" }) {
   const c = tone === "bad" ? "text-red-700" : tone === "warn" ? "text-amber-700" : tone === "good" ? "text-green-700" : "text-gray-900";
-  return <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"><div className="text-sm font-medium text-muted-foreground">{label}</div><div className={"mt-1 text-2xl font-semibold font-display " + c}>{value}</div>{sub ? <div className="text-xs text-gray-500">{sub}</div> : null}</div>;
+  return <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"><div className="text-sm font-medium text-muted-foreground">{say(label)}</div><div className={"mt-1 text-2xl font-semibold font-display " + c}>{value}</div>{sub ? <div className="text-xs text-gray-500">{say(sub)}</div> : null}</div>;
 }
 
 /** Reads and sets one query-string value (the chosen department, a tab) so a link or a refresh keeps it. */

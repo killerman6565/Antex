@@ -172,7 +172,7 @@ function NewNote() {
 
   return (
     <div>
-      <PageHead title="Dispatch" sub="Scan boxes onto the truck, then print the delivery note.">{others.length ? <Link href="/dispatch/agent" className="inline-flex min-h-[44px] items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-gray-50">Type an agent note</Link> : null}</PageHead>
+      <PageHead title="Despatch" sub="Scan boxes onto the truck, then print the delivery note.">{others.length ? <Link href="/dispatch/agent" className="inline-flex min-h-[44px] items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-gray-50">Type an agent note</Link> : null}</PageHead>
       <Advanced><OrderLoad onDone={() => { avail.reload(); past.reload(); sum.reload(); }} /></Advanced>
       <Notice>{err || avail.err || past.err}</Notice>
       {made ? (

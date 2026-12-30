@@ -19,7 +19,7 @@ const COVER_CHIP: Record<string, [string, string]> = { ok: ["OK", "bg-green-100 
 const card = "rounded-xl border border-gray-200 bg-white p-4 shadow-sm";
 const th = "p-2 text-xs font-semibold text-gray-500";
 
-const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Dispatched", transferred: "Sent to another place" };
+const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Despatched", transferred: "Sent to another place" };
 const STATUS_CLS: Record<string, string> = { stock: "bg-green-100 text-green-800", allocated: "bg-blue-100 text-blue-800", dispatched: "bg-gray-200 text-gray-700", transferred: "bg-blue-100 text-blue-800" };
 const ageDays = (u: Unit) => Math.floor((Date.now() - new Date(u.packedAt).getTime()) / 86400000);
 const clickRow = "cursor-pointer hover:bg-gray-50";
@@ -148,7 +148,7 @@ export default function Stock(_p: any) {
         </div>
         <div className="mb-2 flex flex-wrap items-end gap-2">
           <div className="min-w-[200px] flex-1 sm:max-w-xs"><label className="mb-0.5 block text-xs text-gray-500" htmlFor="st-q">Search</label><input id="st-q" className={inputCls + " h-10"} placeholder="Label, product, customer, order" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"], ["transferred", "Sent to another place"]]} />
+          <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Despatched"], ["transferred", "Sent to another place"]]} />
           <Sel id="st-dept" label="Department" value={dept} onChange={setDept} options={[["", "All"], ...(lookups?.departments || []).map((d) => [d.key, d.name] as [string, string])]} />
           <Sel id="st-loc" label="Location" value={loc} onChange={setLoc} options={[["", "All"], ...locations.map((l) => [l, l] as [string, string])]} />
           <label className="flex min-h-[44px] pointer-coarse:min-h-12 items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>

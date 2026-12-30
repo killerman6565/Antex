@@ -1,3 +1,4 @@
+import { sayHtml } from "@/lib/words";
 // The factory's own paper forms, printed by the app with what the app already knows filled in. They copy the paper forms line for
 // line (same labels, same order, same boxes), because people fill them in by hand exactly as before. Nothing here changes how
 // the factory works: it only saves writing the same facts again.
@@ -39,7 +40,8 @@ function printArea(css: string): { w: number; h: number } {
  *  - With twoUp, a short document (less than half a page) is printed twice on the one sheet with a cut line, for the copy that goes with the goods and the copy kept in the office,
  *    instead of using a third of a sheet and wasting the rest.
  */
-export function openAndPrint(title: string, css: string, body: string, opts: { fit?: boolean; twoUp?: boolean } = {}): boolean {
+export function openAndPrint(title: string, css: string, html: string, opts: { fit?: boolean; twoUp?: boolean } = {}): boolean {
+  const body = sayHtml(html);
   const w = window.open("", "_blank");
   if (!w) return false;
   w.document.open();

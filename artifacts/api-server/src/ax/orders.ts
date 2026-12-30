@@ -81,7 +81,7 @@ async function loadLines(orderIds: number[]): Promise<any[]> {
 // Every order goes through prep, main, finishing, packing and dispatch. Each step gets a state, planned and actual dates, and a late mark, so back office sees where an order is stuck.
 // Prep and main come from the jobs; packing and dispatch from the packed and dispatched units. Finishing is not a job of its own: it shows only for products whose route has a finishing step, and counts as done once packing starts.
 export type Step = { key: "prep" | "main" | "finishing" | "packing" | "dispatch"; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
-const STEP_NAME: Record<string, string> = { prep: "Prep", main: "Main run", finishing: "Finishing", packing: "Packing", dispatch: "Dispatch" };
+const STEP_NAME: Record<string, string> = { prep: "Prep", main: "Main run", finishing: "Finishing", packing: "Packing", dispatch: "Despatch" };
 const iso = (v: any): string | null => (v ? new Date(v).toISOString() : null);
 
 export async function stepsFor(orders: { id: number; due: string | null }[], ordered: Map<number, number>, packLead: number, finished: Set<number>): Promise<Map<number, Step[]>> {
@@ -118,7 +118,7 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
     const dispPe = o.due ? day(o.due, 0) : null; const lastSent = g && sentDone ? iso(g.d1) : null;
     const disp: Step = { key: "dispatch", name: STEP_NAME.dispatch, state: sentDone ? "done" : sent > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: dispPe, actualStart: g ? iso(g.d0) : null, actualEnd: lastSent, late: false, why: "" };
     disp.late = sentDone ? !!(o.due && lastSent && new Date(lastSent).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }) > o.due) : !!(o.due && o.due < today);
-    if (disp.late) disp.why = sentDone ? "Left after the due date" : "Due " + o.due + " and not fully dispatched";
+    if (disp.late) disp.why = sentDone ? "Left after the due date" : "Due " + o.due + " and not fully despatched";
     out.set(o.id, [prep, main, fin, pack, disp]);
   }
   return out;

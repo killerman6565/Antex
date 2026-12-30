@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { addDays, saToday } from "@workspace/production-calc/antex";
@@ -52,8 +53,8 @@ export function TabBar({ tabs, active, onSelect, label }: { tabs: { key: string;
     <nav className="mb-4 flex flex-wrap gap-1 border-b border-gray-200" aria-label={label}>
       {tabs.map((t) => {
         const on = t.key === active; const cls = "-mb-px inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded-t border border-b-0 px-3 py-1.5 text-sm font-medium " + (on ? "border-gray-200 bg-white text-primary" : "border-transparent text-gray-600 hover:bg-gray-100");
-        return t.href ? <Link key={t.key} href={t.href} className={cls} aria-current={on ? "page" : undefined}>{t.label}</Link>
-          : <button key={t.key} type="button" className={cls} aria-current={on ? "page" : undefined} onClick={() => onSelect?.(t.key)}>{t.label}</button>;
+        return t.href ? <Link key={t.key} href={t.href} className={cls} aria-current={on ? "page" : undefined}>{say(t.label)}</Link>
+          : <button key={t.key} type="button" className={cls} aria-current={on ? "page" : undefined} onClick={() => onSelect?.(t.key)}>{say(t.label)}</button>;
       })}
     </nav>
   );
@@ -146,7 +147,7 @@ export function HBars({ rows, max, marker, markerLabel, labelW = 150 }: { rows: 
           </li>
         ))}
       </ul>
-      {marker !== undefined && markerLabel && <p className="mt-2 text-xs text-gray-500"><span className="mr-1 inline-block h-3 w-0.5 translate-y-0.5 bg-gray-800" />{markerLabel}</p>}
+      {marker !== undefined && markerLabel && <p className="mt-2 text-xs text-gray-500"><span className="mr-1 inline-block h-3 w-0.5 translate-y-0.5 bg-gray-800" />{say(markerLabel)}</p>}
     </div>
   );
 }

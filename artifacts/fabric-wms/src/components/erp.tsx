@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { loadKey, peek, fetchOnce } from "@/lib/loadCache";
@@ -12,8 +13,8 @@ export function PageHead({ title, sub, children }: { title: string; sub?: string
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-display font-semibold text-foreground md:text-3xl">{title}</h1>
-        {sub && <p className="mt-1 text-muted-foreground">{sub}</p>}
+        <h1 className="text-2xl font-display font-semibold text-foreground md:text-3xl">{say(title)}</h1>
+        {sub && <p className="mt-1 text-muted-foreground">{say(sub)}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
@@ -22,13 +23,13 @@ export function PageHead({ title, sub, children }: { title: string; sub?: string
 
 export function Btn({ kind = "primary", className = "", ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "plain" | "danger" }) {
   const look = kind === "primary" ? "bg-primary text-primary-foreground hover:opacity-90" : kind === "danger" ? "border border-red-300 bg-white text-red-700 hover:bg-red-50" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50";
-  return <button {...p} className={"rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 " + look + " " + className} />;
+  return <button {...p} children={say(p.children)} className={"rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 " + look + " " + className} />;
 }
 
 export function Card({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
     <div className={"rounded-xl border border-gray-200 bg-white shadow-sm " + className}>
-      {title && <div className="border-b border-gray-100 px-3 py-2 text-sm font-semibold">{title}</div>}
+      {title && <div className="border-b border-gray-100 px-3 py-2 text-sm font-semibold">{say(title)}</div>}
       <div className="p-3">{children}</div>
     </div>
   );
@@ -52,7 +53,7 @@ export function Notice({ kind = "error", children }: { kind?: "error" | "ok"; ch
 export function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={"block text-sm " + className}>
-      <span className="mb-0.5 block text-xs font-medium text-gray-500">{label}{explain(label) && <HelpTip text={explain(label)} />}</span>
+      <span className="mb-0.5 block text-xs font-medium text-gray-500">{say(label)}{explain(label) && <HelpTip text={explain(label)} />}</span>
       {children}
     </label>
   );
@@ -107,7 +108,7 @@ export function Table({ head, children, empty, emptyAction, loading, align, sort
             const tip = explain(h), can = !!sort && (sort.can ? sort.can[i] : true), on = !!sort && sort.col === i;
             return (
               <th key={i} className="sticky top-0 z-[1] bg-gray-50 p-2 shadow-[0_1px_0_#e5e7eb]" aria-sort={can ? (on ? (sort!.dir === "asc" ? "ascending" : "descending") : "none") : undefined}>
-                {can ? <button type="button" className="-m-1 inline-flex cursor-pointer items-center gap-1 rounded p-1 hover:text-gray-900 hover:underline" onClick={() => sort!.onSort(i)}>{h}{on && (sort!.dir === "asc" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />)}</button> : h}
+                {can ? <button type="button" className="-m-1 inline-flex cursor-pointer items-center gap-1 rounded p-1 hover:text-gray-900 hover:underline" onClick={() => sort!.onSort(i)}>{say(h)}{on && (sort!.dir === "asc" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />)}</button> : say(h)}
                 {tip && <HelpTip text={tip} />}
               </th>
             );

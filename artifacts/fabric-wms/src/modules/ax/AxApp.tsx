@@ -1,3 +1,5 @@
+import { setWords, type Words } from "@/lib/words";
+import { axApi } from "./shared";
 import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Link, Route, Switch, Redirect, useLocation } from "wouter";
 import { GROUPS } from "./platform/navData";
@@ -105,8 +107,11 @@ function Admin() {
 }
 
 export default function AxApp() {
+  // Antex's own words (Settings, Words) are read once; the screen is drawn again with them
+  const [words, setRead] = useState("");
+  useEffect(() => { const read = () => { axApi<{ words?: Words }>("/settings").then((s) => { setWords(s.words); setRead(JSON.stringify(s.words || {})); }).catch(() => { /* the usual words */ }); }; read(); window.addEventListener("ax-words", read); return () => window.removeEventListener("ax-words", read); }, []);
   return (
-    <ModeProvider><Suspense fallback={<Loading />}>
+    <ModeProvider key={words === "{}" ? "" : words}><Suspense fallback={<Loading />}>
       <Switch>
         <Route path="/tablet/:dept?">{(p: { dept?: string }) => <Tablet dept={p.dept || ""} />}</Route>
         <Route path="/workshop"><Workshop /></Route>

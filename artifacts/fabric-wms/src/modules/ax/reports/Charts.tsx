@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import type { ReactNode } from "react";
 import { useReport } from "./kit";
 
@@ -6,7 +7,7 @@ import { useReport } from "./kit";
 const G = "#006600", G2 = "#339933", RED = "#CC0000", GREY = "#B3B3B3", INK = "#333333", FONT = "system-ui, sans-serif";
 const Panel = ({ title, children, note }: { title: string; children: ReactNode; note?: string }) => (
   <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-    <h2 className="mb-2 text-sm font-semibold text-gray-900">{title}</h2>
+    <h2 className="mb-2 text-sm font-semibold text-gray-900">{say(title)}</h2>
     {note ? <p className="py-10 text-center text-sm text-gray-500">{note}</p> : children}
   </div>
 );

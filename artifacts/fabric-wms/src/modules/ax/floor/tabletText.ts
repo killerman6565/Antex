@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 // Words on the tablet in four languages. The English wording is the key, so a phrase with no translation shows in English and nothing is ever blank.
 // A "{}" is filled with a number or name. Sesotho is "st" in the API; the shared lib/i18n.ts has no Sesotho, so the tablet keeps its own table (columns: Afrikaans, isiZulu, Sesotho).
 // NOT VERIFIED: every isiZulu and Sesotho phrase (and the Afrikaans too) is a first draft written without a speaker. BMA must have each column checked by a first-language speaker before
@@ -274,6 +275,7 @@ export function makeT(lang: TLang) {
   const col: 0 | 1 | 2 | -1 = lang === "af" ? 0 : lang === "zu" ? 1 : lang === "st" ? 2 : -1;
   return (en: string, ...args: (string | number)[]) => {
     let s = col !== -1 && T[en] ? T[en][col] : en; let i = 0;
+    if (col === -1 || !T[en]) s = say(s); // Antex's own words, on the English screens
     s = s.replace(/\{\}/g, () => String(args[i++] ?? ""));
     return s;
   };

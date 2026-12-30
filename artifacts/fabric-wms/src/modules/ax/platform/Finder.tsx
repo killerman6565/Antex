@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { axApi } from "../shared";
@@ -34,7 +35,7 @@ export function Finder({ open, onClose }: { open: boolean; onClose: () => void }
           {all.map((h, n) => (
             <li key={h.group + h.path + h.label} id={"finder-" + n} role="option" aria-selected={n === sel}>
               <button type="button" tabIndex={-1} onMouseEnter={() => setSel(n)} onClick={() => pick(h)} className={"flex min-h-[48px] w-full items-center justify-between gap-3 px-4 text-left text-sm " + (n === sel ? "bg-green-50" : "")}>
-                <span className="truncate whitespace-pre">{h.label}</span><span className="shrink-0 text-xs text-gray-600">{h.group}</span>
+                <span className="truncate whitespace-pre">{say(h.label)}</span><span className="shrink-0 text-xs text-gray-600">{say(h.group)}</span>
               </button>
             </li>
           ))}

@@ -153,8 +153,9 @@ export const SETTINGS: Record<string, unknown> = {
   beamYieldM: { value: 20000, est: true },
   prepMinutes: { value: 120, est: true },
   planEfficiencyPct: 85,
+  words: {}, // Antex's own words over ours: { reject: ["Scrap", "Scraps"] }
   labelSize: "100x50",
-  locations: ["Raw store", "Knitting packing", "Weaving packing", "Braiding packing", "School cord packing", "Decor packing", "Back packing area", "Dispatch"],
+  locations: ["Raw store", "Knitting packing", "Weaving packing", "Braiding packing", "School cord packing", "Decor packing", "Back packing area", "Despatch"],
   stockOrderCustomer: "STOCK",
   overrunWarnPct: 25,
   slowDays: 60,                // finished stock that has not moved for this many days is called slow moving

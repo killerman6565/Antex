@@ -1,7 +1,7 @@
 import { fmtDay } from "../shared";
 
 export type Step = { key: string; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
-export const STEP_KEYS: [string, string][] = [["prep", "Prep"], ["main", "Main run"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Dispatch"]];
+export const STEP_KEYS: [string, string][] = [["prep", "Prep"], ["main", "Main run"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Despatch"]];
 const STATE_WORD = { na: "Not needed", waiting: "Waiting", running: "In progress", done: "Done" } as const;
 
 // The five steps of an order in a row. The late step has a red border and the word LATE, so the stuck step is obvious without reading colour.

@@ -97,7 +97,7 @@ router.post("/packing/box", pack, async (req, res) => {
     if (!ids.length) throw bad("Choose the units that go in the box.");
     const kids = await query("SELECT * FROM ax_units WHERE id = ANY($1::int[])", [ids]);
     if (kids.length !== ids.length) throw bad("One of those units is not on the list.");
-    if (kids.some((k: any) => k.kind !== "unit" || k.parent_id || ["void", "dispatched", "transferred"].includes(k.status))) throw bad("A unit is already in a box, dispatched, sent to another stock place or voided.");
+    if (kids.some((k: any) => k.kind !== "unit" || k.parent_id || ["void", "dispatched", "transferred"].includes(k.status))) throw bad("A unit is already in a box, despatched, sent to another stock place or voided.");
     const same = new Set(kids.map((k: any) => k.product_code)).size === 1; const orders = new Set(kids.map((k: any) => k.order_id));
     const pk = (await query("SELECT * FROM ax_packaging WHERE key = $1 AND can_hold", [text(b.packaging, 30)]))[0]; if (!pk) throw bad("Choose a box type.");
     const gross = num(b.grossG); const net = kids.reduce((s: number, k: any) => s + Number(k.net_g || 0), 0);
@@ -314,7 +314,7 @@ router.post("/dispatch", stock, async (req, res) => {
     if (held.size) throw Object.assign(new Error([...held].slice(0, 4).map(([id, why]) => nameOf.get(id) + " is on quality hold: " + why).join(". ") + ". A supervisor must release it before it can be loaded."), { status: 409 });
     for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await assertNotHeld("order", oid as number, "Order " + (rows.find((r: any) => r.order_id === oid) || {}).order_no);
     const customers = [...new Set(rows.map((r: any) => r.customer))];
-    if (!place && customers.length > 1 && !bool(b.mixed)) throw bad("These units are for " + customers.length + " different customers (" + customers.slice(0, 3).join(", ") + "). Dispatch one customer at a time.");
+    if (!place && customers.length > 1 && !bool(b.mixed)) throw bad("These units are for " + customers.length + " different customers (" + customers.slice(0, 3).join(", ") + "). Despatch one customer at a time.");
     // more than ordered: say so before it leaves
     if (orderId && !bool(b.confirm)) {
       const loadByLine = new Map<number, number>();
@@ -333,12 +333,12 @@ router.post("/dispatch", stock, async (req, res) => {
         [no, place ? place.name : customers.join(", "), orderId || oneOrder, text(b.courier, 80), text(b.waybill, 60), text(b.note, 300), who, mode, text(b.vehicle, 40), text(b.driver, 80), text(b.address, 300), place ? "transfer" : "customer", place ? place.key : ""]))[0];
       // only units still in stock: a second delivery note for the same unit loses here and rolls back, so a unit is never on two notes
       const moved = await q("UPDATE ax_units SET status = $3, dispatch_id = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated') RETURNING id", [rows.map((r: any) => r.id), dn.id, place ? "transferred" : "dispatched"]);
-      if (rows.some((r: any) => !moved.some((m: any) => m.id === r.id))) throw Object.assign(new Error("One of those units was dispatched or changed while you were loading. Refresh and check the list."), { status: 409 });
+      if (rows.some((r: any) => !moved.some((m: any) => m.id === r.id))) throw Object.assign(new Error("One of those units was despatched or changed while you were loading. Refresh and check the list."), { status: 409 });
       await writeDispatchLines(q, dn.id);
       if (place) for (const l of await q("SELECT product_code, unit, sum(qty)::float AS qty FROM ax_dispatch_lines WHERE dispatch_id = $1 GROUP BY product_code, unit", [dn.id]))
         await addMove(q, { warehouse: place.key, productCode: l.product_code, qty: l.qty, unit: l.unit, kind: "transfer_in", dispatchId: dn.id, who });
       await refreshClosed(q, [...rows, ...kids].map((r: any) => r.order_id));
-      const what = place ? "Sent to " + place.name : mode === "collection" ? "Collected" : "Dispatched";
+      const what = place ? "Sent to " + place.name : mode === "collection" ? "Collected" : "Despatched";
       for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await event("dispatch", who, what + " on " + no + " (" + rows.filter((r: any) => r.order_id === oid).length + " units)", { orderId: oid as number }, q);
       if (place && !rows.some((r: any) => r.order_id)) await event("dispatch", who, what + " on " + no + " (" + rows.length + " units)", {}, q);
       return dn;

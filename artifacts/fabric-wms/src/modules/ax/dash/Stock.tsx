@@ -17,7 +17,7 @@ const dayText = (s?: string | null) => (s ? String(s).slice(0, 10) : "");
 
 export default function Stock() {
   return (
-    <DashPage title="Stock dashboard" sub="Raw material cover, finished stock, packing, dispatch and purchase orders." load={load}>
+    <DashPage title="Stock dashboard" sub="Raw material cover, finished stock, packing, despatch and purchase orders." load={load}>
       {(d) => {
         const today = todaySA(); const weekAgo = new Date(Date.now() - 6 * 864e5).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
         const rows: any[] = d.cover?.rows || [];

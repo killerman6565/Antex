@@ -35,7 +35,7 @@ export default function Trace({ code }: { code: string }) {
   const reverse = d?.resolvedAs === "lot";
   const csv = () => {
     if (!d) return; const cell = (s: unknown) => '"' + String(s ?? "").replace(/"/g, '""') + '"';
-    const rows: unknown[][] = [["Label", "Kind", "Product", "Metres", "Order", "Customer", "Job", "Machine", "Status", "Dispatch"], ...d.units.map((u) => [u.label, u.kind, u.productCode, u.metres, u.orderNo, u.customer, u.jobNo, u.machine, UNIT_STATUS[u.status] || u.status, (d.dispatches.find((x) => x.id === u.dispatchId) || {}).no || ""])];
+    const rows: unknown[][] = [["Label", "Kind", "Product", "Metres", "Order", "Customer", "Job", "Machine", "Status", "Despatch note"], ...d.units.map((u) => [u.label, u.kind, u.productCode, u.metres, u.orderNo, u.customer, u.jobNo, u.machine, UNIT_STATUS[u.status] || u.status, (d.dispatches.find((x) => x.id === u.dispatchId) || {}).no || ""])];
     const blob = new Blob(["﻿" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "trace-" + d.code + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const dispOf = (u: any) => d?.dispatches.find((x) => x.id === u.dispatchId);
@@ -45,7 +45,7 @@ export default function Trace({ code }: { code: string }) {
     ...d.readings.map((r) => ({ at: r.at, t: r.name + " " + r.value + " " + r.unit + (r.inLimit ? " ok" : " OUT OF LIMITS") })),
     ...d.rejects.map((r) => ({ at: r.at, t: (r.rework ? "Rework " : "Reject ") + r.kg + " kg: " + r.reason })),
     ...d.holds.map((h) => ({ at: h.heldAt, t: "Hold on " + (h.label || h.kind) + ": " + h.reason })),
-    ...d.dispatches.map((x) => ({ at: x.at, t: (x.kind === "transfer" ? "Sent to " + x.customer + " on " : "Dispatched on ") + x.no + (x.kind === "transfer" ? "" : " to " + x.customer) })),
+    ...d.dispatches.map((x) => ({ at: x.at, t: (x.kind === "transfer" ? "Sent to " + x.customer + " on " : "Despatched on ") + x.no + (x.kind === "transfer" ? "" : " to " + x.customer) })),
     ...(d.away || []).map((x) => ({ at: x.day + "T12:00:00", t: x.place + " balance: " + x.no + " to " + x.customer + " took " + x.qty + " " + x.unit + " of " + x.productCode })),
   ].filter((x) => x.at).sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()) : [];
 
@@ -70,7 +70,7 @@ export default function Trace({ code }: { code: string }) {
           ) : null}
           {reverse ? (
             <>
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-5"><Stat label="Jobs that used it" value={d.jobs.length} /><Stat label="Spools and boxes" value={d.units.length} /><Stat label="Orders" value={d.orders.length} /><Stat label="Customers" value={d.customers.length} /><Stat label="Already dispatched" value={d.units.filter((u) => u.status === "dispatched").length} tone={d.units.some((u) => u.status === "dispatched") ? "warn" : undefined} /></div>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-5"><Stat label="Jobs that used it" value={d.jobs.length} /><Stat label="Spools and boxes" value={d.units.length} /><Stat label="Orders" value={d.orders.length} /><Stat label="Customers" value={d.customers.length} /><Stat label="Already despatched" value={d.units.filter((u) => u.status === "dispatched").length} tone={d.units.some((u) => u.status === "dispatched") ? "warn" : undefined} /></div>
               <Card title="Recall: who has it"><Table head={["Customer", "Order", "Spool or box", "Metres", "Where it is"]} empty="No finished goods made from this lot yet.">
                 {d.units.map((u) => <tr key={u.id} className="border-t"><td className="px-3 py-1.5">{u.customer || "Stock"}</td><td>{u.orderNo}</td><td><button type="button" className="text-primary underline" onClick={() => go("/trace/" + encodeURIComponent(u.label))}>{u.label}</button></td><td>{fmtM(u.metres)}</td><td>{UNIT_STATUS[u.status] || u.status}{dispOf(u) ? " on " + dispOf(u).no : ""}{u.status === "dispatched" ? "" : u.location ? " (" + u.location + ")" : ""}</td></tr>)}
               </Table></Card>

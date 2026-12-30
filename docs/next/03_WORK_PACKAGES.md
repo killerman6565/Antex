@@ -196,6 +196,8 @@ Done (30 December): the planner uses the middle of the last ten changeovers of t
 **Trap:** four tablet languages. A changed word needs all four, and a first-language reader.
 **Proven when:** change "Reject" to "Scrap" once, and the menu, tablet, report and print all follow.
 
+Done (30 December): "Dispatch" reads "Despatch" on screen and in messages; addresses and database names are unchanged. `lib/words.ts` with Settings, Words overrides 12 words on menus, headings, buttons, table heads, the English tablet and print headings. Seen in the browser: Reject changed to Scrap on the tablet, report, quality page and Home. Not proved: every sentence inside a page follows (only the shared parts do); the other tablet languages keep their own words and need a first-language reader; which words Antex wants (question 8).
+
 ---
 
 ## Wave C. Real data in

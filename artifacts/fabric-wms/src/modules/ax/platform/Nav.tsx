@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Boxes, CalendarRange, ClipboardList, Coins, Factory, LayoutDashboard, ShieldCheck, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
@@ -29,7 +30,7 @@ export function SideNav({ isAdmin, badges }: { isAdmin: boolean; badges: Record<
   const on = { background: "rgba(0,102,0,0.08)", color: "#006600" }, off = { color: "var(--ink-3, #3a4a42)" };
   const link = (g: typeof GROUPS[number]) => { const active = g.items.some((i) => i.match.test(loc)), Icon = ICONS[g.key] || LayoutDashboard, n = g.items.reduce((t, i) => t + (badges[i.to] || 0), 0); return (
     <Link key={g.key} href={g.items[0].to} aria-current={active ? "page" : undefined} className={row + (active ? "font-semibold" : "hover:bg-gray-50")} style={active ? on : off}>
-      <Icon size={18} strokeWidth={active ? 2 : 1.7} /><span className="min-w-0 flex-1 truncate">{g.label}</span><Badge n={n} what="waiting" />
+      <Icon size={18} strokeWidth={active ? 2 : 1.7} /><span className="min-w-0 flex-1 truncate">{say(g.label)}</span><Badge n={n} what="waiting" />
     </Link>); };
   return (
     <nav aria-label="Main" className="px-3 pb-6 pt-3">
@@ -49,7 +50,7 @@ export function TabRow({ isAdmin }: { isAdmin: boolean }) {
     <nav aria-label="Pages in this module" className="flex overflow-x-auto border-t border-white/10 bg-[rgba(0,50,0,0.35)] px-2 md:px-4 print:hidden">
       {g.items.map((i) => { const active = i.match.test(loc); return (
         <Link key={i.to} href={i.to} aria-current={active ? "page" : undefined} className={base + (active ? " text-white" : " text-white/70 hover:text-white")}>
-          {i.label}{active ? <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t bg-white" /> : null}
+          {say(i.label)}{active ? <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t bg-white" /> : null}
         </Link>); })}
     </nav>
   );
@@ -82,7 +83,7 @@ export function MoreSheet({ open, onClose, isAdmin, badges, onFind, extra }: { o
       {extra && <div className="mt-3">{extra}</div>}
       {menuFor(isAdmin, money).map((g) => (
         <section key={g.key} className="mt-4" aria-label={g.label}>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">{g.label}</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">{say(g.label)}</h3>
           <ul className="mt-1 divide-y divide-gray-100 rounded-md border border-gray-200">
             {g.items.map((i) => <li key={i.to}><Link href={i.to} aria-current={i.match.test(loc) ? "page" : undefined} className={"flex min-h-[48px] items-center justify-between px-3 text-base " + (i.match.test(loc) ? "font-semibold text-primary" : "text-gray-900")}>{i.label}<Badge n={badges[i.to]} what={WHAT[i.to] || "waiting"} /></Link></li>)}
           </ul>

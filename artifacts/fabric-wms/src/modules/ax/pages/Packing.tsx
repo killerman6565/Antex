@@ -230,7 +230,7 @@ function BoxPacking({ packaging, auto, print }: { packaging: Packaging[]; auto: 
   useEffect(() => { if (!pk && packaging[0]) setPk(packaging[0].key); }, [packaging, pk]);
   const { data: loose, reload } = useLoad<Unit[]>(() => axApi("/units?limit=300&q=" + encodeURIComponent(q)), [q]);
   const add = (u: Unit) => {
-    if (u.kind !== "unit" || u.parentId || u.status === "dispatched" || u.status === "void") { setErr(u.label + " cannot go in a box (it is a box, already in a box, dispatched or voided)."); return; }
+    if (u.kind !== "unit" || u.parentId || u.status === "dispatched" || u.status === "void") { setErr(u.label + " cannot go in a box (it is a box, already in a box, despatched or voided)."); return; }
     if (items.some((i) => i.id === u.id)) { setErr(u.label + " is already on the list."); return; }
     setErr(""); setMade(null); setItems((x) => [...x, u]);
   };

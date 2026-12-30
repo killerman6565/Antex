@@ -16,7 +16,7 @@ type LineV = { id: number; lineNo: number; productCode: string; productName: str
 type JobV = { id: number; no: string; kind: "main" | "prep"; prepType: string; lineId: number | null; dept: string; machine: string; status: string; metres: number; producedM: number; plannedStart: string | null; plannedEnd: string | null };
 type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null; steps?: Step[] };
 
-const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Dispatched", cancelled: "Cancelled" };
+const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Despatched", cancelled: "Cancelled" };
 const JOB_WORD: Record<string, string> = { draft: "Draft plan", queued: "Waiting for a machine", planned: "Planned", ready: "Ready", running: "Running", stopped: "Stopped", done: "Done", cancelled: "Cancelled" };
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
@@ -99,7 +99,7 @@ export default function OrderDetail({ id }: { id: string }) {
     const rows = o.lines.map((l) => "<tr><td>" + l.lineNo + "</td><td>" + esc(l.productCode) + "<br>" + esc(l.productName) + "</td><td>" + esc(deptName(l.dept)) + "</td><td class=r>" + fmtM(l.qty) + "</td><td class=r>" + fmtM(l.producedM) + "</td><td class=r>" + fmtM(l.packedM) + "</td><td class=r>" + fmtM(l.dispatchedM) + "</td><td>" + (l.cancelled ? "Cancelled" : esc(STAGE_WORD[l.stage] || l.stage)) + "</td></tr>").join("");
     const ok2 = openAndPrint("Order " + o.no, "body{font:12px Arial,sans-serif;margin:12mm}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.r{text-align:right}.m{color:#444;margin:2px 0}",
       antexLogoSvg("10mm") + "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(stageWord) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
-      "<table><thead><tr><th>Line</th><th>Product</th><th>Department</th><th>Ordered</th><th>Made</th><th>Packed</th><th>Dispatched</th><th>Stage</th></tr></thead><tbody>" + rows + "</tbody></table><p class=m>Printed " + esc(new Date().toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })) + "</p>");
+      "<table><thead><tr><th>Line</th><th>Product</th><th>Department</th><th>Ordered</th><th>Made</th><th>Packed</th><th>Despatched</th><th>Stage</th></tr></thead><tbody>" + rows + "</tbody></table><p class=m>Printed " + esc(new Date().toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })) + "</p>");
     if (!ok2) setErr("The print window was blocked. Allow pop-ups for this site and try again.");
   };
 
@@ -118,7 +118,7 @@ export default function OrderDetail({ id }: { id: string }) {
       <PageHead title={"Order " + o.no} sub={(o.stockOrder ? "Stock order" : o.customer) + (o.po ? ", PO " + o.po : "") + ". Entered " + fmtDateTime(o.createdAt) + (o.createdBy ? " by " + o.createdBy : "") + "."}>
         <Btn kind="plain" onClick={() => go("/orders")}>All orders</Btn>
         <Btn kind="plain" onClick={print}>Print summary</Btn>
-        {!cancelled && o.stage !== "dispatched" && !o.stockOrder ? <Btn kind="plain" onClick={() => go("/dispatch?order=" + o.id)}>Dispatch this order</Btn> : null}
+        {!cancelled && o.stage !== "dispatched" && !o.stockOrder ? <Btn kind="plain" onClick={() => go("/dispatch?order=" + o.id)}>Despatch this order</Btn> : null}
         {!cancelled && o.stage !== "dispatched" && o.lines.some((l) => !l.cancelled && l.dispatchedM > 0) ? <Btn kind="plain" onClick={() => setClosing({ lineId: 0, reason: "" })}>Close short</Btn> : null}
         {!cancelled && <Btn kind="danger" disabled={busy} onClick={cancelOrder}>Cancel order</Btn>}
       </PageHead>
@@ -172,7 +172,7 @@ export default function OrderDetail({ id }: { id: string }) {
                 ) : <div>Ordered <b>{fmtM(l.qty)}</b></div>}
                 <div className="text-xs text-gray-500">Made</div><Bar value={l.producedM} total={l.qty} label={"Line " + l.lineNo + " made"} />
                 <div className="text-xs text-gray-500">Packed</div><Bar value={l.packedM} total={l.qty} label={"Line " + l.lineNo + " packed"} />
-                <div className="text-xs text-gray-500">Dispatched {fmtM(l.dispatchedM)}{l.overM > 0 ? ", over made " + fmtM(l.overM) : ""}{l.rejectedM > 0 ? ", rejected " + fmtM(l.rejectedM) : ""}</div>
+                <div className="text-xs text-gray-500">Despatched {fmtM(l.dispatchedM)}{l.overM > 0 ? ", over made " + fmtM(l.overM) : ""}{l.rejectedM > 0 ? ", rejected " + fmtM(l.rejectedM) : ""}</div>
                 {l.closedShort ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">Not being sent: <b>{fmtM(l.notSentM || 0)}</b>. {l.closedReason}<div className="mt-1"><Btn kind="plain" disabled={busy} onClick={() => reopenLine(l)}>Reopen line</Btn></div></div> : null}
                 {!l.cancelled && !cancelled && !l.closedShort && qtyEdit?.id !== l.id && <div className="flex flex-wrap gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.qty) })}>Change quantity</Btn>{l.stage !== "dispatched" ? <Btn kind="plain" disabled={busy} onClick={() => setClosing({ lineId: l.id, reason: "" })}>Close short</Btn> : null}<Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
                 {closing && closing.lineId === l.id ? closeForm : null}

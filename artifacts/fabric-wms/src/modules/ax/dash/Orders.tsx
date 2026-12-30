@@ -13,9 +13,9 @@ async function load() {
   return { open, all, otif, dispatch, inbox };
 }
 
-const STAGE: Record<string, string> = { waiting: "Waiting to be planned", planned: "Planned", running: "In production", packed: "Packed, awaiting dispatch", dispatched: "Dispatched" };
+const STAGE: Record<string, string> = { waiting: "Waiting to be planned", planned: "Planned", running: "In production", packed: "Packed, awaiting despatch", dispatched: "Despatched" };
 const addDays = (day: string, n: number) => { const d = new Date(day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const STEP: Record<string, string> = { prep: "preparation", main: "production", finishing: "finishing", packing: "packing", dispatch: "dispatch" };
+const STEP: Record<string, string> = { prep: "preparation", main: "production", finishing: "finishing", packing: "packing", dispatch: "despatch" };
 
 export default function Orders() {
   return (

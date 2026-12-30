@@ -1,3 +1,4 @@
+import { say } from "@/lib/words";
 import { useMoney } from "../money";
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -20,7 +21,7 @@ function Frame({ rep, csv, children }: { rep: { loading: boolean; err: string; a
     </div>
   );
 }
-const Sub = ({ children }: { children: ReactNode }) => <h2 className="mb-2 mt-5 text-xs font-semibold text-muted-foreground">{children}</h2>;
+const Sub = ({ children }: { children: ReactNode }) => <h2 className="mb-2 mt-5 text-xs font-semibold text-muted-foreground">{say(children)}</h2>;
 const Word = ({ pct, target, warn }: { pct: number; target: number | null; warn?: number | null }) => {
   const v = target === null ? null : judge(pct, { value: target, warn: warn ?? null }, true);
   if (!v) return <span className="text-xs text-gray-500">No target</span>;

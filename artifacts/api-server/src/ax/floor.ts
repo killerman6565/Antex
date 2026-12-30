@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, planStatus } from "@workspace/production-calc/antex";
+import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
@@ -71,7 +71,7 @@ export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<an
     const state = m.status === "down" ? "down" : machineStop ? "stopped" : running.some((j: any) => j.status === "running") ? "running" : running.length ? "paused" : "idle";
     // the same risk word the TV uses (server side, from planned finish and due date), so the tablet colour and the TV agree
     const cur = running.find((j: any) => j.status === "running") || running[0];
-    const risk = cur ? planStatus(cur.plannedEnd ? new Date(cur.plannedEnd) : null, cur.due ? String(cur.due).slice(0, 10) : cur.orderDue ? String(cur.orderDue).slice(0, 10) : null, pack, buf) : "no_date";
+    const risk = cur ? lineRisk({ settled: false, packed: false, finish: cur.plannedEnd ? new Date(cur.plannedEnd) : null, due: cur.due ? String(cur.due).slice(0, 10) : cur.orderDue ? String(cur.orderDue).slice(0, 10) : null, today: saDay(new Date()) }, pack, buf) : "no_date";
     return { code: m.code, name: m.name, dept: m.dept, grp: m.grp, kind: m.kind, heads: m.heads, status: m.status, state, risk, breakdown: bds.find((b: any) => b.machine === m.code) || null, metresToday: Math.round(Number((today.find((x: any) => x.machine === m.code) || {}).m || 0)), running, stops: ms, next: mj.filter((j: any) => ["planned", "ready"].includes(j.status)).slice(0, 4) };
   });
 }

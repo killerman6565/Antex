@@ -7,7 +7,7 @@ import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type Insight
 // Open orders carry the risk and stage; created and shipped figures come from all orders and dispatch notes of the last 7 days.
 async function load() {
   const [open, all, otif, dispatch, inbox] = await Promise.all([
-    get<any[]>("/orders?status=open&limit=400"), get<any[]>("/orders?limit=400"), get<any>("/orders/otif"), get<any[]>("/dispatch"), get<any>("/inbox"),
+    get<any[]>("/orders?status=open&limit=5000"), get<any[]>("/orders?limit=1000"), get<any>("/orders/otif"), get<any[]>("/dispatch"), get<any>("/inbox"),
   ]);
   if (!open) throw new Error("The open orders did not come back from the server.");
   return { open, all, otif, dispatch, inbox };

@@ -13,7 +13,7 @@ async function load() {
   const t = todaySA(); const r = "from=" + t + "&to=" + t;
   const [home, up, lost, rej, out, shortages, disp, fin, orders] = await Promise.all([
     get<any>("/home"), get<any>("/reports/uptime?" + r), get<any>("/reports/lost-time?" + r), get<any>("/reports/rejects?" + r), get<any>("/reports/output?" + r),
-    get<any>("/materials/shortages"), get<any[]>("/dispatch?limit=60"), get<any>("/finished/summary"), get<any[]>("/orders?status=open&limit=400"),
+    get<any>("/materials/shortages"), get<any[]>("/dispatch?limit=60"), get<any>("/finished/summary"), get<any[]>("/orders?status=open&limit=5000"),
   ]);
   const errs = [home, up, lost, rej, out, shortages, disp, fin, orders].map((x) => x.e).filter(Boolean);
   return { home: home.v, up: up.v, lost: lost.v, rej: rej.v, out: out.v, shortages: shortages.v, disp: disp.v, fin: fin.v, orders: orders.v, err: errs.length === 9 ? errs[0] : errs.length ? "Part of this page could not be loaded: " + errs[0] : "", at: new Date().toISOString() };

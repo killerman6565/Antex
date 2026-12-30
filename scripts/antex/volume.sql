@@ -10,3 +10,5 @@ insert into ax_dispatches(no,customer,order_id,created_at) select 'VD-'||o.id,o.
 insert into ax_units(label,kind,product_code,product_name,packaging,metres,job_id,order_id,line_id,order_no,customer,packer,status,packed_at,dispatch_id) select 'VU-'||j.id||'-'||g,'unit',j.product_code,j.product_name,'roll',285.8,j.id,j.order_id,j.line_id,'V',j.customer,'v',case when d.id is null then 'stock' else 'dispatched' end,j.actual_end,d.id from ax_jobs j left join ax_dispatches d on d.no='VD-'||j.order_id, generate_series(1,7) g where j.no like 'VJ-%';
 insert into ax_rejects(job_id,order_id,line_id,product_code,machine,dept,kg,metres,reason,at) select j.id,j.order_id,j.line_id,j.product_code,j.machine,j.dept,1.1,40,'Wavey',j.actual_end from ax_jobs j,generate_series(1,2) where j.no like 'VJ-%';
 analyze;
+-- orders whose work has all left are closed, as the program itself does after a despatch
+update ax_orders o set closed_at = o.created_at + interval '10 days' where o.no like 'V-%' and exists (select 1 from ax_dispatches d where d.order_id = o.id);

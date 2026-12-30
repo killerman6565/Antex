@@ -13,6 +13,7 @@ const INFO: Record<string, Info> = {
   yarnAllowancePct: { label: "Yarn allowance", unit: "%", help: "Extra yarn added to what a job needs, for waste. Used for raw material allocation and shortages." },
   yarnWasteTargetPct: { label: "Yarn waste target", unit: "% of yarn issued", help: "The waste the factory aims to stay under. The yarn waste report marks departments above it." },
   coverWindowDays: { label: "Days of cover window", unit: "days", help: "How many days back the average yarn use is taken from, for days of cover and reorder suggestions." },
+  closeShortPct: { label: "Close short tolerance", unit: "%", help: "How far short of the ordered metres a line may go out and still count as sent in full. An order that is finished this way leaves the open list." },
   weightTolerancePct: { label: "Weight tolerance", unit: "%", help: "How far a packed weight may be from the expected weight before packing warns the packer." },
   minRunsForMeasured: { label: "Runs before a measured speed is used", unit: "runs", help: "A product's measured speed replaces the listed speed once it has this many finished runs." },
   packLeadDays: { label: "Packing time", unit: "days", help: "Days kept between a job finishing and the order's due date, for packing and dispatch." },

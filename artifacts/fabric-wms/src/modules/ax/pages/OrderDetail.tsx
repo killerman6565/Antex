@@ -12,7 +12,7 @@ import { StepTracker, type Step } from "../orders/StepTracker";
 import { FilesCard, StatusLinkCard } from "../orders/OrderExtras";
 import { Advanced } from "../mode";
 
-type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string };
+type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string; closedShort?: boolean; closedReason?: string; notSentM?: number };
 type JobV = { id: number; no: string; kind: "main" | "prep"; prepType: string; lineId: number | null; dept: string; machine: string; status: string; metres: number; producedM: number; plannedStart: string | null; plannedEnd: string | null };
 type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null; steps?: Step[] };
 
@@ -33,6 +33,7 @@ export default function OrderDetail({ id }: { id: string }) {
   const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{ po: string; due: string; notes: string } | null>(null);
   const [qtyEdit, setQtyEdit] = useState<{ id: number; qty: string } | null>(null);
+  const [closing, setClosing] = useState<{ lineId: number; reason: string } | null>(null); // lineId 0 = the whole order
   const [adding, setAdding] = useState<{ code: string; product: Product | null; qty: string; note: string } | null>(null);
 
   const o = d.data;
@@ -62,11 +63,26 @@ export default function OrderDetail({ id }: { id: string }) {
   const cancelLine = async (l: LineV) => { if (await sure({ title: "Cancel line " + l.lineNo + " (" + l.productCode + ")?", body: "Jobs that have not started are cancelled. This cannot be undone.", confirm: "Cancel line " + l.lineNo, cancel: "Keep line", danger: true })) void run(() => axApi("/orders/lines/" + l.id, send("PUT", { cancelled: true })), "Line cancelled."); };
   const cancelOrder = async () => { if (o && await sure({ title: "Cancel order " + o.no + "?", body: "Every job that has not started is cancelled. This cannot be undone.", confirm: "Cancel order " + o.no, cancel: "Keep order", danger: true })) void run(() => axApi("/orders/" + o.id, send("PUT", { cancel: true })), "Order cancelled."); };
 
+  const closeShort = async () => {
+    if (!closing || !o) return;
+    if (!closing.reason.trim()) { setErr("Say why the rest is not being sent."); return; }
+    if (await run(() => axApi("/orders/" + o.id + "/close-short", send("POST", { lineId: closing.lineId || undefined, reason: closing.reason.trim() })), "Closed short.")) setClosing(null);
+  };
+  const reopenLine = (l: LineV) => void run(() => axApi("/orders/lines/" + l.id + "/reopen", send("POST", {})), "Line " + l.lineNo + " is open again.");
+  const closeForm = closing ? (
+    <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+      <Field label={closing.lineId ? "Why is the rest of this line not being sent?" : "Why is the rest of this order not being sent?"}><input className={inputCls} autoFocus maxLength={200} value={closing.reason} onChange={(e) => setClosing({ ...closing, reason: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void closeShort(); if (e.key === "Escape") setClosing(null); }} /></Field>
+      <p className="mt-1 text-xs text-gray-600">Work that has not started is cancelled. The customer sees how many metres will not be sent, not this reason.</p>
+      <div className="mt-2 flex gap-2"><Btn disabled={busy} onClick={closeShort}>Close short</Btn><Btn kind="plain" onClick={() => setClosing(null)}>Keep it open</Btn></div>
+    </div>
+  ) : null;
+
+  const stageWord = !o ? "" : o.stage === "dispatched" && o.lines.some((l) => l.closedShort) ? "Closed short" : STAGE_WORD[o.stage] || o.stage;
   const print = () => {
     if (!o) return;
     const rows = o.lines.map((l) => "<tr><td>" + l.lineNo + "</td><td>" + esc(l.productCode) + "<br>" + esc(l.productName) + "</td><td>" + esc(deptName(l.dept)) + "</td><td class=r>" + fmtM(l.qty) + "</td><td class=r>" + fmtM(l.producedM) + "</td><td class=r>" + fmtM(l.packedM) + "</td><td class=r>" + fmtM(l.dispatchedM) + "</td><td>" + (l.cancelled ? "Cancelled" : esc(STAGE_WORD[l.stage] || l.stage)) + "</td></tr>").join("");
     const ok2 = openAndPrint("Order " + o.no, "body{font:12px Arial,sans-serif;margin:12mm}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.r{text-align:right}.m{color:#444;margin:2px 0}",
-      antexLogoSvg("10mm") + "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(STAGE_WORD[o.stage] || o.stage) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
+      antexLogoSvg("10mm") + "<h1>Order " + esc(o.no) + "</h1><p class=m>Customer: <b>" + esc(o.stockOrder ? "Stock order" : o.customer) + "</b>" + (o.po ? " &nbsp; PO: <b>" + esc(o.po) + "</b>" : "") + "</p><p class=m>Due: <b>" + (isoDue(o.due) ? fmtDate(isoDue(o.due)) : "no date") + "</b> &nbsp; Status: " + esc(stageWord) + "</p>" + (o.notes ? "<p class=m>Note: " + esc(o.notes) + "</p>" : "") +
       "<table><thead><tr><th>Line</th><th>Product</th><th>Department</th><th>Ordered</th><th>Made</th><th>Packed</th><th>Dispatched</th><th>Stage</th></tr></thead><tbody>" + rows + "</tbody></table><p class=m>Printed " + esc(new Date().toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })) + "</p>");
     if (!ok2) setErr("The print window was blocked. Allow pop-ups for this site and try again.");
   };
@@ -87,9 +103,11 @@ export default function OrderDetail({ id }: { id: string }) {
         <Btn kind="plain" onClick={() => go("/orders")}>All orders</Btn>
         <Btn kind="plain" onClick={print}>Print summary</Btn>
         {!cancelled && o.stage !== "dispatched" && !o.stockOrder ? <Btn kind="plain" onClick={() => go("/dispatch?order=" + o.id)}>Dispatch this order</Btn> : null}
+        {!cancelled && o.stage !== "dispatched" && o.lines.some((l) => !l.cancelled && l.dispatchedM > 0) ? <Btn kind="plain" onClick={() => setClosing({ lineId: 0, reason: "" })}>Close short</Btn> : null}
         {!cancelled && <Btn kind="danger" disabled={busy} onClick={cancelOrder}>Cancel order</Btn>}
       </PageHead>
       <Notice>{err}</Notice><Notice kind="ok">{ok}</Notice>
+      {closing && !closing.lineId ? <div className="mb-3">{closeForm}</div> : null}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {[["Ordered", fmtM(ordered)], ["Made", fmtM(made)], ["Packed", fmtM(packed)], ["Dispatched", fmtM(sent)], ["Over made", fmtM(over)], ["Rejected", fmtM(rej)]].map(([k, v]) => <div key={k} className="rounded-xl border border-gray-200 bg-white shadow-sm p-3"><div className="text-xs text-gray-500">{k}</div><div className="text-xl font-semibold">{v}</div></div>)}
@@ -106,7 +124,7 @@ export default function OrderDetail({ id }: { id: string }) {
         ) : (
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
             <span><span className="text-gray-500">Due </span><b>{isoDue(o.due) ? fmtDate(isoDue(o.due)) : "No date"}</b>{daysToDue !== null && !cancelled ? <span className="text-gray-500"> ({daysToDue < 0 ? -daysToDue + " days ago" : daysToDue === 0 ? "today" : "in " + daysToDue + " days"})</span> : null}</span>
-            <span><span className="text-gray-500">Stage </span><b>{STAGE_WORD[o.stage] || o.stage}</b></span>
+            <span><span className="text-gray-500">Stage </span><b>{stageWord}</b></span>
             {cancelled ? <span className="font-medium text-red-700">Cancelled</span> : <RiskPill risk={o.risk} />}
             {o.notes && <span><span className="text-gray-500">Note </span>{o.notes}</span>}
             {!cancelled && <Btn kind="plain" className="ml-auto" onClick={() => setEdit({ po: o.po, due: isoDue(o.due) || "", notes: o.notes })}>Edit due date, PO and note</Btn>}
@@ -125,7 +143,7 @@ export default function OrderDetail({ id }: { id: string }) {
               <span>{l.productCode} <span className="text-gray-500">{l.productName}</span></span>
               <Advanced>{l.customerCode ? <span className="text-xs text-blue-800">their code {l.customerCode}</span> : null}{l.groupTag ? <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">group {l.groupTag}</span> : null}</Advanced>
               <span className="text-gray-500">{deptName(l.dept)}</span>
-              <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{l.cancelled ? "Cancelled" : STAGE_WORD[l.stage] || l.stage}</span>
+              <span className="rounded bg-gray-100 px-2 py-0.5 text-xs">{l.cancelled ? "Cancelled" : l.closedShort ? "Closed short" : STAGE_WORD[l.stage] || l.stage}</span>
               {!l.cancelled && <span className="inline-flex items-center gap-1 text-xs"><span className="inline-block h-2 w-2 rounded-full" style={{ background: RISK_COLOUR[l.risk] }} />{l.risk === "late" ? "Late" : l.risk === "at_risk" ? "At risk" : l.risk === "no_date" ? "No date" : "On track"}</span>}
               {l.predictedEnd && !l.cancelled && <span className="text-xs text-gray-500">Predicted finish {fmtDateTime(l.predictedEnd)}</span>}
             </div>
@@ -138,7 +156,9 @@ export default function OrderDetail({ id }: { id: string }) {
                 <div className="text-xs text-gray-500">Made</div><Bar value={l.producedM} total={l.qty} label={"Line " + l.lineNo + " made"} />
                 <div className="text-xs text-gray-500">Packed</div><Bar value={l.packedM} total={l.qty} label={"Line " + l.lineNo + " packed"} />
                 <div className="text-xs text-gray-500">Dispatched {fmtM(l.dispatchedM)}{l.overM > 0 ? ", over made " + fmtM(l.overM) : ""}{l.rejectedM > 0 ? ", rejected " + fmtM(l.rejectedM) : ""}</div>
-                {!l.cancelled && !cancelled && qtyEdit?.id !== l.id && <div className="flex gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.qty) })}>Change quantity</Btn><Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
+                {l.closedShort ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">Not being sent: <b>{fmtM(l.notSentM || 0)}</b>. {l.closedReason}<div className="mt-1"><Btn kind="plain" disabled={busy} onClick={() => reopenLine(l)}>Reopen line</Btn></div></div> : null}
+                {!l.cancelled && !cancelled && !l.closedShort && qtyEdit?.id !== l.id && <div className="flex flex-wrap gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.qty) })}>Change quantity</Btn>{l.stage !== "dispatched" ? <Btn kind="plain" disabled={busy} onClick={() => setClosing({ lineId: l.id, reason: "" })}>Close short</Btn> : null}<Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
+                {closing && closing.lineId === l.id ? closeForm : null}
               </div>
               <div>
                 <Table head={["Job", "Kind", "Department", "Machine", "Planned start", "Planned end", "Status", "Made"]} empty="No jobs yet.">

@@ -121,6 +121,24 @@ export function planStatus(finish: Date | null | undefined, due: string | null |
   const ready = addDays(saDay(finish), packDays), slack = daysBetween(ready, due.slice(0, 10));
   return slack < 0 ? "late" : slack <= bufferDays ? "at_risk" : "on_track";
 }
+// ---------------------------------------------------------------- orders: when a line is finished, and when it is late
+
+/** Nothing more is owed on a line once what left is within the tolerance of what was ordered, or somebody closed it short. */
+export function lineSettled(ordered: number, sent: number, tolerancePct: number, closedShort = false): boolean {
+  return closedShort || (ordered > 0 && sent >= ordered * (1 - tolerancePct / 100) - 1e-6);
+}
+
+/**
+ * The one rule for "late". Past the due date with something still to send is Late, whatever stage the line is at (packed and waiting counts).
+ * Before the date it is the plan's prediction, and goods already packed are on track.
+ */
+export function lineRisk(l: { settled: boolean; packed: boolean; due: string | null | undefined; today: string; finish: Date | null | undefined }, packDays = 1, bufferDays = 1): PlanStatus {
+  if (l.settled) return "on_track";
+  if (l.due && l.due.slice(0, 10) < l.today) return "late";
+  if (l.packed) return "on_track";
+  return planStatus(l.finish, l.due, packDays, bufferDays);
+}
+
 export const STATUS_COLOUR: Record<PlanStatus, string> = { on_track: "#2f875c", at_risk: "#e0a100", late: "#cc0000", no_date: "#8a8a8a" };
 export const STATUS_WORD: Record<PlanStatus, string> = { on_track: "On track", at_risk: "At risk", late: "Late", no_date: "No due date" };
 

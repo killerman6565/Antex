@@ -143,6 +143,7 @@ export const SETTINGS: Record<string, unknown> = {
   // From the financial benchmark Antex submitted: running costs less materials over the machine minutes at 85% (see docs/ANTEX_APP.md).
   minuteRate: { rand: 3.342, basis: "R15,957,470 a year over 47 machines x 2,490 min x 48 weeks at 85%", source: "benchmark" },
   weightTolerancePct: 1.5,
+  closeShortPct: { value: 2, est: true }, // how far short a line may go out and still count as sent in full
   yarnAllowancePct: 5,
   minRunsForMeasured: 3,
   packLeadDays: 1,

@@ -5,6 +5,7 @@ import { nextDocNo } from "../lib/docNumbers";
 import { targetGrossG, metresFromGross, weightCheck, stockState, saToday } from "@workspace/production-calc/antex";
 import { heldAmong, activeHold, assertNotHeld } from "./holds";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
+import { refreshClosed } from "./close";
 
 // Packing and finished stock. The packer picks a line, says how it is packed, the scale checks the weight against metres x grams per metre + packaging, and one label is printed
 // for each unit. Every unit has a unique barcode, so finished stock is one row per labelled spool, roll or box. Mounted at /api/ax/packing, /api/ax/units, /api/ax/dispatch and /api/ax/finished.
@@ -239,7 +240,8 @@ router.get("/dispatch/:id", view, async (req, res) => {
     let lines: any[] = [];
     if (d.order_id) lines = await query(`SELECT l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.dispatch_id = $2),0)::float AS "loadedM",
-      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched' AND u.dispatch_id < $2),0)::float AS "earlierM"
+      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched' AND u.dispatch_id < $2),0)::float AS "earlierM",
+      l.closed_short_at IS NOT NULL AS "closedShort", l.closed_short_reason AS "closedReason"
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [d.order_id, d.id]);
     const orderNo = d.order_id ? ((await query("SELECT no FROM ax_orders WHERE id = $1", [d.order_id]))[0] || {}).no || "" : "";
     res.json({ id: d.id, no: d.no, customer: d.customer, courier: d.courier, waybill: d.waybill, note: d.note, createdBy: d.created_by, createdAt: d.created_at, units, children: kids,
@@ -263,7 +265,7 @@ router.post("/dispatch", stock, async (req, res) => {
       const other = rows.filter((r: any) => r.order_id !== orderId); if (other.length) throw bad(other.slice(0, 3).map((r: any) => r.label).join(", ") + (other.length > 3 ? " and others" : "") + " belong to another order. Load only this order's items, or dispatch by customer instead.");
     }
     // quality holds: a held unit, box or order cannot be loaded, and the reason is shown
-    const kids = await query("SELECT id, label, metres, line_id, kind FROM ax_units WHERE parent_id = ANY($1::int[]) AND status <> 'void'", [rows.map((r: any) => r.id)]);
+    const kids = await query("SELECT id, label, metres, line_id, kind, order_id FROM ax_units WHERE parent_id = ANY($1::int[]) AND status <> 'void'", [rows.map((r: any) => r.id)]);
     const held = await heldAmong("unit", [...rows.map((r: any) => r.id), ...kids.map((k: any) => k.id)]);
     const nameOf = new Map<number, string>([...rows.map((r: any) => [r.id, r.label] as [number, string]), ...kids.map((k: any) => [k.id, k.label] as [number, string])]);
     if (held.size) throw Object.assign(new Error([...held].slice(0, 4).map(([id, why]) => nameOf.get(id) + " is on quality hold: " + why).join(". ") + ". A supervisor must release it before it can be loaded."), { status: 409 });
@@ -288,6 +290,7 @@ router.post("/dispatch", stock, async (req, res) => {
       // only units still in stock: a second delivery note for the same unit loses here and rolls back, so a unit is never on two notes
       const moved = await q("UPDATE ax_units SET status = 'dispatched', dispatch_id = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated') RETURNING id", [rows.map((r: any) => r.id), dn.id]);
       if (rows.some((r: any) => !moved.some((m: any) => m.id === r.id))) throw Object.assign(new Error("One of those units was dispatched or changed while you were loading. Refresh and check the list."), { status: 409 });
+      await refreshClosed(q, [...rows, ...kids].map((r: any) => r.order_id));
       for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await event("dispatch", who, (mode === "collection" ? "Collected" : "Dispatched") + " on " + no + " (" + rows.filter((r: any) => r.order_id === oid).length + " units)", { orderId: oid as number }, q);
       return dn;
     });

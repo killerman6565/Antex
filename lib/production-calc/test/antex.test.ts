@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -89,4 +89,22 @@ test("materials and costing", () => {
   assert.deepEqual(deliveryScore("2026-12-10", "2026-12-12", 100, 99), { daysLate: 2, onTime: false, inFull: true });
   assert.deepEqual(deliveryScore("2026-12-10", "2026-12-09", 100, 90), { daysLate: 0, onTime: true, inFull: false });
   assert.deepEqual(deliveryScore(null, "2026-12-09", 100, 100), { daysLate: 0, onTime: true, inFull: true });
+});
+
+test("a line is finished within the tolerance, or closed short", () => {
+  assert.equal(lineSettled(1000, 980, 2), true);
+  assert.equal(lineSettled(1000, 979, 2), false);
+  assert.equal(lineSettled(1000, 0, 2), false);
+  assert.equal(lineSettled(1000, 0, 2, true), true);
+  assert.equal(lineSettled(0, 0, 2), false);
+});
+
+test("past the due date and not fully sent is late, whatever the stage", () => {
+  const base = { settled: false, packed: false, due: "2026-12-10", today: "2026-12-11", finish: null };
+  assert.equal(lineRisk(base), "late");
+  assert.equal(lineRisk({ ...base, packed: true }), "late");               // packed and still on the floor after the date
+  assert.equal(lineRisk({ ...base, settled: true }), "on_track");
+  assert.equal(lineRisk({ ...base, due: "2026-12-11", packed: true }), "on_track"); // due today, packed
+  assert.equal(lineRisk({ ...base, due: null }), "no_date");
+  assert.equal(lineRisk({ ...base, due: "2026-12-20", finish: new Date("2026-12-12T10:00:00+02:00") }), "on_track");
 });

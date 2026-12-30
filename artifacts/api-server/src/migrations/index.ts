@@ -40,6 +40,7 @@ import m0037 from "../../migrations/0037_bundle_rework.sql";
 import m0038 from "../../migrations/0038_antex.sql";
 import m0039 from "../../migrations/0039_antex_inbox.sql";
 import m0045 from "../../migrations/0045_antex_orders_dispatch.sql";
+import m0046 from "../../migrations/0046_antex_orders_close.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -94,4 +95,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0042_antex_purchasing", sql: m0042 },
   { id: "0041_antex_care", sql: m0041 },
   { id: "0040_antex_quality", sql: m0040 },
+  { id: "0046_antex_orders_close", sql: m0046 },
 ];

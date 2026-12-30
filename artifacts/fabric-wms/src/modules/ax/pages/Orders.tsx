@@ -7,7 +7,7 @@ import { isoDue } from "../orders/dates";
 import { StepTracker, STEP_KEYS, type Step } from "../orders/StepTracker";
 import { Advanced, useMode } from "../mode";
 
-type Row = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; lines: number; depts: string[]; stage: string; risk: Risk; orderedM: number; producedM: number; packedM: number; progressPct: number; overM: number; steps?: { key: string; state: string; late: boolean }[]; lateStep?: string | null };
+type Row = { id: number; closedShort?: boolean; notSentM?: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; lines: number; depts: string[]; stage: string; risk: Risk; orderedM: number; producedM: number; packedM: number; progressPct: number; overM: number; steps?: { key: string; state: string; late: boolean }[]; lateStep?: string | null };
 type Part = { orderedM: number; producedM: number };
 type Otif = { days: number; totalPct: number | null; orders: number; rows: { customer: string; orders: number; onTime: number; inFull: number; otif: number; otifPct: number | null }[] };
 
@@ -33,13 +33,12 @@ function Route({ r }: { r: Row }) {
 const daysBetween = (a: string, b: string) => Math.round((new Date(a + "T00:00:00Z").getTime() - new Date(b + "T00:00:00Z").getTime()) / 86400000);
 function StatusChip({ r }: { r: Row }) {
   const due = isoDue(r.due); const over = due && isOpen(r) ? daysBetween(todaySA(), due) : 0;
-  const [word, cls] = r.stage === "dispatched" ? ["Sent", "bg-green-100 text-green-900"] : r.risk === "late" ? [over > 0 ? "Late " + over + (over === 1 ? " day" : " days") : "Late", "bg-red-100 text-red-900"] : r.risk === "at_risk" ? ["Tight", "bg-amber-100 text-amber-900"] : r.stage === "waiting" || r.risk === "no_date" ? ["Planned", "bg-gray-100 text-gray-700"] : ["On time", "bg-green-100 text-green-900"];
+  const [word, cls] = r.stage === "dispatched" ? (r.closedShort ? ["Closed short", "bg-amber-100 text-amber-900"] : ["Sent", "bg-green-100 text-green-900"]) : r.risk === "late" ? [(over > 0 ? "Late " + over + (over === 1 ? " day" : " days") : "Late") + (r.stage === "packed" ? ", packed, waiting to go" : ""), "bg-red-100 text-red-900"] : r.risk === "at_risk" ? ["Tight", "bg-amber-100 text-amber-900"] : r.stage === "waiting" || r.risk === "no_date" ? ["Planned", "bg-gray-100 text-gray-700"] : ["On time", "bg-green-100 text-green-900"];
   return <span className={"inline-block whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold " + cls}>{word}</span>;
 }
 const CHEV_HEAD: [string, string][] = [["prep", "Warping and winding"], ["main", "Machines"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Dispatch"]];
 const STAGE_WORD: Record<string, string> = { waiting: "Waiting", planned: "Planned", running: "Running", made: "Made", packed: "Packed", dispatched: "Dispatched", cancelled: "Cancelled" };
 const isOpen = (r: Row) => r.stage !== "dispatched" && r.stage !== "cancelled";
-const isDone = (r: Row) => r.stage === "packed" || r.stage === "dispatched";
 
 export default function Orders(_p: any) {
   const [, go] = useLocation();
@@ -54,24 +53,32 @@ export default function Orders(_p: any) {
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
 
-  const qs = (extra: string) => "?limit=400" + (q ? "&q=" + encodeURIComponent(q) : "") + extra;
-  const list = useLoad<Row[]>(() => axApi("/orders" + qs((dept ? "&dept=" + encodeURIComponent(dept) : "") + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : ""))), [q, dept, lateStep]);
+  // Open orders all come in one go (they are what the tiles and the route strip count). Finished orders are only fetched when asked for, a page at a time.
+  const [take, setTake] = useState(100);
+  const wantPast = (status === "done" || status === "all") && !lateStep;
+  const qs = (extra: string) => "?x=1" + (q ? "&q=" + encodeURIComponent(q) : "") + extra;
+  const narrow = (d: string) => (d ? "&dept=" + encodeURIComponent(d) : "");
+  const openPath = (d: string) => "/orders" + qs("&status=open&limit=5000" + narrow(d) + (lateStep ? "&lateStep=" + encodeURIComponent(lateStep) : ""));
+  const pastPath = (d: string) => "/orders" + qs("&withTotal=1&limit=" + take + (status === "done" ? "&status=dispatched" : "") + narrow(d));
+  const list = useLoad<Row[]>(() => axApi(openPath(dept)), [q, dept, lateStep]);
+  const past = useLoad<{ rows: Row[]; total: number }>(() => (wantPast ? axApi(pastPath(dept)) : Promise.resolve({ rows: [], total: 0 })), [q, dept, status, take, wantPast]);
   // The list gives one total per order. For the per-department strip we ask once for each department (the server then counts only that department's lines).
   const depts = lookups?.departments || [];
   const deptKeys = depts.map((d) => d.key).join(",");
   const parts = useLoad<Record<string, Record<number, Part>>>(async () => {
-    const all = await Promise.all(deptKeys.split(",").filter(Boolean).map((k) => axApi<Row[]>("/orders" + qs("&dept=" + encodeURIComponent(k))).then((rows) => [k, rows] as const)));
+    const all = await Promise.all(deptKeys.split(",").filter(Boolean).map(async (k) => [k, [...(await axApi<Row[]>(openPath(k))), ...(wantPast ? (await axApi<{ rows: Row[] }>(pastPath(k))).rows : [])]] as const));
     const out: Record<string, Record<number, Part>> = {};
     for (const [k, rows] of all) for (const r of rows) (out[k] ||= {})[r.id] = { orderedM: r.orderedM, producedM: r.producedM };
     return out;
-  }, [q, deptKeys]);
+  }, [q, deptKeys, status, take, lateStep]);
 
   const rows = list.data || [];
   const tiles = useMemo(() => ({ open: rows.filter(isOpen).length, late: rows.filter((r) => isOpen(r) && r.risk === "late").length, risk: rows.filter((r) => isOpen(r) && r.risk === "at_risk").length, unplanned: rows.filter((r) => r.stage === "waiting").length }), [rows]);
   // where the open orders are: an order is at a step when that step is running, or is the next one waiting after the finished steps
   const counts = useMemo(() => { const out: Record<string, { at: number; running: number; late: number }> = Object.fromEntries(CHEV_HEAD.map(([k]) => [k, { at: 0, running: 0, late: 0 }])); for (const r of rows.filter(isOpen)) { const st = (r.steps || []).filter((x) => x.state !== "na"); const next = st.find((x) => x.state !== "done"); for (const x of st) { const c = out[x.key]; if (!c) continue; if (x.state === "running" || (x === next && x.state === "waiting")) { c.at++; if (x.state === "running") c.running++; if (x.late) c.late++; } } } return out; }, [rows]);
   const { mode } = useMode(); const adv = mode === "advanced";
-  const shown = rows.filter((r) => status === "all" ? r.stage !== "cancelled" : status === "done" ? isDone(r) : status === "late" ? isOpen(r) && r.risk === "late" : isOpen(r));
+  const pastRows = past.data?.rows || [];
+  const shown = status === "all" ? (wantPast ? pastRows : rows) : status === "done" ? [...rows.filter((r) => r.stage === "packed"), ...pastRows] : status === "late" ? rows.filter((r) => isOpen(r) && r.risk === "late") : rows.filter(isOpen);
 
   const tab = (key: string, label: string) => <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)} className={"rounded-md border px-3 py-1.5 text-sm font-medium " + (status === key ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{label}</button>;
 
@@ -128,7 +135,8 @@ export default function Orders(_p: any) {
           ))}
         </Table>
       )}
-      <p className="mt-2 text-xs text-gray-500">Showing {shown.length} of {rows.length} orders loaded (newest first, at most 400). The coloured bars show metres made against metres ordered in each department.</p>
+      <Notice>{past.err}</Notice>
+      <p className="mt-2 text-xs text-gray-500">Showing {shown.length} orders. Open orders are all here, however old.{wantPast && past.data && pastRows.length < past.data.total ? <> {past.data.total - pastRows.length} older {status === "done" ? "sent orders" : "orders"} are not shown. <button type="button" className="text-primary underline" onClick={() => setTake(take + 200)}>Show more</button></> : null} The coloured bars show metres made against metres ordered in each department.</p>
     </div>
   );
 }

@@ -21,6 +21,8 @@ Each one says **Why**, **Do**, **Trap** and **Proven when**. Next free migration
 **Trap:** `status=open` is used by Home, Dispatch, the dashboards and OTIF. Search for every `/orders?` call. Drafts of this change that keep a JavaScript filter after the limit have not fixed it.
 **Proven when:** F02, F03 and F04 say GONE. On a copy loaded with `volume.sql` the open list answers in under 0.3 s. The late count is the same on Home, Orders, Management and Stock.
 
+Done (30 December): closed orders (`closed_at`) leave the open list in SQL; the list has pages and a total and no 600 limit; "Close short" for a line or an order, with reopen; past the due date and not fully sent is Late, packed included; sent within 2% (Settings, est.) counts as sent. F02, F03, F04 say GONE. On two years of made-up data the open list answers in 0.02 s (was about 11 s). Home, Orders and the dashboards count late from the same list rows. Not proved: how many of Antex's real old orders will need closing short on the day, and cancelling a delivery note (A7).
+
 ### A2. One measured speed, on working time (M, bigger model)
 **Why:** F05, F19, F32, and the 2 second tablet refresh. Design 6.
 **Do:** Write `runMinutes(run, stops, cal)` once, in `production-calc`, with tests for a night, a weekend, a stop across the end of shift and a head stop. Add `ax_speeds` and update it when a job finishes. `loadCtx`, `masters.ts:61`, `/reports/rates`, `/reports/heads` and `costing.ts:122` all use it. Backfill once at start-up if the table is empty. Remove the `operator IS DISTINCT FROM 'history'` special case from costing.

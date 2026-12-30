@@ -8,7 +8,7 @@ import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, toneVs, type
 async function load() {
   const [home, up, lost, rej, out, orders, tv, calls, care, qual, fin, cover] = await Promise.all([
     get<any>("/home"), get<any>("/reports/uptime"), get<any>("/reports/lost-time"), get<any>("/reports/rejects"), get<any>("/reports/output"),
-    get<any[]>("/orders?status=open&limit=400"), get<any>("/tv"), get<any>("/calls/open"), get<any>("/care/overview"), get<any>("/quality/overview"), get<any>("/finished/summary"), get<any>("/materials/cover"),
+    get<any[]>("/orders?status=open&limit=5000"), get<any>("/tv"), get<any>("/calls/open"), get<any>("/care/overview"), get<any>("/quality/overview"), get<any>("/finished/summary"), get<any>("/materials/cover"),
   ]);
   if (![home, up, lost, rej, out, orders, tv].some(Boolean)) throw new Error("No numbers came back from the server.");
   return { home, up, lost, rej, out, orders: orders || [], tv, calls, care, qual, fin, cover };

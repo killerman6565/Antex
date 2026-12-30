@@ -8,6 +8,7 @@ import { fail, bad, setSetting, settings, clearSettingsCache, type Q } from "./u
 import { loadCtx, recalcDept, mainStep } from "./engine";
 import { seedMasters, mastersLoaded } from "./seed";
 import { loadExtra, clearExtra } from "./sampleExtra";
+import { refreshClosed } from "./close";
 
 // Sample data: made-up customers, orders, runs, stops, rejects, packed stock, raw material and a delivery note, so every screen has something to show before Antex's own orders go in.
 // Everything made here is marked "sample" and "Clear sample data" removes it, and puts back any product weights and speeds it filled in. Mounted at /api/ax/admin/sample.
@@ -94,6 +95,7 @@ export async function loadSample(): Promise<Record<string, number>> {
         await q("INSERT INTO ax_events (kind, order_id, job_id, who, text) VALUES ('order',$1,$2,'sample',$3)", [o.id, j.id, "Sample order " + no + " entered"]);
       }
       out.orders = orderNo; out.jobs = jobCount; out.units = unitCount;
+      await refreshClosed(q, (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((x: any) => x.id));
       // some stock for a make-to-stock product
       const stk = prods[0]; await q("UPDATE ax_products SET make_to_stock = TRUE, min_stock_m = 2000, max_stock_m = 8000 WHERE code = $1 AND NOT make_to_stock", [stk.code]);
       Object.assign(out, await loadQualitySample(q));

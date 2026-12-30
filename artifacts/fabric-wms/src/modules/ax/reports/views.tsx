@@ -1,7 +1,7 @@
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Card, Notice, Table } from "@/components/erp";
-import { Stat, axApi, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR } from "../shared";
+import { Stat, axApi, send, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR } from "../shared";
 import { AsAtStamp, Columns, CsvButton, HBars, Pareto, useReport, type CsvSpec } from "./kit";
 
 // One component per report. Each asks the server for the range it was given, shows a chart or a table, and offers the table as a CSV file.
@@ -235,13 +235,13 @@ export function RatesView(p: ViewProps) {
     <Frame rep={rep} csv={csv}>
       {d && (
         <>
-          <p className="mb-3 text-sm text-gray-600">The speed in the product list against the speed measured from finished runs. A measured speed replaces the listed one once a product has enough runs. This report does not use the date range.</p>
+          <p className="mb-3 text-sm text-gray-600">The speed in the product list against the speed measured from finished runs. A measured speed (the middle one of the last ten runs, working minutes less stops) replaces the listed one once a product has enough runs. One more than twice or less than half the listed speed waits for somebody to say it is right. This report does not use the date range.</p>
           <Table head={["Product", "Department", "Listed speed", "Source", "Measured speed", "Runs", "Difference", "Used for planning"]} empty="No product has a measured run yet.">
             {rows.map((r) => (
               <tr key={r.code} className="border-t border-gray-100">
                 <td className={td} title={r.name}>{r.code}</td><td className={td}>{p.deptName(r.dept)}</td><td className={tdn}>{r.setRate ?? "None"}</td><td className={td}>{SOURCE[r.source] ?? r.source}</td>
                 <td className={tdn}>{Math.abs(r.diffPct ?? 0) > 500 ? <span title="The recorded run time looks too short to trust">Check run time</span> : r.measured}</td><td className={tdn}>{r.runs}</td>
-                <td className={tdn}>{r.diffPct === null || Math.abs(r.diffPct) > 500 ? "" : (r.diffPct > 0 ? "+" : "") + r.diffPct + "%"}</td><td className={td}>{r.used ? "Yes" : "Not yet, needs more runs"}</td>
+                <td className={tdn}>{r.diffPct === null || Math.abs(r.diffPct) > 500 ? "" : (r.diffPct > 0 ? "+" : "") + r.diffPct + "%"}</td><td className={td}>{r.used ? (r.accepted ? "Yes, accepted" : "Yes") : r.suspect ? <span>No: far from the listed speed. <button type="button" className="text-primary underline" onClick={() => void axApi("/reports/rates/" + encodeURIComponent(r.code) + "/accept", send("POST", {})).then(rep.reload)}>It is right, use it</button></span> : "Not yet, needs more runs"}</td>
               </tr>
             ))}
           </Table>

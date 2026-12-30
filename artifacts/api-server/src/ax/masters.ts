@@ -58,8 +58,8 @@ router.get("/products/:code", view, async (req, res) => {
     const r = (await query("SELECT * FROM ax_products WHERE code = $1", [req.params.code]))[0];
     if (!r) throw missing("Product");
     const bom = await query("SELECT b.material_code AS code, m.name, b.kg_per_100m AS \"kgPer100m\" FROM ax_bom b LEFT JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $1 ORDER BY 1", [req.params.code]);
-    const meas = (await query("SELECT count(*)::int AS runs, coalesce(sum(r.metres),0) AS m, coalesce(sum(extract(epoch FROM (r.ended_at - r.started_at))/60 * r.heads),0) AS headmin FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE j.product_code = $1 AND r.ended_at IS NOT NULL AND r.metres > 0", [req.params.code]))[0];
-    res.json({ ...productOut(r), bom, measured: { runs: meas.runs, metres: Number(meas.m), ratePerHead: meas.headmin >= 30 ? Math.round((Number(meas.m) / Number(meas.headmin)) * 100) / 100 : null } });
+    const meas = (await query("SELECT runs, metres::float AS m, m_per_min::float AS rate FROM ax_speeds WHERE product_code = $1", [req.params.code]))[0];
+    res.json({ ...productOut(r), bom, measured: { runs: meas ? meas.runs : 0, metres: meas ? meas.m : 0, ratePerHead: meas && meas.rate ? Math.round(meas.rate * 100) / 100 : null } });
   } catch (e) { fail(res, e); }
 });
 

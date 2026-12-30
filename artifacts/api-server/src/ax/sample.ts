@@ -9,6 +9,7 @@ import { loadCtx, recalcDept, mainStep } from "./engine";
 import { seedMasters, mastersLoaded } from "./seed";
 import { loadExtra, clearExtra } from "./sampleExtra";
 import { refreshClosed } from "./close";
+import { refreshSpeeds } from "./speeds";
 
 // Sample data: made-up customers, orders, runs, stops, rejects, packed stock, raw material and a delivery note, so every screen has something to show before Antex's own orders go in.
 // Everything made here is marked "sample" and "Clear sample data" removes it, and puts back any product weights and speeds it filled in. Mounted at /api/ax/admin/sample.
@@ -102,6 +103,7 @@ export async function loadSample(): Promise<Record<string, number>> {
       Object.assign(out, await loadExtra(q, R));
       await setSetting("sampleLoaded", new Date().toISOString());
     });
+    await refreshSpeeds();
     for (const d of ["weaving", "knitting", "braiding", "school", "decor"]) await recalcDept(d);
     return out;
   }
@@ -118,14 +120,14 @@ router.post("/clear", admin, async (_req, res) => {
       await clearQualitySample(q);
       await clearExtra(q);
       const ids = (await q("SELECT id FROM ax_orders WHERE created_by = 'sample'")).map((r: any) => r.id);
-      const jobs = (await q("SELECT id FROM ax_jobs WHERE order_id = ANY($1::int[])", [ids])).map((r: any) => r.id);
+      const jobs = (await q("SELECT id FROM ax_jobs WHERE order_id = ANY($1::int[]) OR (order_id IS NULL AND created_by = 'sample')", [ids])).map((r: any) => r.id);
       for (const t of ["ax_runs", "ax_stops", "ax_output", "ax_checklist_entries"]) await q("DELETE FROM " + t + " WHERE job_id = ANY($1::int[])", [jobs]);
       await q("DELETE FROM ax_rejects WHERE order_id = ANY($1::int[]) OR job_id = ANY($2::int[])", [ids, jobs]);
       await q("DELETE FROM ax_mat_txns WHERE job_id = ANY($1::int[]) OR by = 'sample' OR note = 'sample'", [jobs]);
       await q("DELETE FROM ax_units WHERE order_id = ANY($1::int[])", [ids]);
       await q("DELETE FROM ax_dispatches WHERE created_by = 'sample'");
       await q("DELETE FROM ax_events WHERE order_id = ANY($1::int[]) OR who = 'sample'", [ids]);
-      await q("DELETE FROM ax_jobs WHERE order_id = ANY($1::int[])", [ids]);
+      await q("DELETE FROM ax_jobs WHERE id = ANY($1::int[])", [jobs]);
       await q("DELETE FROM ax_order_lines WHERE order_id = ANY($1::int[])", [ids]);
       await q("DELETE FROM ax_orders WHERE id = ANY($1::int[])", [ids]);
       await q("DELETE FROM ax_mat_lots WHERE received_by = 'sample'");
@@ -136,6 +138,7 @@ router.post("/clear", admin, async (_req, res) => {
       await q("DELETE FROM ax_settings WHERE key IN ('sampleLoaded','sampleProducts','sampleBom')");
     });
     clearSettingsCache();
+    await refreshSpeeds();
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

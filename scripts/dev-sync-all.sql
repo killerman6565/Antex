@@ -3550,3 +3550,16 @@ UPDATE ax_orders o SET closed_at = coalesce((SELECT max(d.created_at) FROM ax_di
    AND NOT EXISTS (SELECT 1 FROM ax_order_lines l WHERE l.order_id = o.id AND NOT l.cancelled
         AND (l.qty <= 0 OR coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status = 'dispatched'), 0) < l.qty * 0.98));
 INSERT INTO schema_migrations (id) VALUES ('0046_antex_orders_close') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0047_antex_speeds =====
+-- Measured speed per product, worked out when a job finishes (ax/speeds.ts), so no screen has to add up every run ever made.
+CREATE TABLE IF NOT EXISTS ax_speeds (
+  product_code TEXT PRIMARY KEY,
+  runs         INTEGER NOT NULL DEFAULT 0,          -- the finished runs the speed is taken from (at most the last 10)
+  metres       NUMERIC NOT NULL DEFAULT 0,
+  head_min     NUMERIC NOT NULL DEFAULT 0,          -- working minutes less stops, times heads
+  m_per_min    NUMERIC,                             -- the middle value of those runs, per head
+  accepted_at  TIMESTAMPTZ,                         -- somebody said a figure far from the product's own speed is right
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO schema_migrations (id) VALUES ('0047_antex_speeds') ON CONFLICT (id) DO NOTHING;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -107,4 +107,25 @@ test("past the due date and not fully sent is late, whatever the stage", () => {
   assert.equal(lineRisk({ ...base, due: "2026-12-11", packed: true }), "on_track"); // due today, packed
   assert.equal(lineRisk({ ...base, due: null }), "no_date");
   assert.equal(lineRisk({ ...base, due: "2026-12-20", finish: new Date("2026-12-12T10:00:00+02:00") }), "on_track");
+});
+
+test("run minutes leave out nights, weekends and stops", () => {
+  const knit = { minutesPerDay: 498, workDays: 5, dayStart: "07:00" };
+  const at = (d: string, t: string) => new Date("2026-12-" + d + "T" + t + ":00+02:00");
+  assert.equal(runMinutes({ start: at("01", "07:00"), end: at("02", "15:18") }, [], knit), 996);   // a night between
+  assert.equal(runMinutes({ start: at("04", "07:00"), end: at("07", "15:18") }, [], knit), 996);   // a weekend between
+  assert.equal(runMinutes({ start: at("01", "07:00"), end: at("02", "15:18") }, [{ start: at("01", "14:18"), end: at("02", "08:00") }], knit), 876); // a stop across the end of the shift: 60 + 60 min
+  assert.equal(runMinutes({ start: at("01", "07:00"), end: at("01", "15:18") }, [{ start: at("01", "08:00"), end: at("01", "09:00"), share: 1 / 8 }], knit), 490.5); // one head of eight
+  assert.equal(runMinutes({ start: at("01", "07:00"), end: at("01", "15:18") }, [{ start: at("01", "08:00"), end: at("01", "09:00") }, { start: at("01", "08:00"), end: at("01", "09:00"), share: 1 / 8 }], knit), 438); // not twice
+  assert.equal(runMinutes({ start: at("05", "07:00"), end: at("05", "09:00") }, [], knit), 120);   // Saturday overtime still took two hours
+  assert.equal(runMinutes({ start: at("05", "07:00"), end: at("05", "09:00") }, [], knit, "ignore"), 0);
+});
+
+test("a measured speed far from the product's own waits to be accepted", () => {
+  assert.equal(median([6, 3, 6.2]), 6);
+  assert.equal(median([4, 6]), 5);
+  assert.equal(median([]), null);
+  assert.deepEqual(pickRate({ rate: 13, runs: 5 }, 6, 3), { rate: 6, source: "product" });
+  assert.deepEqual(pickRate({ rate: 13, runs: 5, accepted: true }, 6, 3), { rate: 13, source: "measured" });
+  assert.deepEqual(pickRate({ rate: 7, runs: 5 }, 6, 3), { rate: 7, source: "measured" });
 });

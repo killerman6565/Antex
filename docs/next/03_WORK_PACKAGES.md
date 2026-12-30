@@ -29,6 +29,8 @@ Done (30 December): closed orders (`closed_at`) leave the open list in SQL; the 
 **Trap:** Keep the 30 head-minute floor for short test runs. If A5 is not done yet, use today's `Cal`; A5 will improve the answer without touching this code.
 **Proven when:** F05 and F19 say GONE. `/floor/machines` answers in under 0.05 s on a `volume.sql` copy. Search finds one place that works out run time.
 
+Done (30 December): one `runMinutes` sum in production-calc (working minutes less stops, head stops by share), tested for a night, a weekend, a stop across the end of shift and a head stop. Speeds live in `ax_speeds` (middle of the last 10 runs, updated when a job finishes); planner, product page, rates report, heads report, costing and uptime use the one sum. A speed more than twice or half the listed one waits to be accepted. The demo history now sits on its own zero-output job, so costing has no sample rule. F05 and F19 say GONE. `/floor/machines` answers in 0.013 s on two years of data (was about 2.2 s). Not proved: a speed per machine group (design 6 suggests it; kept per product until real runs show it matters).
+
 ### A3. A split job never loses metres (S)
 **Why:** F01. This one silently loses customer orders.
 **Do:** Before drafting again, join parts that a draft made back into their **first** parent, not the nearest one. Do it in one function used by both `draftPlan` and `discardDrafts`. Mark parts made by a draft, so a split the planner made by hand is left alone. Add a guard at the end of both: total metres for each order line before and after must match, or the transaction rolls back with a clear message.

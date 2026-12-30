@@ -5,6 +5,7 @@ import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, lineSettled, overproduction, saToday, daysBetween } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
+import { refreshSpeeds } from "./speeds";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, r1, type Q } from "./util";
 
 // Orders: a customer order with lines in metres. A line goes to a department from its product's route and lands in that department's queue as a job.
@@ -535,6 +536,7 @@ router.post("/:id/close-short", edit, async (req, res) => {
       await q("UPDATE ax_jobs SET status = 'done', actual_end = coalesce(actual_end, now()), updated_at = now() WHERE line_id = ANY($1::int[]) AND status NOT IN ('done','cancelled') AND produced_m > 0", [ids]);
       await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = ANY($1::int[]) AND status NOT IN ('done','cancelled')", [ids]);
       await q("UPDATE ax_order_lines SET closed_short_at = now(), closed_short_reason = $2 WHERE id = ANY($1::int[])", [ids, why]);
+      await refreshSpeeds(open.map((l) => l.productCode), q);
       await refreshClosed(q, [o.id]);
       await q("UPDATE ax_orders SET close_reason = $2, updated_at = now() WHERE id = $1", [o.id, why]);
       await event("order", who, "Closed short (" + open.map((l) => "line " + l.lineNo + ": " + r1(Math.max(0, l.qty - l.dispatchedM)) + " " + l.unit + " not sent").join(", ") + "). " + why, { orderId: o.id }, q);

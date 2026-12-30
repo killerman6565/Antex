@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { workingMinutesBetween, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
-import { text, fail, int, dayStr, settings, settingNum, r1, r2, minuteRateOf } from "./util";
+import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
+import { text, fail, int, dayStr, settings, settingNum, r1, r2, minuteRateOf, missing, actor, event } from "./util";
 import { loadCtx, type Ctx } from "./engine";
+import { stopsAround, refreshSpeeds } from "./speeds";
 import { tiles } from "./floor";
 import { jobOut } from "./plan";
 
@@ -11,10 +12,10 @@ import { jobOut } from "./plan";
 // Time is working time: only the hours a department works count (see departments), so a job left open overnight does not look like a night of production. Mounted at /api/ax/reports, /api/ax/tv and /api/ax/home.
 const router: IRouter = Router();
 const view = requirePerm("ax.view");
+const edit = requirePerm("ax.edit");
 
 type Iv = [number, number];
 const merge = (a: Iv[]): Iv[] => { const s = a.filter((x) => x[1] > x[0]).sort((p, q) => p[0] - q[0]); const out: Iv[] = []; for (const x of s) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([x[0], x[1]]); } return out; };
-const subtract = (a: Iv[], b: Iv[]): Iv[] => { const out: Iv[] = []; for (const [s, e] of a) { let cur = s; for (const [bs, be] of b) { if (be <= cur || bs >= e) continue; if (bs > cur) out.push([cur, bs]); cur = Math.max(cur, be); if (cur >= e) break; } if (cur < e) out.push([cur, e]); } return out; };
 const clamp = (s: number, e: number, lo: number, hi: number): Iv => [Math.max(s, lo), Math.min(e, hi)];
 const work = (a: Iv[], cal: Cal) => a.reduce((s, [x, y]) => s + workingMinutesBetween(new Date(x), new Date(y), cal), 0);
 
@@ -38,7 +39,8 @@ export async function uptimeReport(ctx: Ctx, w: { lo: number; hi: number; from: 
     const S = merge(stops.filter((s: any) => s.machine === m.code).map((s: any) => clamp(Number(s.s), Number(s.e), w.lo, w.hi)));
     const O = merge(stops.filter((s: any) => s.machine === m.code && s.off_standard).map((s: any) => clamp(Number(s.s), Number(s.e), w.lo, w.hi)));
     const planned = workingMinutesBetween(new Date(w.lo), new Date(w.hi), cal);
-    const runMin = work(subtract(R, S), cal), stopMin = work(S, cal), offMin = Math.min(work(O, cal), planned);
+    const stopSpans = S.map(([a, b]) => ({ start: new Date(a), end: new Date(b) }));
+    const runMin = R.reduce((t, [a, b]) => t + runMinutes({ start: new Date(a), end: new Date(b) }, stopSpans, cal, "ignore"), 0), stopMin = work(S, cal), offMin = Math.min(work(O, cal), planned);
     return { machine: m.code, dept: m.dept, plannedMin: Math.round(planned), runMin: Math.round(runMin), stopMin: Math.round(stopMin), offStdMin: Math.round(offMin), uptimePct: uptimePct(runMin, planned, offMin), target: Number(d ? d.target_eff : 85) };
   });
   const depts = [...new Set(rows.map((r) => r.dept))].map((k) => { const rs = rows.filter((r) => r.dept === k); const planned = rs.reduce((s, r) => s + r.plannedMin, 0), run = rs.reduce((s, r) => s + r.runMin, 0), off = rs.reduce((s, r) => s + r.offStdMin, 0), stop = rs.reduce((s, r) => s + r.stopMin, 0); const d: any = ctx.depts.get(k); return { dept: k, name: d ? d.name : k, target: Number(d ? d.target_eff : 85), machines: rs.length, plannedMin: planned, runMin: run, stopMin: stop, offStdMin: off, uptimePct: uptimePct(run, planned, off) }; });
@@ -144,11 +146,20 @@ router.get("/waste", view, async (req, res) => {
 // Heads per machine: how many of a machine's heads were in use while it ran, by product.
 router.get("/heads", view, async (req, res) => {
   try {
-    const w = span(req.query);
-    const rows = await query(`SELECT r.machine, m.heads AS "machineHeads", j.product_code AS "productCode", count(*)::int AS runs, round(avg(r.heads),1)::float AS "avgHeads", sum(r.metres)::float AS metres,
-      sum(extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at))/60)::float AS minutes, sum(r.heads * extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at)))::float / nullif(sum(m.heads * extract(epoch FROM (coalesce(r.ended_at, now()) - r.started_at))),0) AS util
-      FROM ax_runs r JOIN ax_machines m ON m.code = r.machine JOIN ax_jobs j ON j.id = r.job_id WHERE r.started_at >= to_timestamp($1/1000.0) AND r.started_at <= to_timestamp($2/1000.0) AND m.heads > 1 GROUP BY r.machine, m.heads, j.product_code ORDER BY 1, 6 DESC`, [w.lo, w.hi]);
-    res.json({ from: w.from, to: w.to, rows: rows.map((r: any) => ({ ...r, minutes: Math.round(r.minutes), metres: r1(r.metres), util: r.util === null ? null : Math.round(r.util * 100) })) });
+    const w = span(req.query); const ctx = await loadCtx();
+    const runs = await query(`SELECT r.machine, m.heads AS "machineHeads", m.dept, j.product_code AS "productCode", greatest(1, r.heads)::int AS heads, r.metres::float AS metres, r.started_at, coalesce(r.ended_at, now()) AS ended_at
+      FROM ax_runs r JOIN ax_machines m ON m.code = r.machine JOIN ax_jobs j ON j.id = r.job_id WHERE r.started_at >= to_timestamp($1/1000.0) AND r.started_at <= to_timestamp($2/1000.0) AND m.heads > 1`, [w.lo, w.hi]);
+    const stops = await stopsAround((q, p) => query(q, p as unknown[]), runs as any);
+    const by = new Map<string, any>();
+    runs.forEach((r: any, k: number) => {
+      const min = runMinutes({ start: new Date(r.started_at), end: new Date(r.ended_at) }, stops.filter((x) => x.i === k + 1).map((x) => ({ start: new Date(x.started_at), end: x.ended_at ? new Date(x.ended_at) : null, share: x.scope === "head" ? 1 / r.heads : 1 })), ctx.cal(r.dept));
+      const key = r.machine + "|" + r.productCode;
+      const g = by.get(key) || { machine: r.machine, machineHeads: r.machineHeads, productCode: r.productCode, runs: 0, headSum: 0, metres: 0, minutes: 0, headMin: 0 }; by.set(key, g);
+      g.runs++; g.headSum += r.heads; g.metres += r.metres; g.minutes += min; g.headMin += min * r.heads;
+    });
+    const rows = [...by.values()].map(({ headSum, headMin, ...g }) => ({ ...g, avgHeads: r1(headSum / g.runs), util: g.minutes > 0 ? Math.round((headMin / (g.minutes * g.machineHeads)) * 100) : null, minutes: Math.round(g.minutes), metres: r1(g.metres) }))
+      .sort((a, b) => a.machine.localeCompare(b.machine) || b.metres - a.metres);
+    res.json({ from: w.from, to: w.to, rows });
   } catch (e) { fail(res, e); }
 });
 
@@ -158,7 +169,20 @@ router.get("/rates", view, async (_req, res) => {
     const ctx = await loadCtx(); if (!ctx.rates.size) { res.json([]); return; }
     const codes = [...ctx.rates.keys()];
     const prods = await query("SELECT code, name, dept, run_rate_mpm::float AS rate, rate_source FROM ax_products WHERE code = ANY($1::text[])", [codes]);
-    res.json(prods.map((p: any) => { const m = ctx.rates.get(p.code)!; return { code: p.code, name: p.name, dept: p.dept, setRate: p.rate, source: p.rate_source, measured: r2(m.rate), runs: m.runs, diffPct: p.rate ? r1(((m.rate - p.rate) / p.rate) * 100) : null, used: m.runs >= settingNum(ctx.st, "minRunsForMeasured", 3) }; }).sort((a: any, b: any) => Math.abs(b.diffPct || 0) - Math.abs(a.diffPct || 0)));
+    res.json(prods.map((p: any) => { const m = ctx.rates.get(p.code)!; return { code: p.code, name: p.name, dept: p.dept, setRate: p.rate, source: p.rate_source, measured: r2(m.rate), runs: m.runs, diffPct: p.rate ? r1(((m.rate - p.rate) / p.rate) * 100) : null, suspect: speedSuspect(m.rate, p.rate) && !m.accepted, accepted: m.accepted, used: chooseRate(m, p.rate, 0, settingNum(ctx.st, "minRunsForMeasured", 3)).source === "measured" }; }).sort((a: any, b: any) => Math.abs(b.diffPct || 0) - Math.abs(a.diffPct || 0)));
+  } catch (e) { fail(res, e); }
+});
+
+// Works every measured speed out again (after history has been loaded or corrected; a finished job does its own).
+router.post("/rates/refresh", edit, async (_req, res) => { try { res.json({ products: await refreshSpeeds() }); } catch (e) { fail(res, e); } });
+
+// A measured speed far from the product's own speed is only used once somebody has said it is right.
+router.post("/rates/:code/accept", edit, async (req, res) => {
+  try {
+    const r = await query("UPDATE ax_speeds SET accepted_at = now() WHERE product_code = $1 RETURNING product_code", [text(req.params.code, 60)]);
+    if (!r.length) throw missing("Measured speed");
+    await event("plan", actor(req), "Measured speed accepted for " + r[0].product_code);
+    res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
 

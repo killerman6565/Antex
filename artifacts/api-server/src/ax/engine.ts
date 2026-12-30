@@ -11,32 +11,30 @@ export type Ctx = {
   now: Date;
   depts: Map<string, any>; machines: Map<string, any>; routes: Map<string, any[]>;
   st: Record<string, any>; planEff: number;
-  rates: Map<string, { rate: number; runs: number }>;
+  rates: Map<string, { rate: number; runs: number; accepted: boolean }>;
   cal: (dept: string) => Cal;
   blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
 };
+
+/** A department's working calendar (from its row). One place, so planning, speeds, reports and costing count the same minutes. */
+export const calOf = (d: any): Cal => ({ minutesPerDay: d ? Number(d.minutes_per_day) : 552, workDays: d ? Number(d.work_days) : 5, dayStart: d ? d.day_start : "07:00" });
 
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
   const [depts, machines, routes, st, rateRows, blockRows] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
-    // Measured speed per product: metres over run minutes (stops taken out) times heads. Only finished runs that made metres count.
-    query(`SELECT j.product_code AS code, count(*)::int AS runs, sum(r.metres)::float AS metres,
-      sum(greatest(0, extract(epoch FROM (r.ended_at - r.started_at)) / 60 - coalesce((SELECT sum(extract(epoch FROM (least(coalesce(s.ended_at, r.ended_at), r.ended_at) - greatest(s.started_at, r.started_at))) / 60) FROM ax_stops s WHERE s.machine = r.machine AND s.started_at < r.ended_at AND coalesce(s.ended_at, r.ended_at) > r.started_at), 0)) * r.heads)::float AS headmin
-      FROM ax_runs r JOIN ax_jobs j ON j.id = r.job_id WHERE r.ended_at IS NOT NULL AND r.metres > 0 AND j.kind = 'main' GROUP BY j.product_code`),
+    query("SELECT product_code AS code, runs, m_per_min::float AS rate, accepted_at IS NOT NULL AS accepted FROM ax_speeds WHERE m_per_min > 0"),
     query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
   ]);
   const blocks = new Map<string, { from: Date; to: Date }[]>();
   for (const b of blockRows) { const l = blocks.get(b.machine) || []; l.push({ from: new Date(b.starts_at), to: new Date(b.ends_at) }); blocks.set(b.machine, l); }
-  const rates = new Map<string, { rate: number; runs: number }>();
-  // shortcut: under 30 head-minutes a run is too short to trust (a test run once gave 1.9 million m/min); raise or make it a setting if short products need it
-  for (const r of rateRows) if (r.headmin >= 30) rates.set(r.code, { rate: r.metres / r.headmin, runs: r.runs });
+  const rates = new Map<string, { rate: number; runs: number; accepted: boolean }>(rateRows.map((r: any) => [r.code, { rate: r.rate, runs: r.runs, accepted: r.accepted }])); // worked out when jobs finish (ax/speeds.ts)
   const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
   return {
     now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
     st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, blocks,
-    cal: (dept) => { const d = dm.get(dept); return { minutesPerDay: d ? Number(d.minutes_per_day) : 552, workDays: d ? Number(d.work_days) : 5, dayStart: d ? d.day_start : "07:00" }; },
+    cal: (dept) => calOf(dm.get(dept)),
   };
 }
 

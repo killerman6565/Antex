@@ -47,8 +47,8 @@ export function durationMin(metres: number, ratePerHead: number, heads: number, 
 }
 
 /** Which rate to trust: measured (enough runs), then the product's own, then the department default. */
-export function chooseRate(measured: { rate: number; runs: number } | null | undefined, product: number | null | undefined, dept: number, minRuns = 3): { rate: number; source: "measured" | "product" | "default" } {
-  if (measured && measured.runs >= minRuns && measured.rate > 0) return { rate: r3(measured.rate), source: "measured" };
+export function chooseRate(measured: { rate: number; runs: number; accepted?: boolean } | null | undefined, product: number | null | undefined, dept: number, minRuns = 3): { rate: number; source: "measured" | "product" | "default" } {
+  if (measured && measured.runs >= minRuns && measured.rate > 0 && (measured.accepted || !speedSuspect(measured.rate, product))) return { rate: r3(measured.rate), source: "measured" };
   if (product && product > 0) return { rate: product, source: "product" };
   return { rate: dept, source: "default" };
 }
@@ -100,6 +100,54 @@ export function workingMinutesBetween(a: Date, b: Date, c: Cal): number {
   }
   return total / 60000;
 }
+
+// ---------------------------------------------------------------- how long a run really ran
+
+export type RunSpan = { start: Date; end: Date };
+/** A stop on the machine during a run. `share` is how much of the run it took: 1 for the whole machine, 1 / heads for one head. No end = still stopped. */
+export type RunStop = { start: Date; end: Date | null; share?: number };
+
+const mergeSpans = (a: [number, number][]): [number, number][] => {
+  const out: [number, number][] = [];
+  for (const [s, e] of [...a].sort((x, y) => x[0] - y[0])) { const l = out[out.length - 1]; if (l && s <= l[1]) l[1] = Math.max(l[1], e); else if (e > s) out.push([s, e]); }
+  return out;
+};
+const without = (s: number, e: number, cut: [number, number][]): [number, number][] => {
+  const out: [number, number][] = []; let cur = s;
+  for (const [cs, ce] of cut) { if (ce <= cur || cs >= e) continue; if (cs > cur) out.push([cur, cs]); cur = Math.max(cur, ce); }
+  if (cur < e) out.push([cur, e]);
+  return out;
+};
+
+/**
+ * Minutes a run took: the working time between its start and end, less stops (a head stop takes its share only). Nights and weekends do not count.
+ * A run entirely outside working hours (overtime) still took time, so it is measured by the clock, unless `outside` is "ignore" (uptime counts planned time only).
+ */
+export function runMinutes(run: RunSpan, stops: RunStop[], cal: Cal, outside: "clock" | "ignore" = "clock"): number {
+  const clock = (a: number, b: number) => Math.max(0, b - a) / 60000;
+  const inHours = (a: number, b: number) => workingMinutesBetween(new Date(a), new Date(b), cal);
+  const lo = run.start.getTime(), hi = run.end.getTime();
+  const measure = outside === "clock" && inHours(lo, hi) === 0 ? clock : inHours;
+  const clip = (x: RunStop): [number, number] => [Math.max(lo, x.start.getTime()), Math.min(hi, x.end ? x.end.getTime() : hi)];
+  const whole = mergeSpans(stops.filter((x) => (x.share ?? 1) >= 1).map(clip));
+  let lost = whole.reduce((t, [a, b]) => t + measure(a, b), 0);
+  for (const x of stops) {
+    const share = x.share ?? 1; if (share >= 1) continue;
+    const [a, b] = clip(x); if (b <= a) continue;
+    lost += share * without(a, b, whole).reduce((t, [c, d]) => t + measure(c, d), 0); // not counted twice while the whole machine was also stopped
+  }
+  return Math.max(0, measure(lo, hi) - lost);
+}
+
+/** The middle value, so one bad booking cannot move a figure. */
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const v = [...values].sort((a, b) => a - b), m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/** A measured speed more than twice, or less than half, the product's own is suspect (wrong booking, wrong unit) until somebody accepts it. */
+export const speedSuspect = (measured: number, own: number | null | undefined): boolean => !!own && own > 0 && (measured > own * 2 || measured < own / 2);
 
 /** South African calendar day (YYYY-MM-DD) of an instant. */
 export const saDay = (d: Date): string => new Date(toSA(d)).toISOString().slice(0, 10);

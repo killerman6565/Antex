@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { metreCost, marginPct, durationMin, saToday, addDays } from "@workspace/production-calc/antex";
+import { metreCost, marginPct, durationMin, runMinutes, saToday, addDays } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, actor, event, settingNum, dayStr, r1, minuteRateOf } from "./util";
 import { loadCtx, rateFor, mainStep, type Ctx } from "./engine";
+import { stopsAround } from "./speeds";
 
 // Costing: yarn price per kg with effective dates, cost per metre from the recipe plus machine time at the minute rate, job cost against the quote, margin, and the quote builder.
 // Anything that rests on a guess (a default or stopwatch speed, an average head count, a yarn with no price) is flagged "est." so nobody reads it as measured. Mounted at /api/ax/costing.
@@ -119,19 +120,27 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
     query(`SELECT coalesce(j.feeds_job, j.id) AS job, sum(-t.qty)::float AS kg, sum(-t.qty * coalesce(l.price_per_kg, m.price_per_kg, 0))::float AS cost, bool_or(l.price_per_kg IS NULL) AS est, bool_or(coalesce(l.price_per_kg, m.price_per_kg) IS NULL) AS unpriced
       FROM ax_mat_txns t JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_mat_lots l ON l.id = t.lot_id LEFT JOIN ax_materials m ON m.code = t.material_code
       WHERE t.kind IN ('issue','return') AND (j.id = ANY($1::int[]) OR j.feeds_job = ANY($1::int[])) GROUP BY coalesce(j.feeds_job, j.id)`, [ids]),
-    query("SELECT job_id, machine, extract(epoch FROM started_at) * 1000 AS s, extract(epoch FROM coalesce(ended_at, now())) * 1000 AS e FROM ax_runs WHERE job_id = ANY($1::int[]) AND operator IS DISTINCT FROM 'history'", [ids]), // shortcut: demo history rows (operator 'history') show machine uptime only and carry no job work, so they are left out of job cost
+    query("SELECT job_id, machine, extract(epoch FROM started_at) * 1000 AS s, extract(epoch FROM coalesce(ended_at, now())) * 1000 AS e FROM ax_runs WHERE job_id = ANY($1::int[])", [ids]),
     query("SELECT line_id, price_per_m::float AS price, est_cost_per_m::float AS cost FROM ax_quotes WHERE line_id = ANY($1::int[])", [jobs.map((j: any) => j.line_id).filter(Boolean)]),
   ]);
+  // the stretches each job had each machine (overlapping heads count once), then the working minutes in them less stops
+  const stretches: { job: number; machine: string; dept: string; started_at: Date; ended_at: Date }[] = [];
+  for (const j of jobs) {
+    const my = runs.filter((r: any) => r.job_id === j.id);
+    for (const m of new Set(my.map((r: any) => r.machine))) {
+      let cur: [number, number] | null = null; const done = () => { if (cur) stretches.push({ job: j.id, machine: m as string, dept: j.dept, started_at: new Date(cur[0]), ended_at: new Date(cur[1]) }); };
+      for (const r of my.filter((x: any) => x.machine === m).sort((a: any, b: any) => a.s - b.s)) { if (cur && r.s <= cur[1]) cur[1] = Math.max(cur[1], Number(r.e)); else { done(); cur = [Number(r.s), Number(r.e)]; } }
+      done();
+    }
+  }
+  const stops = await stopsAround((q, p) => query(q, p as unknown[]), stretches);
+  const worked = new Map<number, number>();
+  stretches.forEach((x, k) => worked.set(x.job, (worked.get(x.job) || 0) + runMinutes({ start: x.started_at, end: x.ended_at }, stops.filter((t) => t.i === k + 1 && t.scope === "machine").map((t) => ({ start: new Date(t.started_at), end: t.ended_at ? new Date(t.ended_at) : null })), ctx.cal(x.dept))));
   const std = new Map<string, any>();
   const out = [];
   for (const j of jobs) {
-    const y = yarn.find((r: any) => r.job === j.id); const my = runs.filter((r: any) => r.job_id === j.id);
-    let mins = 0;
-    for (const m of new Set(my.map((r: any) => r.machine))) { // union of the intervals on each machine
-      let cur: [number, number] | null = null;
-      for (const r of my.filter((x: any) => x.machine === m).sort((a: any, b: any) => a.s - b.s)) { if (cur && r.s <= cur[1]) cur[1] = Math.max(cur[1], r.e); else { if (cur) mins += (cur[1] - cur[0]) / 60000; cur = [r.s, r.e]; } }
-      if (cur) mins += (cur[1] - cur[0]) / 60000;
-    }
+    const y = yarn.find((r: any) => r.job === j.id);
+    const mins = worked.get(j.id) || 0;
     const yarnCost = y ? y.cost : 0, machineCost = mins * rate, actual = yarnCost + machineCost;
     const q = quotes.find((x: any) => x.line_id === j.line_id); let quotedPerM: number | null = q && q.cost ? q.cost : null, quoteSource = q && q.cost ? "quote" : "";
     if (quotedPerM === null) { if (!std.has(j.productCode)) std.set(j.productCode, await productCost(ctx, j.productCode).catch(() => null)); const s = std.get(j.productCode); if (s && s.hasRecipe && !s.missingPrices) { quotedPerM = s.costPerM; quoteSource = "standard"; } }

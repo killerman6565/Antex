@@ -4,6 +4,7 @@ import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
 import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
+import { refreshSpeeds } from "./speeds";
 import { recalcDept, loadCtx, type Ctx } from "./engine";
 import { assertNotHeld } from "./holds";
 
@@ -180,6 +181,7 @@ router.post("/jobs/:id/finish", floor, async (req, res) => {
       await q("UPDATE ax_runs SET ended_at = now(), end_kind = 'finished' WHERE job_id = $1 AND ended_at IS NULL", [j.id]);
       await q("UPDATE ax_stops SET ended_at = now() WHERE job_id = $1 AND scope = 'head' AND ended_at IS NULL", [j.id]);
       await q("UPDATE ax_jobs SET status = 'done', actual_end = now(), updated_at = now() WHERE id = $1", [j.id]);
+      await refreshSpeeds([j.product_code], q);
       const r = (await q("SELECT produced_m, metres FROM ax_jobs WHERE id = $1", [j.id]))[0];
       await event("floor", who, "Finished " + j.no + ": " + Number(r.produced_m) + " m of " + Number(r.metres) + " m", { orderId: j.order_id, jobId: j.id }, q);
       await recalcDept(j.dept, undefined, q);

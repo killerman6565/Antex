@@ -4,7 +4,7 @@ import { requirePerm } from "./perm";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
-import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen, changeoverFor } from "./engine";
+import { loadCtx, recalcDept, draftPlan, previewDraft, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen, changeoverFor } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
 
 // The planning board. One board for the whole factory and a filtered board for each department (the department buttons on the screen). Mounted at /api/ax/plan.
@@ -13,7 +13,7 @@ const router: IRouter = Router();
 const view = requirePerm("ax.view");
 const plan = requirePerm("ax.plan");
 
-const JOB_SQL = "SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id";
+export const JOB_SQL = "SELECT j.*, o.no AS order_no, o.due AS order_due FROM ax_jobs j LEFT JOIN ax_orders o ON o.id = j.order_id";
 
 export function jobOut(j: any, pack: number, buf: number, now = new Date()) {
   const due = j.due ? String(j.due).slice(0, 10) : j.order_due ? String(j.order_due).slice(0, 10) : null;
@@ -77,7 +77,7 @@ router.get("/jobs/:id/machines", view, async (req, res) => {
 });
 
 router.post("/draft", plan, async (req, res) => {
-  try { const dept = text(req.body && req.body.dept, 30); if (!dept) throw bad("Choose a department."); await assertDept(req, dept); res.json(await draftPlan(dept, actor(req))); } catch (e) { fail(res, e); }
+  try { const dept = text(req.body && req.body.dept, 30); if (!dept) throw bad("Choose a department."); await assertDept(req, dept); res.json(req.body.preview ? await previewDraft(dept, actor(req)) : await draftPlan(dept, actor(req))); } catch (e) { fail(res, e); }
 });
 router.post("/approve", plan, async (req, res) => {
   try {

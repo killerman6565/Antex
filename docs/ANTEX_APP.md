@@ -175,6 +175,12 @@ The sample is made from the machines up (`ax/sampleFactory.ts`), so a client who
 - The reasons used last on that machine are at the top. One-head machines never say "per head". Every figure is keyed on a big pad. "Saved" stays on screen for three seconds.
 - `scripts/antex/walk-operator.mjs` taps through an operator's hour: 19 taps, nothing smaller than 48 px.
 
+### The supervisor's morning (30 December)
+
+Shop floor, Morning check: one department at a time, five questions in order. What is late or at risk and why (the breakdown, stop, shortage, hold or plan that is behind it); which machines have nothing lined up; who is not in; what is broken or held, and open calls; what changes over today. Every line has one button to where it is fixed, or marks someone in. "Draft the plan" shows what it would do first (also on the Planning page): the server makes the draft and undoes it, so the preview is exactly what "Make the draft" gives. `scripts/antex/walk-supervisor.mjs` checks it against the planning board.
+
+- Until people have departments (Settings, People), "who is not here" is the whole factory, and says so.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

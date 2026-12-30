@@ -337,6 +337,8 @@ Done (30 December): the operator script is `scripts/antex/walk-operator.mjs` (si
 **Do:** the department page answers five questions in this order: what is late and why, which machines have nothing next, who is not here, what broke or is on hold, what must change over today. Each line has one button that fixes it. "Draft the plan" shows what would change before it changes anything.
 **Proven when:** the supervisor script takes under three minutes.
 
+Done (30 December): Shop floor, Morning check. `scripts/antex/walk-supervisor.mjs` shows its late count and idle machines agree with the planning board, every late line has a reason and a fix, and drafting changes nothing until "Make the draft". Not proved: the three minutes, which needs a real supervisor with their own department.
+
 ### E4. The owner's page (M)
 **Do:** Management becomes one page: **Are we delivering on time? Are we losing money, and where? What needs me today?** Each figure opens "How this was worked out" with the sum, the period, the target and the coverage. Last week against the four weeks before.
 **Proven when:** every figure on it can be redone by hand from its panel.

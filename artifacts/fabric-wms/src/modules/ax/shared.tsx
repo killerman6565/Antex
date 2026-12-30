@@ -60,10 +60,10 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = [
 
 // ---------------------------------------------------------------- department buttons (the filter next to Add plan)
 export function DeptButtons({ value, onChange, allLabel = "All departments", departments }: { value: string; onChange: (key: string) => void; allLabel?: string; departments: { key: string; name: string; colour: string }[] }) {
-  const base = "rounded-md border px-3 py-1.5 text-sm font-medium transition-colors";
+  const base = "min-h-[40px] pointer-coarse:min-h-12 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors";
   return (
     <div className="inline-flex flex-wrap gap-1" role="group" aria-label="Department">
-      <button type="button" className={base + (value === "" ? " border-primary bg-primary text-white" : " border-gray-300 bg-white text-gray-700 hover:bg-gray-50")} aria-pressed={value === ""} onClick={() => onChange("")}>{allLabel}</button>
+      {allLabel && <button type="button" className={base + (value === "" ? " border-primary bg-primary text-white" : " border-gray-300 bg-white text-gray-700 hover:bg-gray-50")} aria-pressed={value === ""} onClick={() => onChange("")}>{allLabel}</button>}
       {departments.map((d) => <button key={d.key} type="button" aria-pressed={value === d.key} className={base + (value === d.key ? " text-white" : " border-gray-300 bg-white text-gray-700 hover:bg-gray-50")} style={value === d.key ? { background: d.colour, borderColor: d.colour } : undefined} onClick={() => onChange(d.key)}>{d.name}</button>)}
     </div>
   );

@@ -1,10 +1,12 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "./perm";
-import { saToday, addDays, shiftWindow } from "@workspace/production-calc/antex";
+import { saToday, addDays, shiftWindow, lateWhy, saDay } from "@workspace/production-calc/antex";
 import { logger } from "../lib/logger";
-import { text, fail, bad, missing, int, dayStr, actor, event, mustText } from "./util";
-import { loadCtx, type Ctx } from "./engine";
+import { text, fail, bad, missing, int, dayStr, actor, event, mustText, settings, settingNum } from "./util";
+import { loadCtx, freshen, changeoverFor, type Ctx } from "./engine";
+import { jobOut, JOB_SQL } from "./plan";
+import { shortJobs } from "./materials";
 import { uptimeReport, lostReport } from "./reports";
 
 // Platform: the finder (Ctrl K), the end-of-shift report and the daily huddle. Mounted at /api/ax/shift.
@@ -71,6 +73,82 @@ export async function figuresFor(day: string, dept: string, ctxIn?: Ctx, shift: 
 
 router.get("/auto", view, async (req, res) => {
   try { const dept = mustText(req.query.dept, "Department", 30); const sh = req.query.shift === "day" || req.query.shift === "night" ? req.query.shift : ""; res.json(await figuresFor(dayStr(req.query.date) || saToday(), dept, undefined, sh)); } catch (e) { fail(res, e); }
+});
+
+// ---------------------------------------------------------------- the supervisor's morning: five questions about one department, each line with where to fix it
+const FIX: Record<string, { label: string; href: (j: any) => string }> = {
+  plan: { label: "Plan it", href: (j) => "/planning/job/" + j.id }, care: { label: "Open the breakdown", href: () => "/care" },
+  machine: { label: "See the machine", href: (j) => "/planning?machine=" + encodeURIComponent(j.machine) }, materials: { label: "See shortages", href: () => "/materials?tab=shortages" },
+  quality: { label: "Open quality", href: () => "/quality" }, job: { label: "Open the job", href: (j) => "/planning/job/" + j.id },
+};
+router.get("/morning", view, async (req, res) => {
+  try {
+    const dept = mustText(req.query.dept, "Department", 30);
+    const ctx = await loadCtx(); if (!ctx.depts.get(dept)) throw bad("That department does not exist.");
+    await freshen([dept]);
+    const now = new Date(), today = saDay(now), st = await settings(), pack = settingNum(st, "packLeadDays", 1), buf = settingNum(st, "bufferDays", 1);
+    const machines = [...ctx.machines.values()].filter((m: any) => m.dept === dept && m.kind === "production" && m.active !== false).sort((a: any, b: any) => a.sort - b.sort);
+    const codes = machines.map((m: any) => m.code);
+    const [rows, stops, breakdowns, holds, calls, short, people, marks, roster, running] = await Promise.all([
+      query(JOB_SQL + " WHERE j.dept = $1 AND j.status IN ('queued','draft','planned','ready','running','stopped') ORDER BY j.machine, j.seq, j.id", [dept]),
+      query("SELECT machine, reason FROM ax_stops WHERE ended_at IS NULL AND scope = 'machine' AND machine = ANY($1::text[])", [codes]),
+      query("SELECT id, machine, failure_mode AS \"failureMode\", started_at AS \"startedAt\" FROM ax_breakdowns WHERE ended_at IS NULL AND dept = $1 ORDER BY started_at", [dept]),
+      query("SELECT h.id, h.target_kind AS kind, h.target_id AS \"targetId\", h.reason, j.no AS \"jobNo\", j.dept AS \"jobDept\" FROM ax_holds h LEFT JOIN ax_jobs j ON h.target_kind = 'job' AND j.id = h.target_id WHERE h.status = 'held' ORDER BY h.id DESC LIMIT 20"),
+      query("SELECT id, kind, machine, raised_at AS \"raisedAt\", ack_at AS \"ackAt\" FROM ax_calls WHERE closed_at IS NULL AND dept = $1 ORDER BY raised_at", [dept]),
+      shortJobs(settingNum(st, "yarnAllowancePct", 5)),
+      query("SELECT clock, name, shift, dept, clock IN (SELECT operator FROM ax_assignments WHERE day = $1 AND machine = ANY($2::text[])) AS here FROM ax_people WHERE active AND role = 'operator' ORDER BY name", [today, codes]),
+      query("SELECT clock, status FROM ax_attendance WHERE day = $1", [today]),
+      query("SELECT clock, shift FROM ax_roster WHERE day = $1", [today]),
+      query("SELECT c.machine, c.to_job AS \"jobId\", j.no, j.product_code AS product, c.ended_at AS \"since\" FROM ax_changeovers c JOIN ax_jobs j ON j.id = c.to_job WHERE c.first_good_at IS NULL AND c.machine = ANY($1::text[]) AND j.status NOT IN ('done','cancelled')", [codes]),
+    ]);
+    const jobs = rows.map((r: any) => ({ ...jobOut(r, pack, buf, now), heldId: holds.some((h: any) => h.kind === "job" && h.targetId === r.id) }));
+    const down = new Map<string, string>(machines.filter((m: any) => m.status === "down").map((m: any) => [m.code, (breakdowns.find((b: any) => b.machine === m.code) || {}).failureMode || ""]));
+    const stopped = new Map<string, string>(stops.map((s: any) => [s.machine, s.reason]));
+
+    // 1. what is late and why
+    const bad_ = jobs.filter((j: any) => j.kind === "main" && (j.risk === "late" || j.risk === "at_risk")).sort((a: any, b: any) => (a.risk === b.risk ? String(a.due).localeCompare(String(b.due)) : a.risk === "late" ? -1 : 1));
+    const late = bad_.slice(0, 12).map((j: any) => {
+      const w = lateWhy({ status: j.status, machine: j.machine, down: down.has(j.machine) ? down.get(j.machine)! : null, stop: stopped.has(j.machine) ? stopped.get(j.machine)! : null, held: j.heldId, shortOf: short.get(j.id) || null, start: j.plannedStart ? new Date(j.plannedStart) : null, end: j.plannedEnd ? new Date(j.plannedEnd) : null, due: j.due, now });
+      return { id: j.id, no: j.no, customer: j.customer, due: j.due, machine: j.machine, late: j.risk === "late", why: w.why, fix: FIX[w.fix].label, href: FIX[w.fix].href(j) };
+    });
+
+    // 2. machines with nothing next
+    const idleNext = machines.filter((m: any) => m.status !== "down").flatMap((m: any) => {
+      const mine = jobs.filter((j: any) => j.machine === m.code);
+      if (mine.some((j: any) => ["planned", "ready"].includes(j.status))) return [];
+      const cur = mine.find((j: any) => ["running", "stopped"].includes(j.status));
+      return [{ machine: m.code, name: m.name, job: cur ? cur.no : null, ends: cur ? cur.plannedEnd : null, drafted: mine.some((j: any) => j.status === "draft"), href: "/planning?machine=" + encodeURIComponent(m.code) }];
+    }).sort((a: any, b: any) => String(a.ends || "").localeCompare(String(b.ends || "")));
+
+    // 3. who is not here
+    const mark = new Map(marks.map((x: any) => [x.clock, x.status])), rost = new Map(roster.map((x: any) => [x.clock, x.shift]));
+    // this department's people and whoever was given one of its machines today. Until people have departments (Settings, People) it can only be the whole factory, and says so
+    const sorted = people.some((p: any) => p.dept);
+    const onDuty = people.filter((p: any) => (!sorted || p.dept === dept || p.here) && rost.get(p.clock) !== "Off");
+    const away = onDuty.filter((p: any) => !["present", "late"].includes(mark.get(p.clock) || "")).map((p: any) => ({ clock: p.clock, name: p.name, status: mark.get(p.clock) || null }));
+    const marked = onDuty.some((p: any) => mark.has(p.clock));
+
+    // 5. what must change over today: the next job on a machine is a different product and is due to start today (or should have already)
+    const changeovers: any[] = running.map((c: any) => ({ machine: c.machine, id: c.jobId, no: c.no, product: c.product, from: "", start: c.since, minutes: null, going: true }));
+    for (const m of machines) {
+      if (changeovers.some((c) => c.machine === m.code)) continue;
+      const mine = jobs.filter((j: any) => j.machine === m.code && j.kind === "main");
+      const cur = mine.find((j: any) => ["running", "stopped"].includes(j.status));
+      const next = mine.find((j: any) => ["planned", "ready"].includes(j.status) && j.plannedStart && saDay(new Date(j.plannedStart)) <= today);
+      if (!next) continue;
+      const prev = cur ? cur.productCode : null;
+      if (!prev || prev === next.productCode) continue;
+      changeovers.push({ machine: m.code, id: next.id, no: next.no, product: next.productCode, from: prev, start: next.plannedStart, minutes: changeoverFor(ctx, prev, next.productCode, dept, m.code).minutes, going: false });
+    }
+
+    res.json({ dept, day: today, lateCount: bad_.filter((j: any) => j.risk === "late").length, riskCount: bad_.filter((j: any) => j.risk === "at_risk").length, late, idleNext,
+      away, marked, rostered: onDuty.length, wholeFactory: !sorted,
+      broken: breakdowns.map((b: any) => ({ id: b.id, machine: b.machine, what: b.failureMode, since: b.startedAt })),
+      downNoRecord: [...down.keys()].filter((c) => !breakdowns.some((b: any) => b.machine === c)),
+      holds: holds.filter((h: any) => h.kind !== "job" || h.jobDept === dept).map((h: any) => ({ id: h.id, kind: h.kind, what: h.jobNo || "", reason: h.reason })),
+      calls: calls.map((c: any) => ({ id: c.id, kind: c.kind, machine: c.machine, raisedAt: c.raisedAt, answered: !!c.ackAt })),
+      changeovers, queued: jobs.filter((j: any) => j.status === "queued" && j.kind === "main").length });
+  } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- saved reports

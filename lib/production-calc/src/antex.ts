@@ -748,3 +748,18 @@ export function tabletOrder<T extends { code: string; state: string }>(tiles: T[
 
 /** A printed sign-in badge: "AXB" and 12 hex characters. It can arrive alone, or inside the web address a camera or scanner reads. */
 export const badgeFrom = (typed: string): string => (/AXB[0-9A-F]{12}(?![0-9A-F])/.exec(String(typed || "").toUpperCase()) || [""])[0];
+
+/** Why a job is late, in one line, and where to go to fix it. The first thing that would stop it wins. */
+export type LateFacts = { status: string; machine: string; down: string | null; stop: string | null; held: boolean; shortOf: string | null; start: Date | null; end: Date | null; due: string | null; now: Date };
+export type LateWhy = { why: string; fix: "plan" | "care" | "machine" | "materials" | "quality" | "job" };
+export function lateWhy(f: LateFacts): LateWhy {
+  if (f.held) return { why: "On a quality hold", fix: "quality" };
+  if (f.status === "queued") return { why: f.shortOf ? "Not on a machine yet, and short of " + f.shortOf : "Not on a machine yet", fix: "plan" };
+  if (f.status === "draft") return { why: "Only drafted: the plan is not approved yet", fix: "plan" };
+  if (f.down !== null) return { why: f.machine + " is down" + (f.down ? ": " + f.down : ""), fix: "care" };
+  if (f.stop !== null) return { why: f.machine + " is stopped" + (f.stop ? ": " + f.stop : ""), fix: "machine" };
+  if (f.shortOf) return { why: "Short of " + f.shortOf, fix: "materials" };
+  if (f.status !== "running" && f.start && f.start < f.now) return { why: "Should have started by now on " + f.machine, fix: "job" };
+  if (f.status !== "running") return { why: "Waiting behind other work on " + f.machine, fix: "machine" };
+  return { why: f.end && f.due && saDay(f.end) > f.due ? "Running, but finishes after the due date" : "Past its due date", fix: "job" };
+}

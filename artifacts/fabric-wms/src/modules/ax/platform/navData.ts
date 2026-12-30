@@ -14,6 +14,7 @@ export const GROUPS: NavGroup[] = [
     { to: "/planning", label: "Production planning", match: /^\/planning/, words: "gantt plan schedule board jobs draft" },
     { to: "/dash/planning", label: "Dashboard", match: /^\/dash\/planning/, words: "dashboard kpi insight load capacity" }] },
   { key: "floor", label: "Shop floor", items: [
+    { to: "/morning", label: "Morning check", match: /^\/morning/, words: "supervisor today late idle absent breakdown changeover" },
     { to: "/dash/floor", label: "Dashboard", match: /^\/dash\/floor/, words: "dashboard kpi insight overview machines running stops uptime floor" },
     { to: "/care", label: "Care", match: /^\/care\/(?!calls)|^\/care$/, words: "maintenance breakdown service machine" },
     { to: "/care/calls", label: "Calls", match: /^\/care\/calls/, words: "help call alert escalate" },

@@ -7,6 +7,7 @@ import Gantt from "../planning/Gantt";
 import JobPanel from "../planning/JobPanel";
 import Queue from "../planning/Queue";
 import Draft, { type DraftResult } from "../planning/Draft";
+import DraftPreview from "../planning/DraftPreview";
 import ListView from "../planning/ListView";
 import Stops from "../planning/Stops";
 import Assign from "../planning/Assign";
@@ -38,7 +39,7 @@ export default function Planning() {
   const [dept, setDept] = useQueryParam("dept"), [view, setView] = useQueryParam("view", "gantt"), [zoom, setZoom] = useQueryParam("zoom", "day");
   const { data, err, reload } = usePoll<Board>(() => axApi("/plan/board" + (dept ? "?dept=" + encodeURIComponent(dept) : "")), 60000, [dept]);
   const [open, setOpen] = useState<number | null>(null), [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null), [showQueue, setShowQueue] = useState(false);
-  const [hideOverride, setHideOverride] = useState<boolean | null>(null), [draftRes, setDraftRes] = useState<DraftResult | null>(null), [busy, setBusy] = useState(false);
+  const [hideOverride, setHideOverride] = useState<boolean | null>(null), [draftRes, setDraftRes] = useState<DraftResult | null>(null), [busy, setBusy] = useState(false), [previewing, setPreviewing] = useState(false);
   const queueRef = useRef<HTMLElement>(null);
   const board = data && data.dept === dept ? data : null;
   const pack = Number(lookups?.settings.packLeadDays ?? 1), buf = Number(lookups?.settings.bufferDays ?? 1);
@@ -69,9 +70,10 @@ export default function Planning() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <DeptButtons value={dept} onChange={setDeptKeep} departments={depts} />
         <Btn onClick={addPlan}>Add plan</Btn>
-        <Btn kind="plain" disabled={!dept || busy || !board || !canIn(dept)} onClick={makeDraft} title={dept ? "Propose machines and times for every unplanned job in " + deptName(dept) : "Choose a department first"}>{busy ? "Drafting..." : "Draft plan" + (dept ? ": " + deptName(dept) : "")}</Btn>
+        <Btn kind="plain" disabled={!dept || busy || !board || !canIn(dept)} onClick={() => setPreviewing(true)} title={dept ? "Propose machines and times for every unplanned job in " + deptName(dept) : "Choose a department first"}>{busy ? "Drafting..." : "Draft plan" + (dept ? ": " + deptName(dept) : "")}</Btn>
         {!dept && <span className="text-xs text-gray-500">Choose a department to draft its plan.</span>}
       </div>
+      {previewing && dept && <DraftPreview dept={dept} deptName={deptName(dept)} onClose={() => setPreviewing(false)} onMake={async () => { await makeDraft(); setPreviewing(false); }} />}
       <Notice>{err && !board ? err : ""}</Notice>
       {msg && <div role="status" className="relative"><Notice kind={msg.kind}>{msg.text}</Notice></div>}
       {!board ? (err ? null : <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-8 text-center text-sm text-gray-500" role="status">Loading the board...</div>) : (<>

@@ -43,6 +43,7 @@ const Reports = lazyRetry(() => import("./pages/Reports"));
 const Masters = lazyRetry(() => import("./pages/Masters"));
 const People = lazyRetry(() => import("./pages/People"));
 const Shift = lazyRetry(() => import("./pages/Shift"));
+const Morning = lazyRetry(() => import("./pages/Morning"));
 const Costing = lazyRetry(() => import("./pages/Costing"));
 const Purchasing = lazyRetry(() => import("./pages/Purchasing"));
 const Care = lazyRetry(() => import("./pages/Care"));
@@ -142,6 +143,7 @@ export default function AxApp() {
               <Route path="/care/:tab?">{(p: { tab?: string }) => <Care tab={p.tab || ""} />}</Route>
               <Route path="/purchasing/:tab?">{(p: { tab?: string }) => <Purchasing tab={p.tab || ""} />}</Route>
               <Route path="/costing/:tab?">{(p: { tab?: string }) => <Costing tab={p.tab || ""} />}</Route>
+              <Route path="/morning"><Morning /></Route>
               <Route path="/shift/:tab?">{(p: { tab?: string }) => <Shift tab={p.tab || ""} />}</Route>
               <Route path="/people/:tab?">{(p: { tab?: string }) => <People tab={p.tab || ""} />}</Route>
               <Route path="/kiosk"><Redirect to="/tablet" /></Route>

@@ -306,6 +306,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /shift/auto | view | x | x | x | x | x | x | x | x | x | x |
 | GET /shift/find | view | x | x | x | x | x | x | x | x | x | x |
 | GET /shift/huddle | view | x | x | x | x | x | x | x | x | x | x |
+| GET /shift/morning | view | x | x | x | x | x | x | x | x | x | x |
 | GET /shift/reports | view | x | x | x | x | x | x | x | x | x | x |
 | POST /shift/reports | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /targets/ | view | x | x | x | x | x | x | x | x | x | x |

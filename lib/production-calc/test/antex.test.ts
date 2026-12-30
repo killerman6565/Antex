@@ -392,3 +392,16 @@ test("a badge is read on its own or out of a web address, and nothing else is", 
   assert.equal(badgeFrom("602"), "");
   assert.equal(badgeFrom("AXB0123456789ABCDEF"), "");
 });
+
+import { lateWhy } from "../src/antex";
+test("the first thing that stops a late job is the reason given", () => {
+  const now = new Date("2026-12-30T08:00:00+02:00");
+  const f = { status: "running", machine: "WM3", down: null, stop: null, held: false, shortOf: null, start: null, end: new Date("2027-01-08T10:00:00+02:00"), due: "2026-12-29", now };
+  assert.deepEqual(lateWhy(f), { why: "Running, but finishes after the due date", fix: "job" });
+  assert.equal(lateWhy({ ...f, stop: "Yarn shortage" }).why, "WM3 is stopped: Yarn shortage");
+  assert.equal(lateWhy({ ...f, stop: "Yarn shortage", down: "Broken needle" }).why, "WM3 is down: Broken needle");
+  assert.equal(lateWhy({ ...f, down: "Broken needle", held: true }).fix, "quality");
+  assert.equal(lateWhy({ ...f, status: "queued", shortOf: "Cotton" }).why, "Not on a machine yet, and short of Cotton");
+  assert.equal(lateWhy({ ...f, status: "planned", start: new Date("2026-12-29T07:00:00+02:00") }).why, "Should have started by now on WM3");
+  assert.equal(lateWhy({ ...f, status: "planned", start: new Date("2027-01-02T07:00:00+02:00") }).why, "Waiting behind other work on WM3");
+});

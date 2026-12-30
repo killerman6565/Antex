@@ -234,12 +234,22 @@ async function unDraft(q: Q, dept: string): Promise<number> {
 }
 
 /** Proposes a plan for every job in a department's queue: earliest finish, same products together, long jobs split across machines. Creates DRAFT jobs for the supervisor to approve. */
-export async function draftPlan(dept: string, who: string): Promise<DraftResult> {
+/** What a draft would do, shown before it is made: the jobs it would place, and any job already planned whose finish would move. */
+export type DraftPreview = DraftResult & { jobs: { no: string; customer: string; product: string; machine: string; start: string; end: string; due: string | null; late: boolean }[]; moved: { no: string; machine: string; from: string; to: string }[] };
+class DryRun extends Error { constructor(public result: DraftPreview) { super("dry run"); } }
+const planEnds = (q: Q, dept: string) => q("SELECT id, no, machine, planned_end FROM ax_jobs WHERE dept = $1 AND status IN ('planned','ready','running','stopped')", [dept]);
+export async function previewDraft(dept: string, who: string): Promise<DraftPreview> {
+  // the real draft is made and then undone, so the preview is exactly what "Make the draft" will do
+  try { await draftPlan(dept, who, true); } catch (e) { if (e instanceof DryRun) return e.result; throw e; }
+  throw new Error("The preview did not finish.");
+}
+export async function draftPlan(dept: string, who: string, dry = false): Promise<DraftResult> {
   const ctx = await loadCtx();
   if (!ctx.depts.get(dept)) throw Object.assign(new Error("Unknown department."), { status: 400 });
   const cal = ctx.cal(dept), res: DraftResult = { placed: 0, splits: 0, late: 0, skipped: [], preps: 0 };
   return withTx(async (q: Q) => {
     const totals = await lineMetres(q, dept);
+    const before = dry ? await planEnds(q, dept) : [];
     await unDraft(q, dept);
     // the state from what is already planned or running
     const existing = await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> ''", [dept, ["planned", "ready", "running", "stopped"]]);
@@ -299,6 +309,14 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
     // the final times come from one pass of the scheduler, so prep jobs and the jobs they feed agree
     await recalcDept(dept, ctx, q);
     await assertSameMetres(q, dept, totals);
+    if (dry) {
+      const after = new Map((await planEnds(q, dept)).map((r: any) => [r.id, r]));
+      const moved = before.filter((r: any) => r.planned_end && after.get(r.id)?.planned_end && Math.abs(new Date(after.get(r.id).planned_end).getTime() - new Date(r.planned_end).getTime()) > 60000)
+        .map((r: any) => ({ no: r.no, machine: r.machine, from: new Date(r.planned_end).toISOString(), to: new Date(after.get(r.id).planned_end).toISOString() }));
+      const rows = await q("SELECT no, customer, product_code, machine, planned_start, planned_end, due FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'main' ORDER BY planned_start, no", [dept]);
+      const jobs = rows.map((r: any) => ({ no: r.no, customer: r.customer, product: r.product_code, machine: r.machine, start: new Date(r.planned_start).toISOString(), end: new Date(r.planned_end).toISOString(), due: r.due ? String(r.due).slice(0, 10) : null, late: planStatus(new Date(r.planned_end), r.due ? String(r.due).slice(0, 10) : null, pack, 0) === "late" }));
+      throw new DryRun({ ...res, jobs, moved }); // throwing rolls the whole draft back
+    }
     await event("plan", who, "Draft plan made for " + deptRow.name + ": " + res.placed + " jobs placed" + (res.splits ? ", " + res.splits + " split across machines" : "") + (res.late ? ", " + res.late + " would still be late" : ""), {}, q);
     return res;
   });

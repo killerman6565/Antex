@@ -28,6 +28,14 @@ LEFT JOIN (SELECT coalesce(x.feeds_job, x.id) AS job, t.material_code, -sum(t.qt
 WHERE j.kind = 'main' AND j.${OPEN_JOB}`;
 const NEED_SQL = `SELECT code, sum(kg)::float AS kg FROM (${JOB_NEED_SQL}) jn GROUP BY code`;
 
+/** The planned jobs that need a material there is not enough of, with the name of one of them: the same sums as the shortages page. */
+export async function shortJobs(allow: number): Promise<Map<number, string>> {
+  const rows = await query(`SELECT jn.id, min(m.name) AS name FROM (${JOB_NEED_SQL}) jn JOIN ax_materials m ON m.code = jn.code
+    JOIN (${NEED_SQL}) n ON n.code = jn.code LEFT JOIN (SELECT material_code, sum(qty) AS onhand FROM ax_mat_lots WHERE status <> 'quarantine' AND ${NOT_HELD} GROUP BY material_code) l ON l.material_code = jn.code
+    WHERE jn.kg > 0 AND n.kg > coalesce(l.onhand, 0) GROUP BY jn.id`, [allow]);
+  return new Map(rows.map((r: any) => [Number(r.id), String(r.name)]));
+}
+
 router.get("/", view, async (req, res) => {
   try {
     const st = await settings(); const allow = settingNum(st, "yarnAllowancePct", 5);

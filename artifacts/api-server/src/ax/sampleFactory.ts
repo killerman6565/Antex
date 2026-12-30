@@ -195,9 +195,9 @@ export async function buildFactory(q: Q, R: Rng, ctx: Ctx): Promise<Factory> {
   }
   // drop jobs that never ran (a change too late in the day), keeping those planned next
   const real = jobs.filter((j) => j.runs.length || j.status === "planned");
-  // a few jobs planned behind running ones, and some nobody has planned yet
+  // most running machines have their next job lined up; about a third have nothing next, which is what a supervisor looks for in the morning
   const running = real.filter((j) => j.status === "running");
-  for (let i = 0; i < 5 && running.length; i++) { const j = running[Math.floor((i * running.length) / 5)]; const m = busy.find((x) => x.code === j.machine); const list = products.get(m.grp)!.filter((p) => p.code !== j.product.code); const p = list.length ? pick(list) : j.product; real.push({ machine: j.machine, dept: j.dept, heads: j.heads, product: p, status: "planned", runs: [], stops: [], produced: 0, seq: ++seq }); }
+  for (const j of running) { if (R() >= 0.66) continue; const m = busy.find((x) => x.code === j.machine); const list = products.get(m.grp)!.filter((p) => p.code !== j.product.code); const p = list.length ? pick(list) : j.product; real.push({ machine: j.machine, dept: j.dept, heads: j.heads, product: p, status: "planned", runs: [], stops: [], produced: 0, seq: ++seq }); }
 
   // ---------------------------------------------------------------- orders, lines and jobs
   const stockCustomer = "STOCK";

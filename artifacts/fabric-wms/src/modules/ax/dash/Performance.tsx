@@ -27,7 +27,7 @@ export default function Performance() {
         // output by day, summed over departments, newest 7 days
         const byDay = new Map<string, number>(); for (const r of d.out?.depts || []) byDay.set(r.day, (byDay.get(r.day) || 0) + (r.metres || 0));
         const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7); const outTotal = days.reduce((a, x) => a + x[1], 0);
-        const mrows: any[] = d.margin?.rows || []; const mCost = mrows.reduce((a, r) => a + r.cost, 0); const mRev = mrows.reduce((a, r) => a + r.revenue, 0);
+        const mrows: any[] = d.margin?.rows || []; const mCost = mrows.reduce((a, r) => a + (r.costPriced ?? 0), 0); const mRev = mrows.reduce((a, r) => a + r.revenue, 0);
         const marginPct = mRev > 0 ? ((mRev - mCost) / mRev) * 100 : null; const lowMargin = [...mrows].filter((r) => r.revenue > 0).sort((a, b) => a.marginPct - b.marginPct)[0];
         const jrows: any[] = (d.jobs?.rows || []).filter((j: any) => j.variance !== null && j.variance !== undefined && j.quotedTotal > 0);
         const overQuote = jrows.filter((j) => j.variance > 0).sort((a, b) => b.variance - a.variance);

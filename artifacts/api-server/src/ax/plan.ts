@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, saDay, saToday, addDays } from "@workspace/production-calc/antex";
+import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
 import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
@@ -213,9 +213,10 @@ router.get("/jobs/:id/card", view, async (req, res) => {
       query("SELECT at, kind, who, text FROM ax_events WHERE job_id = $1 ORDER BY at DESC LIMIT 50", [j.id]),
     ]);
     const p = prod[0] || {};
+    const lineGpm = j.line_id ? (await query("SELECT piece_weight_gpm FROM ax_order_lines WHERE id = $1", [j.line_id]))[0]?.piece_weight_gpm : null;
     res.json({ job: jobOut(j, pack, buf), product: p.code ? { code: p.code, name: p.name, route: p.route, widthMm: p.width_mm, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, runRateMpm: p.run_rate_mpm, boxQty: p.box_qty, setup: p.setup || {} } : null,
       setup: { fields: SETUP_FIELDS[j.dept] || [], resultFields: SETUP_RESULT_FIELDS, values: { ...(p.setup || {}), ...(j.setup || {}) }, by: j.setup_by, at: j.setup_at },
-      runs, stops, output, rejects, checklists, prep, events, pieceWeightGpm: j.piece_weight_gpm === null ? (p.piece_weight_gpm ?? null) : Number(j.piece_weight_gpm) });
+      runs, stops, output, rejects, checklists, prep, events, pieceWeightGpm: weightFor(j.piece_weight_gpm, lineGpm, p.piece_weight_gpm) });
   } catch (e) { fail(res, e); }
 });
 

@@ -139,6 +139,11 @@ expectFail("quote for product with no recipe", await call("POST", "/costing/quot
 step("costed products", await call("GET", "/costing/products"), (j) => j.rows.length + " products");
 step("job costs", await call("GET", "/costing/jobs"), (j) => j.rows.length + " jobs");
 step("margin by customer", await call("GET", "/costing/margin"), (j) => j.rows.length + " customers");
+// no margin without a yarn cost: a job either has one (issued, or from the recipe, est.) or says why it cannot
+const jc = (await call("GET", "/costing/jobs")).j.rows;
+check("no job shows a margin without a yarn cost", jc.every((r) => r.marginPct === null || r.yarnCost !== null), String(jc.filter((r) => r.marginPct !== null && r.yarnCost === null).length));
+check("a job with no yarn cost says why", jc.every((r) => r.yarnCost !== null || /recipe|price/.test(r.cannot || "")), jc.filter((r) => r.yarnCost === null).length + " jobs");
+check("a job with a recipe and no issue is costed from the recipe and marked est.", jc.filter((r) => r.yarnKg === null && r.yarnCost !== null).every((r) => r.est.noYarn && r.yarnCost > 0));
 
 // ---- reports and masters fixes
 const w = step("yarn waste report", await call("GET", "/reports/waste?from=2026-01-01"), (j) => j.totalKg + " kg of " + j.issuedKg + " kg issued, target " + j.targetPct + "%");

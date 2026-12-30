@@ -102,7 +102,7 @@ function Quote() {
       <div className="mt-3"><Notice>{err}</Notice></div>
       {res && (
         <Card title="The quote" className="mt-3">
-          <div className="grid gap-3 sm:grid-cols-3"><Stat label={<>Cost per metre{(res.est.speed || res.est.heads) && <Est />}</>} value={money(res.costPerM, 4)} /><Stat label="Price per metre" value={money(res.pricePerM, 4)} tone="good" /><Stat label={"Total for " + fmtM(res.metres) + " m"} value={money(res.total)} tone="good" /></div>
+          <div className="grid gap-3 sm:grid-cols-3"><Stat label={<>Cost per metre{(res.est.speed || res.est.heads) && <Est />}</>} value={money(res.costPerM, 4)} /><Stat label="Price per metre" value={money(res.pricePerM, 4)} tone="good" /><Stat label={"Total for " + fmtM(res.metres)} value={money(res.total)} tone="good" /></div>
           {(res.est.speed || res.est.heads) && <p className="mt-2 text-xs text-amber-800">The machine time in this cost is est.: the speed is a default until enough runs are measured.</p>}
           <div className="mt-3 flex justify-end"><Btn type="button" onClick={print}>Print the quote</Btn></div>
         </Card>
@@ -156,10 +156,10 @@ function Jobs() {
       <label className="mb-3 block text-xs font-medium text-gray-500">Show<select className={inputCls + " mt-0.5 !w-44"} value={st} onChange={(e) => setSt(e.target.value)}><option value="done">Finished jobs</option><option value="open">Jobs still open</option></select></label>
       <Notice>{err}</Notice>
       {data && <Table head={["Job", "Product", "Made", "Yarn", "Machine", "Actual a metre", "Quoted a metre", "Over or under", "Margin"]} empty="No job with output yet.">
-        {data.rows.map((j) => <tr key={j.id} className="border-t border-gray-100"><td className={td}><Link href={"/planning/job/" + j.id} className="text-primary underline">{j.no}</Link><div className="text-xs text-gray-500">{j.customer}</div></td><td className={td}>{j.productCode}</td><td className={tdn}>{fmtM(j.producedM)} m</td>
-          <td className={tdn}>{money(j.yarnCost, 0)}{j.est.yarnPrice || j.est.noYarn ? <Est /> : null}<div className="text-xs text-gray-500">{fmtNum(j.yarnKg, 1)} kg</div></td><td className={tdn}>{j.machineCost === null ? "Cannot say" : money(j.machineCost, 0)}<div className="text-xs text-gray-500">{fmtNum(j.machineMin)} min</div></td>
+        {data.rows.map((j) => <tr key={j.id} className="border-t border-gray-100"><td className={td}><Link href={"/planning/job/" + j.id} className="text-primary underline">{j.no}</Link><div className="text-xs text-gray-500">{j.customer}</div></td><td className={td}>{j.productCode}</td><td className={tdn}>{fmtM(j.producedM)}</td>
+          <td className={tdn}>{j.yarnCost === null ? "Cannot say" : money(j.yarnCost, 0)}{j.est.yarnPrice || j.est.noYarn ? <Est /> : null}<div className="text-xs text-gray-500">{j.yarnKg === null ? (j.est.noYarn ? "from the recipe" : "none issued") : fmtNum(j.yarnKg, 1) + " kg"}</div></td><td className={tdn}>{j.machineCost === null ? "Cannot say" : money(j.machineCost, 0)}<div className="text-xs text-gray-500">{fmtNum(j.machineMin)} min</div></td>
           <td className={tdn}>{money(j.actualPerM, 4)}</td><td className={tdn}>{j.quotedPerM === null ? "" : money(j.quotedPerM, 4)}{j.est.standardQuote ? <Est /> : null}</td>
-          <td className={tdn + (j.variance > 0 ? " font-semibold text-red-700" : "")}>{j.variance === null ? "" : (j.variance > 0 ? "+" : "") + money(j.variance, 0)}<div className="text-xs">{j.variancePct === null ? "" : pct(j.variancePct)}</div></td><td className={tdn}>{j.marginPct === null ? "" : pct(j.marginPct)}</td></tr>)}
+          <td className={tdn + (j.variance > 0 ? " font-semibold text-red-700" : "")}>{j.variance === null ? "" : (j.variance > 0 ? "+" : "") + money(j.variance, 0)}<div className="text-xs">{j.variancePct === null ? "" : pct(j.variancePct)}</div></td><td className={tdn}>{j.marginPct === null ? (j.cannot ? <span className="text-xs text-amber-800">Cannot say: {j.cannot}</span> : "") : pct(j.marginPct)}</td></tr>)}
       </Table>}
     </div>
   );
@@ -171,7 +171,7 @@ function Margin() {
       <p className="mb-3 text-sm text-gray-600">{data ? "Jobs finished from " + data.from + " to " + data.to + ". " + data.note : "Loading..."}</p>
       <Notice>{err}</Notice>
       {data && <Table head={["Customer", "Jobs", "Metres", "Cost", "Revenue", "Margin"]} empty="No finished jobs in the period.">
-        {data.rows.map((r) => <tr key={r.customer} className="border-t border-gray-100"><td className={td + " font-medium"}>{r.customer}</td><td className={tdn}>{r.jobs}{r.unpriced ? <div className="text-xs text-gray-500">{r.unpriced} unpriced</div> : null}{r.uncosted ? <div className="text-xs text-gray-500">{r.uncosted} with no minute rate</div> : null}</td><td className={tdn}>{fmtM(r.metres)}</td><td className={tdn}>{money(r.cost, 0)}{r.est ? <Est /> : null}</td><td className={tdn}>{r.revenue ? money(r.revenue, 0) : ""}</td><td className={tdn + (r.marginPct !== null && r.marginPct < 0 ? " font-semibold text-red-700" : "")}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
+        {data.rows.map((r) => <tr key={r.customer} className="border-t border-gray-100"><td className={td + " font-medium"}>{r.customer}</td><td className={tdn}>{r.jobs}{r.unpriced ? <div className="text-xs text-gray-500">{r.unpriced} unpriced</div> : null}{r.uncosted ? <div className="text-xs text-gray-500">{r.uncosted} cannot be costed</div> : null}</td><td className={tdn}>{fmtM(r.metres)}</td><td className={tdn}>{money(r.cost, 0)}{r.est ? <Est /> : null}</td><td className={tdn}>{r.revenue ? money(r.revenue, 0) : ""}</td><td className={tdn + (r.marginPct !== null && r.marginPct < 0 ? " font-semibold text-red-700" : "")}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
       </Table>}
     </div>
   );

@@ -231,9 +231,9 @@ router.post("/parse", view, async (req, res) => {
 async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string) {
   const no = await nextDocNo("JC", q, 4);
   const seq = Number((await q("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE dept = $1", [line.dept]))[0].s);
-  const p = (await q("SELECT piece_weight_gpm FROM ax_products WHERE code = $1", [line.product_code]))[0];
-  const j = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, piece_weight_gpm, created_by, group_tag) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13) RETURNING id",
-    [no, orderId, line.id, line.product_code, line.product_name, order.customer, line.dept, line.qty, seq, line.due || order.due, line.piece_weight_gpm ?? (p ? p.piece_weight_gpm : null), who, line.group_tag || ""]);
+  // the job holds only what this run weighs (the set-up sample). Until then the order line's weight, then the product's, is read where needed (weightFor).
+  const j = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, created_by, group_tag) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12) RETURNING id",
+    [no, orderId, line.id, line.product_code, line.product_name, order.customer, line.dept, line.qty, seq, line.due || order.due, who, line.group_tag || ""]);
   return { id: j[0].id, no };
 }
 

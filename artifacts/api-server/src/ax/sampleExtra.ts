@@ -102,7 +102,7 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
   for (const j of await q("SELECT j.id, j.order_id, j.metres, j.product_code, j.actual_end FROM ax_jobs j JOIN ax_orders o ON o.id = j.order_id WHERE o.created_by = $1 AND j.status = 'done' AND j.kind = 'main'", [MARK])) {
     for (const b of await q("SELECT material_code, kg_per_100m FROM ax_bom WHERE product_code = $1", [j.product_code])) {
       const lot = (await q("SELECT id FROM ax_mat_lots WHERE material_code = $1 ORDER BY id LIMIT 1", [b.material_code]))[0];
-      await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, at, note) VALUES ($1,$2,'issue',$3,$4,$5,'',$6,$7,$6)", [b.material_code, lot ? lot.id : null, Math.round(Number(j.metres) * Number(b.kg_per_100m)) / 100 * 1.04, j.id, j.order_id, MARK, j.actual_end || new Date()]);
+      await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, at, note) VALUES ($1,$2,'issue',$3,$4,$5,'',$6,$7,$6)", [b.material_code, lot ? lot.id : null, -Math.round(Number(j.metres) * Number(b.kg_per_100m) * 1.04) / 100, j.id, j.order_id, MARK, j.actual_end || new Date()]);
     }
   }
   const defs: any[] = await q("SELECT code, dept, parameters FROM ax_checklist_defs ORDER BY code");

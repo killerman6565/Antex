@@ -82,6 +82,16 @@ const F = {
     const v = await get("/reports/value"); const week = Math.abs(v.pointWeek * v.weeks - v.pointValue) < 1, gap = v.gap === null || Math.abs(v.gapCostWeek * v.weeks - v.gapCostYear) <= v.weeks; return [!(week && gap && v.gap !== undefined), "a week x " + v.weeks + " = " + Math.round(v.pointWeek * v.weeks) + ", a year " + Math.round(v.pointValue)]; }],
   F30: ["Pages count different machines", async () => {
     const v = await get("/reports/value"), l = await get("/reports/lost-time"); const n = Number((await one("SELECT count(*) AS n FROM ax_machines WHERE in_rate AND active")).n); return [v.machines !== n || v.counted !== l.counted, "value: " + v.counted + ", lost time: " + l.counted + ", ticked: " + n]; }],
+  F32: ["One roll has different weights a metre on different screens", async () => {
+    const p = nextProduct(); await q("UPDATE ax_products SET piece_weight_gpm = 10 WHERE code = $1", [p]); const j = await job({ product: p, qty: 3000, made: 1000 });
+    await call("PUT", "/orders/lines/" + j.line, { pieceWeightGpm: 12 });
+    const see = async () => { const card = (await get("/plan/jobs/" + j.id + "/card")).pieceWeightGpm; const ready = (await get("/packing/ready?q=" + encodeURIComponent(p))); const line = ready.lines.find((x) => x.lineId === j.line); const r = await call("POST", "/floor/rejects", { jobId: j.id, kg: 1.2, reason: "Wavey", operator: op }); const m = Number((await one("SELECT metres FROM ax_rejects WHERE job_id = $1 ORDER BY id DESC LIMIT 1", [j.id])).metres); return [card, line && line.pieceWeightGpm, Math.round(1200 / m)]; };
+    const before = await see(); await call("POST", "/floor/jobs/" + j.id + "/setup", { operator: op, values: {}, sampleG: 75, sampleM: 5 }); const after = await see();
+    return [!(before.every((x) => x === 12) && after.every((x) => x === 15)), "line weight 12: " + before.join("/") + ", after a 15 g sample: " + after.join("/")]; }],
+  F35: ["A job with no yarn issued shows yarn cost R0 and a margin on it", async () => {
+    const p = (await one("SELECT code FROM ax_products p WHERE dept = 'knitting' AND NOT EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = p.code) AND NOT EXISTS (SELECT 1 FROM ax_jobs j WHERE j.product_code = p.code) ORDER BY code DESC LIMIT 1")).code;
+    await q("UPDATE ax_products SET price_per_m = 5 WHERE code = $1", [p]); const j = await job({ product: p, qty: 100, made: 100 }); const c = await get("/costing/jobs/" + j.id);
+    return [c.yarnCost === 0 || c.marginPct !== null, "yarn " + c.yarnCost + ", margin " + c.marginPct + ", " + c.cannot]; }],
   F21: ["The time between two jobs is not recorded as a changeover", async () => { const a = await job({ qty: 100, made: 100 }); await call("POST", "/floor/jobs/" + a.id + "/finish", { operator: op }); await q("UPDATE ax_runs SET started_at = now() - interval '90 min', ended_at = now() - interval '40 min' WHERE job_id = $1", [a.id]); const t = await one("SELECT to_regclass('ax_changeovers') AS t"); const c = t.t ? Number((await one("SELECT count(*) AS n FROM ax_changeovers WHERE machine = $1", [a.machine])).n) : 0; return [c === 0, c + " changeovers recorded"]; }],
 };
 const want = process.argv.slice(2).filter((x) => /^F\d\d$/.test(x)); let still = 0;

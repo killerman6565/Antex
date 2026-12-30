@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
+import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
 import { loadCals } from "./calendar";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q } from "./util";
 import { refreshSpeeds } from "./speeds";
@@ -278,9 +278,9 @@ router.post("/rejects", floor, async (req, res) => {
     const reason = text(b.reason, 80); if (!reason) throw bad("Choose a reason.");
     // a packing reject names the order line; it is booked to that line's latest main job
     const jobId = b.jobId ? int(b.jobId) : b.lineId ? Number(((await query("SELECT id FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status <> 'cancelled' ORDER BY id DESC LIMIT 1", [int(b.lineId)]))[0] || {}).id || 0) : 0;
-    const j = jobId ? (await query("SELECT j.*, p.piece_weight_gpm AS pgpm FROM ax_jobs j LEFT JOIN ax_products p ON p.code = j.product_code WHERE j.id = $1", [jobId]))[0] : null;
+    const j = jobId ? (await query("SELECT j.*, p.piece_weight_gpm AS pgpm, l.piece_weight_gpm AS lgpm FROM ax_jobs j LEFT JOIN ax_products p ON p.code = j.product_code LEFT JOIN ax_order_lines l ON l.id = j.line_id WHERE j.id = $1", [jobId]))[0] : null;
     if (jobId && !j) throw missing("Job");
-    const gpm = j ? Number(j.piece_weight_gpm ?? j.pgpm ?? 0) : 0;
+    const gpm = j ? weightFor(j.piece_weight_gpm, j.lgpm, j.pgpm) || 0 : 0;
     const stage = b.stage === "packing" ? "packing" : "machine";
     const r = await query("INSERT INTO ax_rejects (job_id, order_id, line_id, product_code, machine, dept, stage, head, kg, metres, reason, rework, operator, note, at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id", [j ? j.id : null, j ? j.order_id : null, j ? j.line_id : null, j ? j.product_code : text(b.productCode, 60), j ? j.machine : text(b.machine, 40), j ? j.dept : text(b.dept, 30), stage, b.head ? int(b.head) : null, kg, gpm > 0 ? Math.round(rejectMetres(kg, gpm) * 10) / 10 : 0, reason, bool(b.rework), who, text(b.note, 200), when(b)]);
     await event("floor", who, (bool(b.rework) ? "Rework " : "Reject ") + kg + " kg" + (j ? " on " + j.no : "") + ": " + reason, { orderId: j ? j.order_id : null, jobId: j ? j.id : null });

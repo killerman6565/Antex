@@ -24,6 +24,14 @@ export function weightCheck(grossG: number | null | undefined, metres: number, g
 }
 
 /** Rejects are weighed in kg; the run's piece weight turns them into metres. */
+/**
+ * Grams a metre of a roll, one order of choice everywhere: this run's figure (the sample weighed at set-up, or set on the job),
+ * then the order line, then the product. Null when none of them has one.
+ */
+export const weightFor = (run?: number | string | null, line?: number | string | null, product?: number | string | null): number | null => {
+  for (const v of [run, line, product]) if (Number(v) > 0) return Number(v);
+  return null;
+};
 export const rejectMetres = (kg: number, gpm: number): number => (gpm > 0 ? (kg * 1000) / gpm : 0);
 
 /** Yarn to issue for a job: metres times grams per metre, plus an allowance for waste. Kilograms. */

@@ -24,7 +24,7 @@ rej AS (SELECT line_id, sum(metres) AS m FROM ax_rejects WHERE stage = 'packing'
 SELECT l.id AS "lineId", o.id AS "orderId", o.no AS "orderNo", o.customer, o.due, o.stock_order AS "stockOrder", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.dept, l.qty AS "orderedM", l.unit, l.customer_code AS "customerCode",
   coalesce(made.m,0)::float AS "madeM", coalesce(packed.m,0)::float AS "packedM", coalesce(packed.n,0)::int AS "units", coalesce(rej.m,0)::float AS "rejectedM",
   greatest(0, coalesce(made.m,0) - coalesce(packed.m,0) - coalesce(rej.m,0))::float AS "availableM", made.machine, made.jobs,
-  coalesce(l.piece_weight_gpm, made.gpm, p.piece_weight_gpm)::float AS "pieceWeightGpm", coalesce(nullif(l.packaging,''), p.packaging) AS packaging, p.box_qty AS "boxQty"
+  coalesce(nullif(made.gpm, 0), nullif(l.piece_weight_gpm, 0), nullif(p.piece_weight_gpm, 0))::float AS "pieceWeightGpm", coalesce(nullif(l.packaging,''), p.packaging) AS packaging, p.box_qty AS "boxQty"
 FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id JOIN made ON made.line_id = l.id LEFT JOIN packed ON packed.line_id = l.id LEFT JOIN rej ON rej.line_id = l.id LEFT JOIN ax_products p ON p.code = l.product_code
 WHERE NOT l.cancelled AND o.status <> 'cancelled'`;
 

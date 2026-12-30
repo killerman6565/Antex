@@ -4,6 +4,7 @@ import { requirePerm } from "../lib/authorization";
 import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
 import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event } from "./util";
 import { ratesOf, countedLabel } from "./rates";
+import { weightSql } from "./weight";
 import { mondayOf } from "./hr";
 import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
@@ -86,16 +87,16 @@ router.get("/rejects", view, async (req, res) => {
     const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30);
     const base = "FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3)"; const p = [w.lo, w.hi, dept];
     const monday = mondayOf(w.to), weekLo = new Date(monday + "T00:00:00+02:00").getTime(), weekHi = weekLo + 7 * 86400000;
-    const weighed = "coalesce(nullif(j.piece_weight_gpm, 0), nullif(pr.piece_weight_gpm, 0))";
+    const weighed = weightSql("j", "l", "pr");
     const [daily, byDept, byReason, byMachine, byStage, made, split, noWeight, week] = await Promise.all([
       query("SELECT to_char(r.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 1", p),
       query("SELECT r.dept, sum(kg)::float AS kg, sum(metres)::float AS metres, count(*)::int AS n, sum(kg) FILTER (WHERE rework)::float AS \"reworkKg\" " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.reason, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.machine, sum(kg)::float AS kg, count(*)::int AS n " + base + " AND r.machine <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 15", p),
       query("SELECT r.stage, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1", p),
-      query("SELECT m.dept, sum(o.metres)::float AS metres, coalesce(sum(o.metres) FILTER (WHERE " + weighed + " IS NOT NULL), 0)::float AS weighed, coalesce(sum(o.metres * " + weighed + "), 0)::float / 1000 AS kg FROM ax_output o JOIN ax_machines m ON m.code = o.machine LEFT JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) GROUP BY 1", p),
-      query("SELECT r.dept, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND NOT x.setup AND NOT x.noweight), 0)::float AS running, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND x.setup), 0)::float AS setup FROM ax_rejects r LEFT JOIN ax_jobs j ON j.id = r.job_id LEFT JOIN ax_products pr ON pr.code = r.product_code CROSS JOIN LATERAL (SELECT (j.id IS NOT NULL AND (greatest(j.setup_at, j.actual_start) IS NULL OR r.at < greatest(j.setup_at, j.actual_start))) AS setup, (r.product_code <> '' AND " + weighed + " IS NULL) AS noweight) x WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3) GROUP BY 1", p),
-      query("SELECT DISTINCT j.product_code AS code FROM ax_output o JOIN ax_machines m ON m.code = o.machine JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND " + weighed + " IS NULL AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) ORDER BY 1 LIMIT 100", p),
+      query("SELECT m.dept, sum(o.metres)::float AS metres, coalesce(sum(o.metres) FILTER (WHERE " + weighed + " IS NOT NULL), 0)::float AS weighed, coalesce(sum(o.metres * " + weighed + "), 0)::float / 1000 AS kg FROM ax_output o JOIN ax_machines m ON m.code = o.machine LEFT JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) GROUP BY 1", p),
+      query("SELECT r.dept, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND NOT x.setup AND NOT x.noweight), 0)::float AS running, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND x.setup), 0)::float AS setup FROM ax_rejects r LEFT JOIN ax_jobs j ON j.id = r.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = r.product_code CROSS JOIN LATERAL (SELECT (j.id IS NOT NULL AND (greatest(j.setup_at, j.actual_start) IS NULL OR r.at < greatest(j.setup_at, j.actual_start))) AS setup, (r.product_code <> '' AND " + weighed + " IS NULL) AS noweight) x WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3) GROUP BY 1", p),
+      query("SELECT DISTINCT j.product_code AS code FROM ax_output o JOIN ax_machines m ON m.code = o.machine JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND " + weighed + " IS NULL AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) ORDER BY 1 LIMIT 100", p),
       query("SELECT r.machine, r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at < to_timestamp($2/1000.0) AND r.machine <> '' AND ($3::text = '' OR r.dept = $3) GROUP BY 1, 2 ORDER BY 3 DESC", [weekLo, weekHi, dept]),
     ]);
     const cap = settingNum(st, "rejectCapKgWeek", 10), knit = settingNum(st, "knitRejectTargetPct", 0.5);

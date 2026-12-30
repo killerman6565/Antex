@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -190,4 +190,11 @@ test("a department with its own yearly cost has its own rate", () => {
 
 test("minutes in an ordinary week", () => {
   assert.equal(weekMinutes({ minutesPerDay: 498, workDays: 5, dayStart: "07:00", special: { "2026-01-07": { kind: "closed" } } }), 2490);
+});
+
+test("one order of choice for the weight a metre", () => {
+  assert.equal(weightFor(12, 11, 10), 12);      // this run's sample
+  assert.equal(weightFor(null, "11", 10), 11);  // then the order line
+  assert.equal(weightFor(0, null, 10), 10);     // then the product
+  assert.equal(weightFor(null, undefined, 0), null);
 });

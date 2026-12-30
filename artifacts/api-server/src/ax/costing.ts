@@ -74,11 +74,11 @@ export async function productCost(ctx: Ctx, code: string) {
 async function costOf(ctx: Ctx, p: any, lines: any[]) {
   const allow = settingNum(ctx.st, "yarnAllowancePct", 5); const rate = ratesOf(ctx).dept(p.dept);
   const cv = await conversion(ctx, p); const c = metreCost(lines.map((l: any) => ({ kgPer100m: l.kgPer100m, pricePerKg: l.pricePerKg })), allow, cv.minutesPerM, rate || 0);
-  const known = rate !== null; // with no rate the machine cost, and so the cost a metre, cannot be said
-  return { code: p.code, name: p.name, dept: p.dept, hasRecipe: lines.length > 0, allowancePct: allow, minuteRate: shownRate(rate), cannot: known ? null : noRate(ctx, p.dept),
+  const known = rate !== null, whole = known && lines.length > 0; // with no rate or no recipe the cost a metre cannot be said
+  return { code: p.code, name: p.name, dept: p.dept, hasRecipe: lines.length > 0, allowancePct: allow, minuteRate: shownRate(rate), cannot: !lines.length ? "Cannot say: no recipe." : known ? null : noRate(ctx, p.dept),
     lines: lines.map((l: any) => ({ ...l, costPerM: l.pricePerKg === null ? null : r4((l.kgPer100m / 100) * (1 + allow / 100) * l.pricePerKg) })),
-    yarnPerM: c.yarn, machinePerM: known ? c.machine : null, costPerM: known ? c.total : null, missingPrices: c.missing, conversion: cv, pricePerM: p.price,
-    marginPct: known && p.price && c.missing === 0 && lines.length ? marginPct(p.price, c.total) : null,
+    yarnPerM: c.yarn, machinePerM: known ? c.machine : null, costPerM: whole ? c.total : null, missingPrices: c.missing, conversion: cv, pricePerM: p.price,
+    marginPct: whole && p.price && c.missing === 0 ? marginPct(p.price, c.total) : null,
     est: { speed: cv.rateEst, heads: cv.headsEst, prices: c.missing > 0, recipe: !lines.length } };
 }
 router.get("/product/:code", view, async (req, res) => { try { res.json(await productCost(await loadCtx(), String(req.params.code))); } catch (e) { fail(res, e); } });
@@ -146,18 +146,24 @@ async function jobCosts(where: string, params: unknown[], ctx: Ctx) {
     worked.set(x.job, (worked.get(x.job) || 0) + mins); runCost.set(x.job, (runCost.get(x.job) || 0) + mins * (rate || 0));
   });
   const std = new Map<string, any>();
+  const standard = async (code: string) => { if (!std.has(code)) std.set(code, await productCost(ctx, code).catch(() => null)); return std.get(code); };
   const out = [];
   for (const j of jobs) {
     const y = yarn.find((r: any) => r.job === j.id);
     const mins = worked.get(j.id) || 0;
-    const yarnCost = y ? y.cost : 0, machineCost = unrated.has(j.id) ? null : runCost.get(j.id) || 0, actual = machineCost === null ? null : yarnCost + machineCost;
+    // Yarn: what was issued. With nothing issued, what the recipe says the metres made would take (est.). With neither, the cost cannot be said, and so neither can the margin.
+    let yarnCost: number | null = y ? y.cost : null, fromRecipe = false, cannot: string | null = null;
+    if (y && y.unpriced) { yarnCost = null; cannot = "a yarn issued has no price"; }
+    if (!y) { const p = await standard(j.productCode); if (!p || !p.hasRecipe) cannot = "no recipe"; else if (p.missingPrices) cannot = "a yarn in the recipe has no price"; else { yarnCost = p.yarnPerM * j.producedM; fromRecipe = true; } }
+    const machineCost = unrated.has(j.id) ? null : runCost.get(j.id) || 0; if (machineCost === null && !cannot) cannot = "no minute rate";
+    const actual = yarnCost === null || machineCost === null ? null : yarnCost + machineCost;
     const q = quotes.find((x: any) => x.line_id === j.line_id); let quotedPerM: number | null = q && q.cost ? q.cost : null, quoteSource = q && q.cost ? "quote" : "";
-    if (quotedPerM === null) { if (!std.has(j.productCode)) std.set(j.productCode, await productCost(ctx, j.productCode).catch(() => null)); const s = std.get(j.productCode); if (s && s.hasRecipe && !s.missingPrices && s.costPerM !== null) { quotedPerM = s.costPerM; quoteSource = "standard"; } }
+    if (quotedPerM === null) { const s = await standard(j.productCode); if (s && s.hasRecipe && !s.missingPrices && s.costPerM !== null) { quotedPerM = s.costPerM; quoteSource = "standard"; } }
     const price: number | null = q ? q.price : j.listPrice; const revenue = price ? price * j.producedM : null;
-    out.push({ id: j.id, no: j.no, orderNo: j.orderNo, customer: j.customer, productCode: j.productCode, productName: j.productName, status: j.status, metres: j.metres, producedM: j.producedM, yarnKg: r1(y ? y.kg : 0), yarnCost: Math.round(yarnCost), machineMin: Math.round(mins), machineCost: machineCost === null ? null : Math.round(machineCost), actual: actual === null ? null : Math.round(actual), actualPerM: actual === null ? null : r4(actual / j.producedM),
+    out.push({ id: j.id, no: j.no, orderNo: j.orderNo, customer: j.customer, productCode: j.productCode, productName: j.productName, status: j.status, metres: j.metres, producedM: j.producedM, yarnKg: y ? r1(y.kg) : null, yarnCost: yarnCost === null ? null : Math.round(yarnCost), cannot, machineMin: Math.round(mins), machineCost: machineCost === null ? null : Math.round(machineCost), actual: actual === null ? null : Math.round(actual), actualPerM: actual === null ? null : r4(actual / j.producedM),
       quotedPerM, quoteSource, quotedTotal: quotedPerM === null ? null : Math.round(quotedPerM * j.producedM), variance: quotedPerM === null || actual === null ? null : Math.round(actual - quotedPerM * j.producedM), variancePct: quotedPerM && actual !== null ? r1(((actual / j.producedM - quotedPerM) / quotedPerM) * 100) : null,
       pricePerM: price, priceSource: q ? "quote" : price ? "product list" : "", revenue: revenue === null ? null : Math.round(revenue), marginPct: revenue && actual !== null ? marginPct(revenue, actual) : null,
-      est: { yarnPrice: !!(y && (y.est || y.unpriced)), standardQuote: quoteSource === "standard", noYarn: !y } });
+      est: { yarnPrice: !!(y && y.est), standardQuote: quoteSource === "standard", noYarn: fromRecipe } });
   }
   return out;
 }
@@ -165,7 +171,7 @@ router.get("/jobs", view, async (req, res) => {
   try {
     const ctx = await loadCtx(); const st = text(req.query.status, 10);
     const rows = await jobCosts("($1 = '' OR (CASE WHEN $1 = 'done' THEN j.status = 'done' ELSE j.status <> 'done' END)) AND ($2 = '' OR j.dept = $2)", [st, text(req.query.dept, 30)], ctx);
-    res.json({ rows, minuteRate: shownRate(ratesOf(ctx).shared?.rate ?? null), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price). Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
+    res.json({ rows, minuteRate: shownRate(ratesOf(ctx).shared?.rate ?? null), note: "Actual yarn is what was issued to the job at the price on the lot (est. when the lot had no price), or what the recipe says when nothing was issued (est.). With neither, the cost and margin cannot be said. Machine cost is the minutes the machine ran the job at the minute rate. Quoted is the saved quote for the order line, else today's cost per metre from the recipe (est.)." });
   } catch (e) { fail(res, e); }
 });
 router.get("/jobs/:id", view, async (req, res) => { try { const r = await jobCosts("j.id = $1", [int(req.params.id)], await loadCtx()); if (!r.length) throw missing("Job with output"); res.json(r[0]); } catch (e) { fail(res, e); } });
@@ -177,11 +183,11 @@ router.get("/margin", view, async (req, res) => {
     const by = new Map<string, any>();
     for (const r of rows) {
       const k = r.customer || "No customer"; const g = by.get(k) || { customer: k, jobs: 0, metres: 0, cost: 0, revenue: 0, costOfPriced: 0, unpriced: 0, uncosted: 0, est: false }; by.set(k, g);
-      g.jobs++; g.metres += r.producedM; if (r.actual === null) g.uncosted++; else g.cost += r.actual; // a job on a machine with no minute rate is left out of the money, and counted
+      g.jobs++; g.metres += r.producedM; if (r.actual === null) g.uncosted++; else g.cost += r.actual; // a job whose cost cannot be said is left out of the money, and counted
       if (!r.revenue) g.unpriced++; else if (r.actual !== null) { g.revenue += r.revenue; g.costOfPriced += r.actual; } if (r.est.yarnPrice || r.est.noYarn) g.est = true;
     }
-    res.json({ from, to, rows: [...by.values()].map((g) => ({ customer: g.customer, jobs: g.jobs, metres: Math.round(g.metres), cost: g.cost, revenue: g.revenue, marginPct: g.revenue ? marginPct(g.revenue, g.costOfPriced) : null, unpriced: g.unpriced, uncosted: g.uncosted, est: g.est })).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)),
-      note: "Margin counts only jobs that have a selling price (a saved quote or a price in the product list). Yarn is what was issued, so a job with no yarn issued shows machine cost only (est.)." });
+    res.json({ from, to, rows: [...by.values()].map((g) => ({ customer: g.customer, jobs: g.jobs, metres: Math.round(g.metres), cost: g.cost, costPriced: g.costOfPriced, revenue: g.revenue, marginPct: g.revenue ? marginPct(g.revenue, g.costOfPriced) : null, unpriced: g.unpriced, uncosted: g.uncosted, est: g.est })).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)),
+      note: "Margin counts only jobs that have a selling price (a saved quote or a price in the product list). Yarn is what was issued, or what the recipe says when nothing was issued (est.). A job whose cost cannot be said is left out and counted." });
   } catch (e) { fail(res, e); }
 });
 

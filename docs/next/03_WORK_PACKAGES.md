@@ -113,6 +113,8 @@ Done (30 December): the rate is worked out from the yearly cost, the machines ti
 **Do:** `weightFor(job, line, product)` in one place: this run's sample, then the order line, then the product. Costs, reject %, packing, labels and yarn use it. A job with a recipe and no issue uses the recipe's yarn cost, marked est. With no recipe the margin reads "Cannot say: no recipe".
 **Proven when:** the same roll shows the same weight a metre on the tablet, packing, label and report. No screen shows a margin without a yarn cost.
 
+Done (30 December): one order of choice for the weight a metre (the run's sample or a figure set on the job, then the order line, then the product) on the job card, tablet, packing and reports; jobs no longer copy a weight until one is measured. A job with no yarn issued is costed from the recipe and marked est.; with no recipe or no price it says "Cannot say" and shows no margin. Also fixed two faults seen on the way: the sample booked yarn issues with a plus sign, and metres printed as "m m". F32 and F35 say GONE. Not proved: the sum against a real roll on a real scale.
+
 ### A11. The shift report counts its own shift (S)
 **Why:** F17, F18.
 **Do:** Use the shift's own start and end from A5. Read `raised_at`. Remove the empty catch, and show "Could not be read" if a part fails. Search for other `catch { ... = null }` in `ax/`.

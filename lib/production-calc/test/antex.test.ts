@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { overStopM, machineCapacityM, shareOfCapacity, poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
+import { counterDriftPct, overStopM, machineCapacityM, shareOfCapacity, poText, wholeWeeks, onTimeShare, changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate, matchSage, nameKey, readSageList, orderSummary } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -441,4 +441,12 @@ test("a customer's over-delivery limit gives the metre to stop at, and no rule g
   assert.equal(overStopM(1000, 0), 1000);
   assert.equal(overStopM(1000, null), null);
   assert.equal(overStopM(0, 5), null);
+});
+
+test("a counter that reads high shows as a percent over the scale, only with three jobs to go by", () => {
+  const job = (c: number, w: number) => ({ counterM: c, weighedM: w });
+  assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000), job(520, 500)]), 4);
+  assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000)]), null);
+  assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000), job(1000, 300)]), null); // the third is not packed yet
+  assert.equal(counterDriftPct([job(1040, 1000), job(2080, 2000), job(520, 500), job(1000, 1250)]), 4);
 });

@@ -799,3 +799,12 @@ export function shareOfCapacity(packedM: number, capacityM: number, coveredMin: 
 
 /** The metres at which to stop an order line for a customer who takes at most so many percent over. Null when they have no rule. */
 export const overStopM = (orderedM: number, overPct: number | null | undefined): number | null => (overPct === null || overPct === undefined || !(orderedM > 0) || overPct < 0 ? null : Math.round(orderedM * (1 + overPct / 100)));
+
+/**
+ * A machine's counter against the scale: the middle of (counter metres / weighed metres) over its jobs, as a percent over (+) or under (-).
+ * A job weighed at under 70% of its counter is taken as not yet packed. Null with fewer than three jobs, because one odd job says nothing.
+ */
+export function counterDriftPct(jobs: { counterM: number; weighedM: number }[]): number | null {
+  const r = jobs.filter((j) => j.counterM > 0 && j.weighedM >= 0.7 * j.counterM && j.weighedM > 0).map((j) => j.counterM / j.weighedM);
+  return r.length < 3 ? null : Math.round((median(r)! - 1) * 1000) / 10;
+}

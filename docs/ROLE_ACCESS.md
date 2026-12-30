@@ -284,6 +284,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /reasons | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /reasons/:id | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /reports/changeovers | view | x | x | x | x | x | x | x | x | x | x |
+| GET /reports/counters | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/heads | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/home | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reports/lost-time | view | x | x | x | x | x | x | x | x | x | x |

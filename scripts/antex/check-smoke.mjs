@@ -25,3 +25,9 @@ for (const p of ["/reports/uptime", "/reports/lost-time", "/reports/rejects", "/
   const packed = out.packers.reduce((s, p) => s + Number(p.metres || 0), 0);
   same("weekly sheet: packed metres as on the Output tab, and against capacity", Math.abs(w.packers.totalM - packed) < 1 && Math.abs(w.capacity.total.packedM - packed) < 1 && w.capacity.total.capacityM > 0, w.packers.totalM + " v " + packed + " / " + w.capacity.total.packedM);
 }
+// counters against the scale: a figure only with three jobs behind it, and the flagged count matches the rows
+{
+  const c = (await call("GET", "/reports/counters?from=2000-01-01&to=2100-01-01")).j, same = (n, good, seen) => console.log((good ? "ok   " : "FAIL ") + n + (good ? "" : " " + seen));
+  same("counters: nothing said on fewer than three jobs", c.machines.every((m) => (m.pct === null) === (m.jobs < 3)), JSON.stringify(c.machines.filter((m) => (m.pct === null) !== (m.jobs < 3))));
+  same("counters: flagged count matches the rows", c.flagged === c.machines.filter((m) => m.pct !== null && Math.abs(m.pct) >= c.flagPct).length, String(c.flagged));
+}

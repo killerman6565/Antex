@@ -217,6 +217,33 @@ export function OverView(p: ViewProps) {
 }
 
 // ---------------------------------------------------------------- output
+export function CountersView(p: ViewProps) {
+  const rep = useReport<any>("/reports/counters?" + qs(p)); const d = rep.data;
+  const csv: CsvSpec | null = d && d.machines.length ? { name: "antex-counters", head: ["Machine", "Jobs", "Counter m", "Scale m", "Counter against scale %"], rows: d.machines.map((m: any) => [m.machine, m.jobs, m.counterM, m.weighedM, m.pct]) } : null;
+  return (
+    <Frame rep={rep} csv={csv}>
+      {d && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Stat label="Counters to check" value={d.flagged} sub={"Out by " + d.flagPct + "% or more"} tone={d.flagged ? "bad" : "good"} />
+            <Stat label="Machines judged" value={d.machines.filter((m: any) => m.pct !== null).length} sub="Three finished, weighed jobs or more" />
+            <Stat label="Jobs left out" value={d.unweighedJobs} sub="Something packed with no weight" />
+          </div>
+          <Table head={["Machine", "Jobs", "Counter says", "Scale says", "Counter against scale"]} empty="No finished job has been packed and weighed in this range.">
+            {d.machines.map((m: any) => (
+              <tr key={m.machine} className="border-t border-gray-100">
+                <td className={td}>{m.machine}</td><td className={tdn}>{m.jobs}</td><td className={tdn}>{fmtM(m.counterM)}</td><td className={tdn}>{fmtM(m.weighedM)}</td>
+                <td className={tdn}>{m.pct === null ? <span className="text-muted-foreground">Cannot say yet</span> : <>{m.pct > 0 ? "+" : ""}{fmtNum(m.pct, 1)}%{Math.abs(m.pct) >= d.flagPct ? <span className="ml-1 text-xs font-medium" style={{ color: RISK_COLOUR.late }}>Check</span> : null}</>}</td>
+              </tr>
+            ))}
+          </Table>
+          <p className="mt-2 text-xs text-gray-500">The scale side is what was packed, weighed, plus rejects and waste. A wrong weight a metre on a product would move every machine that made it, so check that first. Elastic measured under tension reads differently from elastic lying loose.</p>
+        </>
+      )}
+    </Frame>
+  );
+}
+
 export function OutputView(p: ViewProps) {
   const rep = useReport<any>("/reports/output?" + qs(p, false)); const d = rep.data;
   const depts = useMemo(() => (d ? [...new Set<string>(d.depts.map((x: any) => x.dept))].filter((k) => !p.dept || k === p.dept) : []), [d, p.dept]);
@@ -455,6 +482,7 @@ export const REPORTS: { key: string; label: string; View: (p: ViewProps) => Reac
   { key: "value", label: "Value of efficiency", View: ValueView, money: true, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
   { key: "waste", label: "Yarn waste", View: WasteView, help: "Where the issued yarn went: good product, rejects, waste, and what is not explained." },
   // advanced mode adds these
+  { key: "counters", label: "Counters", View: CountersView, advanced: true, noView: true, help: "Each machine counter against the scale: the ones to have calibrated." },
   { key: "heads", label: "Heads per machine", View: HeadsView, advanced: true, help: "How many heads of a machine were in use." },
   { key: "rates", label: "Run rates", View: RatesView, advanced: true, noRange: true, noView: true, help: "Listed speed against measured speed." },
   { key: "cover", label: "Days of cover", View: CoverView, advanced: true, noRange: true, noDept: true, noView: true, help: "How long each yarn lasts at the recent rate of use." },

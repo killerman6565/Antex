@@ -212,6 +212,10 @@ New order, **Check the date** on a line. The line goes into the department's que
 
 Settings, Customers: "Most they take over an order, %". Empty means they have no rule. With a number, the tablet shows where to stop for the whole order line (split jobs included), and a booking past it says so. The booking is still saved: what was made is what was made.
 
+### Counters against the scale (30 December)
+
+Reports, **Counters** (advanced mode). For each finished job: metres on the machine counter against metres worked out from the scale (net weight packed over grams a metre, plus rejects and waste weighed for the job). Each machine shows the middle figure of its jobs, so one odd job does not move it, and nothing is said on fewer than three. A job with something packed and not weighed is left out and counted. 3% or more is marked Check. A wrong weight a metre on a product shows on every machine that made it, so look there first.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

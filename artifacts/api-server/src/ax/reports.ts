@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "./perm";
-import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal, pickTarget } from "@workspace/production-calc/antex";
+import { counterDriftPct, workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal, pickTarget } from "@workspace/production-calc/antex";
 import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event, perMetre } from "./util";
 import { ratesOf, countedLabel } from "./rates";
 import { weightSql } from "./weight";
@@ -161,6 +161,26 @@ export async function outputReport(w: ReturnType<typeof span>) {
     ]);
     return { from: w.from, to: w.to, packers, depts };
 }
+// Each machine's counter against the scale. The weighed side of a finished job is what was packed (net weight over grams a metre), plus rejects and waste weighed for it.
+router.get("/counters", view, async (req, res) => {
+  try {
+    const w = span(req.query); const dept = text(req.query.dept, 30);
+    const jobs = await query(`SELECT j.machine, j.produced_m::float AS counter, u.m AS packed, u.gpm, u.unweighed,
+        coalesce((SELECT sum(r.kg) FROM ax_rejects r WHERE r.job_id = j.id AND NOT r.rework), 0)::float + coalesce((SELECT sum(x.kg) FROM ax_waste x WHERE x.job_id = j.id), 0)::float AS kg
+      FROM ax_jobs j CROSS JOIN LATERAL (SELECT sum(n.net_g / nullif(n.piece_weight_gpm, 0))::float AS m, avg(nullif(n.piece_weight_gpm, 0))::float AS gpm,
+        count(*) FILTER (WHERE coalesce(n.net_g, 0) <= 0 OR coalesce(n.piece_weight_gpm, 0) <= 0)::int AS unweighed
+        FROM ax_units n WHERE n.job_id = j.id AND n.kind = 'unit' AND n.status <> 'void') u
+      WHERE j.kind = 'main' AND j.status = 'done' AND j.machine <> '' AND j.produced_m > 0 AND u.m > 0 AND j.actual_end >= to_timestamp($1/1000.0) AND j.actual_end <= to_timestamp($2/1000.0) AND ($3::text = '' OR j.dept = $3)`, [w.lo, w.hi, dept]);
+    const by = new Map<string, { counterM: number; weighedM: number }[]>(); let skipped = 0;
+    for (const j of jobs as any[]) {
+      if (j.unweighed || !j.gpm) { skipped++; continue; } // a unit with no weight would make the counter look high
+      (by.get(j.machine) || by.set(j.machine, []).get(j.machine)!).push({ counterM: j.counter, weighedM: j.packed + (j.kg * 1000) / j.gpm });
+    }
+    const machines = [...by.entries()].map(([machine, list]) => ({ machine, jobs: list.length, pct: counterDriftPct(list), counterM: r1(list.reduce((s, x) => s + x.counterM, 0)), weighedM: r1(list.reduce((s, x) => s + x.weighedM, 0)) }))
+      .sort((a, b) => Math.abs(b.pct ?? -1) - Math.abs(a.pct ?? -1) || a.machine.localeCompare(b.machine));
+    res.json({ from: w.from, to: w.to, flagPct: 3, machines, flagged: machines.filter((m) => m.pct !== null && Math.abs(m.pct) >= 3).length, unweighedJobs: skipped });
+  } catch (e) { fail(res, e); }
+});
 // the weekly sheet: the six reports on one page (ax/weekly.ts)
 router.get("/weekly", view, async (req, res) => { try { res.json(await weeklyReport(dayStr(req.query.week) || "", saToday())); } catch (e) { fail(res, e); } });
 router.get("/output", view, async (req, res) => { try { res.json(await outputReport(span(req.query))); } catch (e) { fail(res, e); } });

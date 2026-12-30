@@ -2,7 +2,8 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
+import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
+import { mondayOf } from "./hr";
 import { loadCals } from "./calendar";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q, assertDept } from "./util";
 import { refreshSpeeds } from "./speeds";
@@ -78,7 +79,16 @@ export async function tiles(dept: string, machine = "", ctxIn?: Ctx): Promise<an
   });
 }
 router.get("/machines", view, async (req, res) => { try { res.json(await tiles(text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
-router.get("/machines/:code", view, async (req, res) => { try { const t = await tiles("", String(req.params.code)); if (!t.length) throw missing("Machine"); res.json(t[0]); } catch (e) { fail(res, e); } });
+router.get("/machines/:code", view, async (req, res) => {
+  try {
+    const ctx = await loadCtx(), t = await tiles("", String(req.params.code), ctx); if (!t.length) throw missing("Machine");
+    // this machine's rejects since Monday, beside the targets that apply to it (Settings, Targets)
+    const m = ctx.machines.get(String(req.params.code)) as any, today = saToday(), where = { machine: m.code, group: m.grp, dept: m.dept };
+    const [w] = await query("SELECT coalesce(sum(kg), 0)::float AS kg FROM ax_rejects WHERE machine = $1 AND at >= to_timestamp($2/1000.0)", [m.code, new Date(mondayOf(today) + "T00:00:00+02:00").getTime()]);
+    const cap = pickTarget(ctx.targets, "reject_kg_week", where, today), pct = pickTarget(ctx.targets, "reject_pct", where, today);
+    res.json({ ...t[0], rejects: { weekKg: Math.round(w.kg * 100) / 100, capKg: cap?.value ?? null, targetPct: pct?.value ?? null } });
+  } catch (e) { fail(res, e); }
+});
 
 // ---------------------------------------------------------------- start, set-up, output, finish
 const overlaps = (aLane: number, aHeads: number, bLane: number, bHeads: number) => aLane <= bLane + bHeads - 1 && bLane <= aLane + aHeads - 1;

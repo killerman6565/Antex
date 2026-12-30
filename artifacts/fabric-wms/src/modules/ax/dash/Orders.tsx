@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { dueDay, fmtM, fmtNum, saDayOf, todaySA } from "../shared";
+import { dueDay, fmtM, fmtNum, saDayOf, todaySA, toneFor } from "../shared";
 import { HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type InsightItem } from "./kit";
 
@@ -48,7 +48,7 @@ export default function Orders() {
         if (nextWeek.length) ins.push({ tone: "info", text: `${plural(nextWeek.length, "order")} due next week, ${fmtM(nextWeek.reduce((a, o) => a + (o.orderedM || 0), 0))} in total.`, href: "/orders" });
         if (noDue.length) ins.push({ tone: "warn", text: `${plural(noDue.length, "open order")} ha${noDue.length === 1 ? "s" : "ve"} no due date, starting with ${noDue[0].no}, so lateness cannot be tracked.`, href: "/orders" });
         if (waitingReq && waitingReq.length) ins.push({ tone: waitingReq.length >= 5 ? "bad" : "warn", text: `${plural(waitingReq.length, "order request")} waiting in the inbox to be checked and saved.`, href: "/inbox" });
-        if (otifPct !== null) ins.push({ tone: otifPct >= 90 ? "good" : otifPct >= 75 ? "warn" : "bad", text: `On-time and in-full delivery is ${pct(otifPct)} over ${d.otif.days} days (${plural(d.otif.orders, "order")}).` + (worstCust ? ` ${worstCust.customer} is lowest at ${pct(worstCust.otifPct)}.` : ""), href: "/orders" });
+        if (otifPct !== null) ins.push({ tone: toneFor(otifPct, d.otif?.target) ?? "info", text: `On-time and in-full delivery is ${pct(otifPct)} over ${d.otif.days} days (${plural(d.otif.orders, "order")}).` + (worstCust ? ` ${worstCust.customer} is lowest at ${pct(worstCust.otifPct)}.` : ""), href: "/orders" });
         if (created && shippedM !== null) ins.push({ tone: createdM! > shippedM * 1.25 ? "warn" : "info", text: `${plural(created.length, "order")} created in the last 7 days (${fmtM(createdM)}) against ${fmtM(shippedM)} shipped.` + (createdM! > shippedM * 1.25 ? " New work is arriving faster than it leaves." : ""), href: "/dispatch" });
 
         return (
@@ -57,7 +57,7 @@ export default function Orders() {
               <Kpi label="Open orders" value={open.length} sub={fmtM(open.reduce((a, o) => a + (o.orderedM || 0), 0)) + " ordered"} href="/orders" />
               <Kpi label="Late" value={late.length} sub={atRisk.length + " more at risk"} tone={late.length ? "bad" : "good"} href="/orders?late=1" />
               <Kpi label="Due this week" value={thisWeek.length} sub={nextWeek.length + " next week"} tone={dueSoonLate.length ? "warn" : undefined} href="/orders" />
-              <Kpi label={"On time in full, " + (d.otif?.days ?? 180) + " days"} value={otifPct === null ? "-" : pct(otifPct)} tone={otifPct === null ? undefined : otifPct >= 90 ? "good" : otifPct >= 75 ? "warn" : "bad"} href="/orders" />
+              <Kpi label={"On time in full, " + (d.otif?.days ?? 180) + " days"} value={otifPct === null ? "-" : pct(otifPct)} tone={toneFor(otifPct, d.otif?.target)} href="/orders" />
               <Kpi label="Created, 7 days" value={created ? created.length : "-"} sub={shippedM === null ? undefined : fmtM(shippedM) + " shipped"} href="/orders" />
               <Kpi label="Inbox requests" value={waitingReq ? waitingReq.length : "-"} sub={noDue.length + " orders without a due date"} tone={waitingReq && waitingReq.length ? "warn" : "good"} href="/inbox" />
             </KpiGrid>

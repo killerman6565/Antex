@@ -16,6 +16,7 @@ import purchasing from "./purchasing";
 import calls from "./calls";
 import care from "./care";
 import quality from "./quality";
+import targets from "./targetsPage";
 import { hideMoney } from "./money";
 
 // Antex production system, mounted at /api/ax. One router per area; see docs/ANTEX_APP.md for what each does.
@@ -38,6 +39,7 @@ router.use("/materials", materials);
 router.use("/reports", reports);
 router.use("/admin", admin);
 router.use("/admin/sample", sample);
+router.use("/targets", targets);
 // the floor screens and home sit under reports.ts too
 router.use("/", (req, res, next) => (req.path === "/tv" || req.path === "/home" ? reports(req, res, next) : next()));
 

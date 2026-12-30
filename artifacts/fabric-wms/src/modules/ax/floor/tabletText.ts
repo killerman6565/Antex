@@ -66,6 +66,8 @@ const T: Record<string, [string, string, string]> = {
   "Stop": ["Stop", "Misa", "Ema"],
   "Reject": ["Afkeur", "Lahla", "Lahla"],
   "Waste": ["Afval", "Imfucuza", "Litšila"],
+  "Rejects this week": ["Afkeur hierdie week", "Okulahliwe kuleli viki", "Tse lahliloeng bekeng ena"], // check zu,st
+  "Reject target": ["Afkeurteiken", "Umgomo wokulahlwa", "Sepheo sa ho lahla"], // check zu,st
   "Checks": ["Kontroles", "Hlola", "Hlahloba"],
   "Finish": ["Klaar", "Qeda", "Qetela"],
   "Metres": ["Meter", "Amamitha", "Limithara"],

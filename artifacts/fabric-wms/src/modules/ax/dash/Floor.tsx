@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { fmtNum, fmtRand, useLookups } from "../shared";
+import { fmtNum, fmtRand, useLookups, targetOf } from "../shared";
 import { HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, toneVs, type InsightItem } from "./kit";
 
@@ -13,14 +13,14 @@ async function load() {
 }
 
 export default function Floor() {
-  const { deptName } = useLookups();
+  const { deptName, lookups } = useLookups();
   return (
     <DashPage title="Shop floor dashboard" sub="Machines right now, and the last 7 days of uptime, stops and breakdowns." load={load}>
       {(d) => {
         const machines: any[] = d.tv?.machines || [];
         const n = (s: string) => machines.filter((m) => m.state === s).length;
         const stoppedNow = n("stopped") + n("down"); const running = d.tv?.kpis?.running ?? n("running");
-        const target = d.tv?.kpis?.target ?? d.up?.depts?.[0]?.target ?? 85;
+        const tgt = targetOf(lookups, "uptime_pct"); const target = tgt?.value ?? null;
         const today = d.tv?.kpis?.uptimeToday; const week = d.up?.total?.plannedMin ? d.up.total.uptimePct : null;
         const stops = machines.filter((m) => m.stop).sort((a, b) => b.stop.minutes - a.stop.minutes);
         const callCount = d.calls?.count ?? null; const escalated = d.calls?.red ?? 0;
@@ -33,7 +33,7 @@ export default function Floor() {
         if (stops[0]) insights.push({ tone: stops[0].stop.minutes > 120 ? "bad" : "warn", text: `${stops[0].code} has been stopped for ${fmtNum(stops[0].stop.minutes, 0)} minutes: ${stops[0].stop.reason}.` + (stops.length > 1 ? ` ${plural(stops.length - 1, "other machine")} also stopped.` : ""), href: "/tv" });
         if (callCount) insights.push({ tone: escalated ? "bad" : "warn", text: `${plural(callCount, "help call")} open` + (escalated ? `, ${escalated} escalated to a manager` + (d.calls.calls?.find((x: any) => x.escalated) ? ` (${d.calls.calls.find((x: any) => x.escalated).machine}, waiting ${fmtNum(d.calls.calls.find((x: any) => x.escalated).waitingMin, 0)} minutes).` : ".") : "."), href: "/care/calls" });
         else if (d.calls) insights.push({ tone: "good", text: "No help calls are open.", href: "/care/calls" });
-        if (week !== null) insights.push({ tone: toneVs(week, target), text: `Uptime over the last 7 days is ${pct(week, 1)} against the ${target}% target.` + (worstUp[0] ? ` ${worstUp[0].machine} is lowest at ${pct(worstUp[0].uptimePct, 1)}.` : ""), href: "/reports/uptime" });
+        if (week !== null) insights.push({ tone: toneVs(week, tgt), text: `Uptime over the last 7 days is ${pct(week, 1)}` + (target === null ? "." : ` against the ${target}% target.`) + (worstUp[0] ? ` ${worstUp[0].machine} is lowest at ${pct(worstUp[0].uptimePct, 1)}.` : ""), href: "/reports/uptime" });
         if (topLost && d.lost.totalMin) insights.push({ tone: "warn", text: `${topLost.reason} cost ${fmtNum(topLost.minutes, 0)} minutes this week, ${pct(topLost.pct, 0)} of all lost time (${fmtRand(d.lost.totalCost)} in total).`, href: "/reports/lost-time" });
         if (byMachine.length) insights.push({ tone: "info", text: `The worst three machines for lost time are ${byMachine.slice(0, 3).map((x) => `${x.machine} (${fmtNum(x.minutes, 0)} min)`).join(", ")}.`, href: "/reports/lost-time" });
         if (overdue.length) insights.push({ tone: "bad", text: `${plural(overdue.length, "service")} overdue, starting with ${overdue[0].machine} (${overdue[0].name}, ${fmtNum(Math.abs(overdue[0].left), 0)} days late).`, href: "/care" });
@@ -46,8 +46,8 @@ export default function Floor() {
           <>
             <KpiGrid cols={6}>
               <Kpi label="Running now" value={d.tv ? running + " of " + machines.length : "-"} sub={d.tv ? `${stoppedNow} stopped or down, ${n("idle")} idle` : undefined} tone={d.tv ? (stoppedNow ? "warn" : "good") : undefined} href="/tv" />
-              <Kpi label="Uptime today" value={today !== undefined && today !== null ? pct(today, 1) : "-"} tone={today !== undefined && today !== null ? toneVs(today, target) : undefined} target={target + "%"} href="/reports/uptime" />
-              <Kpi label="Uptime, 7 days" value={pct(week, 1)} tone={week !== null ? toneVs(week, target) : undefined} target={target + "%"} href="/reports/uptime" />
+              <Kpi label="Uptime today" value={today !== undefined && today !== null ? pct(today, 1) : "-"} tone={today !== undefined && today !== null ? toneVs(today, tgt) : undefined} target={target === null ? undefined : target + "%"} href="/reports/uptime" />
+              <Kpi label="Uptime, 7 days" value={pct(week, 1)} tone={week !== null ? toneVs(week, tgt) : undefined} target={target === null ? undefined : target + "%"} href="/reports/uptime" />
               <Kpi label="Help calls open" value={callCount ?? "-"} sub={callCount !== null ? escalated + " escalated" : undefined} tone={callCount === null ? undefined : escalated ? "bad" : callCount ? "warn" : "good"} href="/care/calls" />
               {c ? <Kpi label="Breakdowns" value={c.breakdowns} sub={`${fmtNum(c.hoursDown, 1)} h down, repair ${fmtNum(c.mttrMin, 0)} min, ${fmtNum(c.mtbfHours, 0)} h between`} tone={c.breakdowns ? "warn" : "good"} href="/care" /> : null}
               {d.due ? <Kpi label="Services overdue" value={overdue.length} sub={soon.length + " due soon, " + low.length + " spares low"} tone={overdue.length ? "bad" : soon.length ? "warn" : "good"} href="/care" /> : null}
@@ -69,8 +69,8 @@ export default function Floor() {
                   </tbody></table>
                 ) : <p className="py-6 text-center text-sm text-gray-500">No machine is stopped right now.</p>}
               </Panel>
-              <Panel title="Lowest uptime machines" sub={"Last 7 days. The line marks the " + target + "% target."}>
-                {worstUp.length ? <HBars rows={worstUp.map((m: any) => ({ label: m.machine, value: m.uptimePct, text: pct(m.uptimePct, 1), colour: m.uptimePct >= target ? "#006600" : "#CC0000" }))} max={100} marker={target} markerLabel={target + "%"} labelW={110} /> : <p className="py-6 text-center text-sm text-gray-500">No uptime recorded yet.</p>}
+              <Panel title="Lowest uptime machines" sub={"Last 7 days." + (target === null ? "" : " The line marks the " + target + "% target.")}>
+                {worstUp.length ? <HBars rows={worstUp.map((m: any) => ({ label: m.machine, value: m.uptimePct, text: pct(m.uptimePct, 1), colour: target === null || m.uptimePct >= target ? "#006600" : "#CC0000" }))} max={100} marker={target ?? undefined} markerLabel={target === null ? undefined : target + "%"} labelW={110} /> : <p className="py-6 text-center text-sm text-gray-500">No uptime recorded yet.</p>}
               </Panel>
               <Panel title="Biggest causes of lost time" sub="Minutes lost over the last 7 days.">
                 {(d.lost?.pareto || []).length ? <HBars rows={d.lost.pareto.slice(0, 6).map((p: any) => ({ label: p.reason, value: p.minutes, text: fmtNum(p.minutes, 0) + " min", colour: "#d97706" }))} labelW={150} /> : <p className="py-6 text-center text-sm text-gray-500">No stops recorded this week.</p>}

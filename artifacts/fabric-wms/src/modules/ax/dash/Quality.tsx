@@ -1,4 +1,4 @@
-import { fmtNum, useLookups } from "../shared";
+import { fmtNum, useLookups, toneFor } from "../shared";
 import { HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type InsightItem } from "./kit";
 
@@ -22,9 +22,9 @@ export default function Quality() {
         const share = q && q.madeM > 0 ? (q.rejectedM / q.madeM) * 100 : null;
         const causes: any[] = (q?.rejectsByCause || r?.byReason || []).slice(0, 5);
         const depts: any[] = r?.byDept || []; const over: any[] = (r?.weekly?.byMachine || []).filter((m: any) => m.over);
-        const nearCap = (r?.weekly?.byMachine || []).filter((m: any) => !m.over && r.weekly.capKg && m.kg >= 0.9 * r.weekly.capKg);
+        const nearCap = (r?.weekly?.byMachine || []).filter((m: any) => !m.over && m.capKg && m.kg >= 0.9 * m.capKg);
         const outPct = q && q.checksThisWeek > 0 ? (q.checksOutOfLimitWeek / q.checksThisWeek) * 100 : null;
-        const fp = q?.firstPassPct; const fpTone = fp === undefined || fp === null ? undefined : fp >= 90 ? "good" : fp >= 75 ? "warn" : "bad";
+        const fp = q?.firstPassPct; const fpTarget = q?.firstPassTarget ?? null; const fpTone = toneFor(fp, fpTarget);
         const checksDue = d.checksDue; const firstRun = (checksDue || []).filter((x) => x.firstOfRun).length;
 
         const insights: InsightItem[] = [];
@@ -39,14 +39,14 @@ export default function Quality() {
           else if (outPct !== null) insights.push({ tone: "good", text: `All ${q.checksThisWeek} checks this week were within limits.`, href: "/quality" });
           if (causes[0] && q.rejectedKg) insights.push({ tone: "warn", text: `${causes[0].reason} is the biggest reject cause at ${fmtNum(causes[0].kg, 0)} kg of ${fmtNum(q.rejectedKg, 0)} kg over 30 days.`, href: "/reports/rejects" });
         }
-        if (over.length) insights.push({ tone: "bad", text: `${plural(over.length, "machine")} over the ${r.weekly.capKg} kg weekly reject cap: ${over.slice(0, 3).map((m) => `${m.machine} (${fmtNum(m.kg, 1)} kg)`).join(", ")}.`, href: "/reports/rejects" });
-        else if (nearCap.length) insights.push({ tone: "warn", text: `${nearCap[0].machine} is at ${fmtNum(nearCap[0].kg, 1)} kg, close to the ${r.weekly.capKg} kg weekly reject cap.`, href: "/reports/rejects" });
+        if (over.length) insights.push({ tone: "bad", text: `${plural(over.length, "machine")} over the weekly reject target: ${over.slice(0, 3).map((m) => `${m.machine} (${fmtNum(m.kg, 1)} kg)`).join(", ")}.`, href: "/reports/rejects" });
+        else if (nearCap.length) insights.push({ tone: "warn", text: `${nearCap[0].machine} is at ${fmtNum(nearCap[0].kg, 1)} kg, close to its ${nearCap[0].capKg} kg weekly reject target.`, href: "/reports/rejects" });
         if (checksDue && checksDue.length) insights.push({ tone: "warn", text: `${plural(checksDue.length, "check")} due now on running machines` + (firstRun ? `, ${firstRun} not yet read this run.` : "."), href: "/quality" });
 
         return (
           <>
             <KpiGrid cols={6}>
-              {q ? <Kpi label="First-pass quality" value={pct(fp, 0)} sub={share !== null ? pct(share, 0) + " of metres rejected" : undefined} tone={fpTone} target="90%" href="/reports/rejects" /> : null}
+              {q ? <Kpi label="First-pass quality" value={pct(fp, 0)} sub={share !== null ? pct(share, 0) + " of metres rejected" : undefined} tone={fpTone} target={fpTarget ? fpTarget.value + "%" : undefined} href="/reports/rejects" /> : null}
               {r ? <Kpi label="Rejects, 7 days" value={fmtNum(r.totalKg, 0) + " kg"} sub={q ? fmtNum(q.rejectedKg, 0) + " kg over 30 days" : undefined} tone={r.totalKg ? "warn" : "good"} href="/reports/rejects" /> : null}
               {q ? <Kpi label="Open holds" value={q.openHolds} sub={q.openHolds ? "Oldest " + fmtNum(q.oldestHoldHours, 0) + " h" : "Nothing held"} tone={q.openHolds ? (q.oldestHoldHours > 24 ? "bad" : "warn") : "good"} href="/quality" /> : null}
               {q ? <Kpi label="Open NCRs" value={q.openNcrs} sub={q.overdueActions + " overdue actions"} tone={q.overdueActions ? "bad" : q.openNcrs ? "warn" : "good"} href="/quality" /> : null}
@@ -63,7 +63,7 @@ export default function Quality() {
               <Panel title="Rejects by department" sub="Kilograms over the last 7 days.">
                 {depts.length ? <HBars rows={depts.map((x) => ({ label: deptName(x.dept), value: x.kg, text: fmtNum(x.kg, 0) + " kg", colour: "#d97706" }))} labelW={110} /> : <p className="py-6 text-center text-sm text-gray-500">No rejects recorded this week.</p>}
               </Panel>
-              <Panel title="Machines against the weekly reject cap" sub={r?.weekly?.capKg ? `The line marks the ${r.weekly.capKg} kg cap. Top 8 machines, last 7 days.` : "Top 8 machines, last 7 days."} className="lg:col-span-2">
+              <Panel title="Machines against the weekly reject target" sub={r?.weekly?.capKg ? `The line marks the ${r.weekly.capKg} kg target. Top 8 machines, last 7 days.` : "Top 8 machines, last 7 days."} className="lg:col-span-2">
                 {(r?.weekly?.byMachine || []).length ? <HBars rows={r.weekly.byMachine.slice(0, 8).map((m: any) => ({ label: m.machine, value: m.kg, text: fmtNum(m.kg, 1) + " kg" + (m.over ? " (over)" : ""), colour: m.over ? "#CC0000" : "#d97706" }))} marker={r.weekly.capKg || undefined} markerLabel={r.weekly.capKg ? r.weekly.capKg + " kg" : undefined} max={Math.max(r.weekly.capKg || 0, ...r.weekly.byMachine.slice(0, 8).map((m: any) => m.kg)) * 1.1} labelW={110} /> : <p className="py-6 text-center text-sm text-gray-500">No machine rejects this week.</p>}
               </Panel>
             </div>

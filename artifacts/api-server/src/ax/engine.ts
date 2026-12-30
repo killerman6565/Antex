@@ -1,9 +1,10 @@
 import { query, withTx } from "../lib/pg";
 import { nextDocNo } from "../lib/docNumbers";
 import { logger } from "../lib/logger";
-import { durationMin, addWorkingMinutes, workStart, placeAroundBlocks, chooseRate, planStatus, saDay, splitMetres, type Cal } from "@workspace/production-calc/antex";
+import { durationMin, addWorkingMinutes, workStart, placeAroundBlocks, chooseRate, planStatus, saDay, splitMetres, type Cal, type TargetRow } from "@workspace/production-calc/antex";
 import { settings, settingNum, event, type Q } from "./util";
 import { calOf, specialDays } from "./calendar";
+import { loadTargets } from "./targets";
 
 // The planning engine. Machine time, not people time: a job takes metres / (run rate x heads) planned minutes on its machine, laid out on the department's calendar.
 // Jobs on one machine run in sequence order. In a department with lanes on, jobs on different heads of one machine run side by side.
@@ -17,19 +18,21 @@ export type Ctx = {
   own: Map<string, number>; // the speed in the product list, for products that have one
   tapes: Map<string, number>; // tapes across, for the products that make more than one side by side
   cal: (dept: string) => Cal;
+  targets: TargetRow[]; // Settings, Targets (ax/targets.ts)
   blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
 };
 
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
-  const [depts, machines, routes, st, rateRows, blockRows, ownRows, tapeRows, special] = await Promise.all([
+  const [depts, machines, routes, st, rateRows, blockRows, ownRows, tapeRows, special, targets] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
     query("SELECT product_code AS code, runs, m_per_min::float AS rate, accepted_at IS NOT NULL AS accepted FROM ax_speeds WHERE m_per_min > 0"),
     query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
     query("SELECT code, run_rate_mpm::float AS rate FROM ax_products WHERE run_rate_mpm > 0"),
     query("SELECT code, tapes_across AS tapes FROM ax_products WHERE tapes_across > 1"),
     specialDays(),
+    loadTargets(),
   ]);
   const blocks = new Map<string, { from: Date; to: Date }[]>();
   for (const b of blockRows) { const l = blocks.get(b.machine) || []; l.push({ from: new Date(b.starts_at), to: new Date(b.ends_at) }); blocks.set(b.machine, l); }
@@ -37,7 +40,7 @@ export async function loadCtx(): Promise<Ctx> {
   const dm = new Map<string, any>(depts.map((d: any) => [d.key, d]));
   const cals = new Map<string, Cal>(depts.map((d: any) => [d.key, calOf(d, special)]));
   return {
-    now: new Date(), depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
+    now: new Date(), targets, depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
     st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, own: new Map(ownRows.map((r: any) => [r.code, r.rate])), tapes: new Map(tapeRows.map((r: any) => [r.code, Number(r.tapes)])), blocks,
     cal: (dept) => cals.get(dept) || calOf(dm.get(dept), special),
   };

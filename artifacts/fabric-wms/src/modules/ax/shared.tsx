@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { axApi, send } from "@/lib/erpApi";
 import { useLoad } from "@/components/erp";
-import { STATUS_COLOUR, STATUS_WORD } from "@workspace/production-calc/antex";
+import { judge, STATUS_COLOUR, STATUS_WORD } from "@workspace/production-calc/antex";
+import type { Lookups as Lk, TargetNow } from "./types";
 import type { Lookups, Risk } from "./types";
 
 export { axApi, send };
@@ -77,3 +78,9 @@ export function useQueryParam(name: string, fallback = ""): [string, (v: string)
   }, []);
   return [v, (x: string) => { const u = new URL(window.location.href); if (x) u.searchParams.set(name, x); else u.searchParams.delete(name); window.history.replaceState(null, "", u.pathname + u.search + u.hash); setV(x); }];
 }
+
+// Targets come from Settings, Targets. No screen carries a number of its own.
+export const targetOf = (lk: Lk | null | undefined, kind: string, dept = ""): TargetNow | null => lk?.targets?.[dept]?.[kind] ?? lk?.targets?.[""]?.[kind] ?? null;
+/** good, warn or bad against a target, or undefined when there is no target or no figure. */
+export const toneFor = (x: number | null | undefined, t: TargetNow | null | undefined, higher = true) => judge(x, t, higher) ?? undefined;
+

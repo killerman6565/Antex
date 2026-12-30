@@ -1,3 +1,5 @@
+import { loadTargets } from "./targets";
+import { pickTarget } from "@workspace/production-calc/antex";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
@@ -164,7 +166,7 @@ router.get("/attendance/summary", view, async (req, res) => {
       count(*) FILTER (WHERE a.status IN ('present','late','training'))::int AS here, count(*) FILTER (WHERE a.status = 'late')::int AS late,
       count(*) FILTER (WHERE a.status = 'absent')::int AS absent, count(*) FILTER (WHERE a.status = 'sick')::int AS sick, count(*) FILTER (WHERE a.status = 'leave')::int AS leave
       FROM ax_people p LEFT JOIN ax_attendance a ON a.clock = p.clock AND a.day BETWEEN $1::date AND $2::date WHERE p.active AND ($3::text = '' OR p.dept = $3) GROUP BY p.clock, p.name, p.dept ORDER BY p.name`, [from, to, dept]);
-    res.json({ from, to, people: rows.map((r: any) => ({ ...r, marked: r.here + r.absent + r.sick + r.leave, pct: r.here + r.absent + r.sick ? Math.round((r.here / (r.here + r.absent + r.sick)) * 100) : null })) });
+    res.json({ from, to, target: pickTarget(await loadTargets(), "attendance_pct", dept ? { dept } : {}, to), people: rows.map((r: any) => ({ ...r, marked: r.here + r.absent + r.sick + r.leave, pct: r.here + r.absent + r.sick ? Math.round((r.here / (r.here + r.absent + r.sick)) * 100) : null })) });
   } catch (e) { fail(res, e); }
 });
 

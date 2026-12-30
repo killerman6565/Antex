@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { useReport } from "./kit";
 
-// The three charts from the proposal (slide 11): efficiency by machine against the 85% target, lost time by reason, rejects by day.
+// The three charts from the proposal (slide 11): efficiency by machine against its target, lost time by reason, rejects by day.
 // Plain SVG, no gridlines and no value axis: labels sit on the marks and there is one thin baseline.
 const G = "#006600", G2 = "#339933", RED = "#CC0000", GREY = "#B3B3B3", INK = "#333333", FONT = "system-ui, sans-serif";
-const TARGET = 85;
 const Panel = ({ title, children, note }: { title: string; children: ReactNode; note?: string }) => (
   <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
     <h2 className="mb-2 text-sm font-semibold text-gray-900">{title}</h2>
@@ -13,18 +12,18 @@ const Panel = ({ title, children, note }: { title: string; children: ReactNode; 
 );
 const t = (x: number, y: number, s: string, anchor: "start" | "middle" | "end" = "middle", size = 11, fill = INK) => <text x={x} y={y} textAnchor={anchor} fontSize={size} fill={fill} fontFamily={FONT}>{s}</text>;
 
-function Efficiency({ machines }: { machines: { machine: string; plannedMin: number; uptimePct: number }[] }) {
+function Efficiency({ machines, target }: { machines: { machine: string; plannedMin: number; uptimePct: number; target: number | null }[]; target: number | null }) {
   // Eight machines spread evenly from the lowest to the highest uptime (the server sends them lowest first), so the chart shows both sides of the target
   const all = machines.filter((m) => m.plannedMin > 0); const rows = all.length <= 8 ? all : Array.from({ length: 8 }, (_, i) => all[Math.round((i * (all.length - 1)) / 7)]); const W = 400, H = 220, base = 190, top = 30, n = rows.length, slot = (W - 60) / Math.max(n, 1), bw = Math.min(40, slot * 0.6);
   const y = (v: number) => base - (Math.min(v, 100) / 100) * (base - top);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Efficiency by machine against the 85 percent target">
-      {rows.map((m, i) => { const cx = 10 + slot * (i + 0.5), low = m.uptimePct < TARGET; return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={"Efficiency by machine" + (target === null ? "" : " against the " + target + " percent target")}>
+      {rows.map((m, i) => { const cx = 10 + slot * (i + 0.5), low = m.target !== null && m.uptimePct < m.target; return (
         <g key={m.machine}><rect x={cx - bw / 2} y={y(m.uptimePct)} width={bw} height={base - y(m.uptimePct)} fill={low ? RED : G} />
           {t(cx, y(m.uptimePct) - 4, m.uptimePct + "%")}{t(cx, base + 15, m.machine, "middle", 10)}</g>); })}
       <line x1={5} x2={W - 55} y1={base} y2={base} stroke={INK} strokeWidth={1} />
-      <line x1={5} x2={W - 55} y1={y(TARGET)} y2={y(TARGET)} stroke={INK} strokeWidth={1} strokeDasharray="4 3" />
-      {t(W - 50, y(TARGET) + 4, "Target 85%", "start", 11)}
+      {target !== null && <><line x1={5} x2={W - 55} y1={y(target)} y2={y(target)} stroke={INK} strokeWidth={1} strokeDasharray="4 3" />
+      {t(W - 50, y(target) + 4, "Target " + target + "%", "start", 11)}</>}
     </svg>
   );
 }
@@ -63,7 +62,7 @@ export function ProposalCharts({ from, to, dept }: { from: string; to: string; d
   const machines = up.data?.machines || [], pareto = lost.data?.pareto || [], daily = rej.data?.daily || [];
   return (
     <div className="mb-5 grid gap-3 lg:grid-cols-3">
-      <Panel title="Efficiency by machine, % of planned time" note={wait(up) || (machines.some((m: any) => m.plannedMin > 0) ? "" : "No working time in this range yet.")}><Efficiency machines={machines} /></Panel>
+      <Panel title="Efficiency by machine, % of planned time" note={wait(up) || (machines.some((m: any) => m.plannedMin > 0) ? "" : "No working time in this range yet.")}><Efficiency machines={machines} target={up.data?.total?.target ?? null} /></Panel>
       <Panel title="Lost time by reason, % of total" note={wait(lost) || (pareto.length ? "" : "No stops recorded in this range.")}><Lost rows={pareto} /></Panel>
       <Panel title="Rejects by day, kg" note={wait(rej) || (daily.length ? "" : "No rejects recorded in this range.")}><Rejects rows={daily} /></Panel>
     </div>

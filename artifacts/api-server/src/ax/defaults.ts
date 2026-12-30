@@ -153,8 +153,6 @@ export const SETTINGS: Record<string, unknown> = {
   beamYieldM: { value: 20000, est: true },
   prepMinutes: { value: 120, est: true },
   planEfficiencyPct: 85,
-  rejectCapKgWeek: 10,
-  knitRejectTargetPct: 0.5,
   labelSize: "100x50",
   locations: ["Raw store", "Knitting packing", "Weaving packing", "Braiding packing", "School cord packing", "Decor packing", "Back packing area", "Dispatch"],
   stockOrderCustomer: "STOCK",
@@ -162,7 +160,6 @@ export const SETTINGS: Record<string, unknown> = {
   slowDays: 60,                // finished stock that has not moved for this many days is called slow moving
   weeksPerYear: 48,
   coverWindowDays: 28,                          // days of yarn use that days of cover looks back over
-  yarnWasteTargetPct: { value: 3, est: true },   // yarn waste as a percent of yarn issued: a starting target, Antex to confirm
   callEscalateMin1: 5,                          // an unanswered call for help turns red and goes to the next person after this many minutes
   callEscalateMin2: 15,                         // and to the one above after this many
 };

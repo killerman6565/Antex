@@ -6,7 +6,7 @@ Built by BMA for Antex cc, replacing Autodesk Fusion Operations. This is the fir
 
 | Area | What it does | Where |
 | :--- | :--- | :--- |
-| Today | One screen for the MD and back office: open and late orders, machines running or stopped, uptime against 85%, lost time in rand, rejects, stock health, and a "needs attention" list that links to the fix | `/` |
+| Today | One screen for the MD and back office: open and late orders, machines running or stopped, uptime against its target, lost time in rand, rejects, stock health, and a "needs attention" list that links to the fix | `/` |
 | Order inbox | One list for every order request (the four or five order mailboxes). Paste an email in, or let a forwarding rule post it. Requests waiting more than a day are flagged. Nothing becomes an order until a person confirms the draft | `/inbox` |
 | Orders | Fast entry from pre-filled product lists, repeat the last order for a customer, paste-an-email draft, quote of machine time and earliest finish per line, make-to-stock orders. Overview with late and at-risk flags and drill-down by department | `/orders` |
 | Planning | Machine Gantt for the whole factory, department buttons next to Add plan, hover card (customer, metres, product, predicted finish, on track or late), colour-coded tiles, dotted draft tiles that department heads approve and reshuffle, prep jobs (warping, winding) ahead of the loom job, queue of unplanned jobs, job card and set-up sheet | `/planning` |
@@ -40,6 +40,7 @@ Built by BMA for Antex cc, replacing Autodesk Fusion Operations. This is the fir
 - **Draft plan:** greedy fill by due date, same-product jobs grouped on a machine, a job can split across up to four machines, prep jobs placed first. Department heads approve or move jobs: nothing is final until approved.
 - **Packing weight check:** target gross weight = metres × piece weight (g/m) + tare. A weight outside tolerance asks the packer to reweigh or confirm.
 - **Uptime:** merged run intervals minus stops, over working minutes.
+- **Targets:** all in Settings, Targets (factory, department, machine group or machine). The closest one wins, and the newest that is not after the day being reported, so last month's report keeps last month's target. The starting figures are marked est. until someone agrees them.
 - **Lost time cost:** stopped minutes × the factory minute rate. The rate is R3.342 a minute: the cost base excluding materials (R15,957,470 from Antex's financial benchmark data) divided by the minutes available at 85% efficiency (4,774,824). One efficiency point is 47 machines × 2,490 minutes × 48 weeks × 1% × R3.342 = R187,735 a year. This is the proposal's figure and still rests on Antex's own numbers.
 
 ## Order requests from the mailboxes
@@ -130,7 +131,7 @@ Follows the proposal appendix: the customer shows "Last order ..." under the nam
 - Packing: product, packaging, metres, pieces, piece weight, target gross weight banner, Within tolerance result, Print box label and a box label preview.
 - Dispatch: scanned against to scan list, progress card, courier card, Scan box and Print delivery note tiles.
 - Raw materials: Receive yarn and Issue to machine (suggested kg against issued kg) as two task cards above the existing tabs.
-- Performance reports: efficiency by machine against 85%, lost time by reason and rejects by day (machine rejects only: set-up rejects are not recorded yet) above every report tab.
+- Performance reports: efficiency by machine against its target, lost time by reason and rejects by day (machine rejects only: set-up rejects are not recorded yet) above every report tab.
 Known gaps: no cones column or Scan lot on Receive yarn; the sample data now holds four weeks of run history (about 1,900 runs, with stops and rejects) so the dashboards show 70 to 85% efficiency.
 
 ## Dashboards, logo and exit buttons (18 Dec 2026)

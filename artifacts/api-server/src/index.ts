@@ -77,6 +77,7 @@ app.listen(port, (err) => {
         catch (err) { logger.error({ err, task: key }, "Start-up task failed"); }
       };
       await t("ax-seed-masters", async () => (await import("./ax/seed")).seedMasters());
+      await t("ax-seed-targets", async () => (await import("./ax/seed")).seedTargets()); // systems loaded before Settings, Targets existed
       // A demo (sign-in off) or AX_AUTO_SAMPLE=1 fills itself with labelled sample data once, on an empty system. Clear sample data removes it and it is not loaded again.
       if (process.env.AX_AUTO_SAMPLE === "1" || (process.env.AX_AUTO_SAMPLE !== "0" && (await import("./lib/demo")).DEMO_MODE)) await t("ax-sample-auto", async () => { const q = await import("./lib/pg"); const n = Number((await q.query("SELECT count(*)::int AS n FROM ax_orders"))[0].n); return n ? "skipped, orders exist" : (await import("./ax/sample")).loadSample(); });
       // Measured speeds are kept per product (ax/speeds.ts) and updated as jobs finish; a system that already has runs works them all out once.

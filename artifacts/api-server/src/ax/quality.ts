@@ -1,3 +1,5 @@
+import { loadTargets } from "./targets";
+import { pickTarget } from "@workspace/production-calc/antex";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
@@ -368,7 +370,8 @@ router.get("/overview", view, async (req, res) => {
     ]);
     // shortcut: first-pass quality = metres not rejected or reworked, out of metres made; a reject with no weight per metre counts as zero metres
     const fpq = made[0].m > 0 ? Math.max(0, Math.min(100, r1(100 * (1 - rej[0].m / made[0].m)))) : null;
-    res.json({ days, openHolds: h[0].n, oldestHoldHours: h[0].oldest, openNcrs: n[0].n, overdueActions: o[0].n, firstPassPct: fpq, madeM: r1(made[0].m), rejectedM: r1(rej[0].m), rejectedKg: r1(rej[0].kg), rejectsByCause: cause, complaintsThisMonth: comp[0].n, checksOutOfLimitWeek: chk[0].bad, checksThisWeek: chk[0].total, series });
+    const t = pickTarget(await loadTargets(), "first_pass_pct", {}, saToday());
+    res.json({ firstPassTarget: t, days, openHolds: h[0].n, oldestHoldHours: h[0].oldest, openNcrs: n[0].n, overdueActions: o[0].n, firstPassPct: fpq, madeM: r1(made[0].m), rejectedM: r1(rej[0].m), rejectedKg: r1(rej[0].kg), rejectsByCause: cause, complaintsThisMonth: comp[0].n, checksOutOfLimitWeek: chk[0].bad, checksThisWeek: chk[0].total, series });
   } catch (e) { fail(res, e); }
 });
 

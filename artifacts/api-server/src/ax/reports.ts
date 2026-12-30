@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
+import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal, pickTarget } from "@workspace/production-calc/antex";
 import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event } from "./util";
 import { ratesOf, countedLabel } from "./rates";
 import { weightSql } from "./weight";
+import { loadTargets } from "./targets";
 import { mondayOf } from "./hr";
 import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
@@ -29,6 +30,10 @@ export function span(q: Record<string, unknown>) {
   return { from, to, lo, hi, days: Math.max(1, daysBetween(from, to) + 1) };
 }
 
+const uptimeTarget = (ctx: Ctx, day: string, at: { machine?: string; group?: string; dept?: string }) => {
+  const t = pickTarget(ctx.targets, "uptime_pct", at, day); return { target: t ? t.value : null, warn: t ? t.warn : null };
+};
+
 export async function uptimeReport(ctx: Ctx, w: { lo: number; hi: number; from: string; to: string }, dept = "") {
   const mach = [...ctx.machines.values()].filter((m: any) => m.kind === "production" && (!dept || m.dept === dept));
   const codes = mach.map((m: any) => m.code);
@@ -44,11 +49,11 @@ export async function uptimeReport(ctx: Ctx, w: { lo: number; hi: number; from: 
     const planned = workingMinutesBetween(new Date(w.lo), new Date(w.hi), cal);
     const stopSpans = S.map(([a, b]) => ({ start: new Date(a), end: new Date(b) }));
     const runMin = R.reduce((t, [a, b]) => t + runMinutes({ start: new Date(a), end: new Date(b) }, stopSpans, cal, "ignore"), 0), stopMin = work(S, cal), offMin = Math.min(work(O, cal), planned);
-    return { machine: m.code, dept: m.dept, plannedMin: Math.round(planned), runMin: Math.round(runMin), stopMin: Math.round(stopMin), offStdMin: Math.round(offMin), uptimePct: uptimePct(runMin, planned, offMin), target: Number(d ? d.target_eff : 85) };
+    return { machine: m.code, dept: m.dept, plannedMin: Math.round(planned), runMin: Math.round(runMin), stopMin: Math.round(stopMin), offStdMin: Math.round(offMin), uptimePct: uptimePct(runMin, planned, offMin), ...uptimeTarget(ctx, w.to, { machine: m.code, group: m.grp, dept: m.dept }) };
   });
-  const depts = [...new Set(rows.map((r) => r.dept))].map((k) => { const rs = rows.filter((r) => r.dept === k); const planned = rs.reduce((s, r) => s + r.plannedMin, 0), run = rs.reduce((s, r) => s + r.runMin, 0), off = rs.reduce((s, r) => s + r.offStdMin, 0), stop = rs.reduce((s, r) => s + r.stopMin, 0); const d: any = ctx.depts.get(k); return { dept: k, name: d ? d.name : k, target: Number(d ? d.target_eff : 85), machines: rs.length, plannedMin: planned, runMin: run, stopMin: stop, offStdMin: off, uptimePct: uptimePct(run, planned, off) }; });
+  const depts = [...new Set(rows.map((r) => r.dept))].map((k) => { const rs = rows.filter((r) => r.dept === k); const planned = rs.reduce((s, r) => s + r.plannedMin, 0), run = rs.reduce((s, r) => s + r.runMin, 0), off = rs.reduce((s, r) => s + r.offStdMin, 0), stop = rs.reduce((s, r) => s + r.stopMin, 0); const d: any = ctx.depts.get(k); return { dept: k, name: d ? d.name : k, ...uptimeTarget(ctx, w.to, { dept: k }), machines: rs.length, plannedMin: planned, runMin: run, stopMin: stop, offStdMin: off, uptimePct: uptimePct(run, planned, off) }; });
   const all = { plannedMin: rows.reduce((s, r) => s + r.plannedMin, 0), runMin: rows.reduce((s, r) => s + r.runMin, 0), offStdMin: rows.reduce((s, r) => s + r.offStdMin, 0) };
-  return { from: w.from, to: w.to, depts, machines: rows.sort((a, b) => a.uptimePct - b.uptimePct), total: { ...all, uptimePct: uptimePct(all.runMin, all.plannedMin, all.offStdMin) } };
+  return { from: w.from, to: w.to, depts, machines: rows.sort((a, b) => a.uptimePct - b.uptimePct), total: { ...all, uptimePct: uptimePct(all.runMin, all.plannedMin, all.offStdMin), ...uptimeTarget(ctx, w.to, dept ? { dept } : {}) } };
 }
 
 router.get("/uptime", view, async (req, res) => { try { res.json(await uptimeReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
@@ -79,7 +84,17 @@ export async function lostReport(ctx: Ctx, w: { lo: number; hi: number; from: st
 }
 router.get("/lost-time", view, async (req, res) => { try { res.json(await lostReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 
-// Rejects and rework: by day, department, machine, reason and stage, against the weekly cap and the knitting target.
+/** Metres and kg made by department, and rejects while running and at set-up. Metres with no weight are counted but give no kg. */
+export async function rejectSums(lo: number, hi: number, dept: string) {
+  const weighed = weightSql("j", "l", "pr"), p = [lo, hi, dept];
+  const [made, split] = await Promise.all([
+    query("SELECT m.dept, sum(o.metres)::float AS metres, coalesce(sum(o.metres) FILTER (WHERE " + weighed + " IS NOT NULL), 0)::float AS weighed, coalesce(sum(o.metres * " + weighed + "), 0)::float / 1000 AS kg FROM ax_output o JOIN ax_machines m ON m.code = o.machine LEFT JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) GROUP BY 1", p),
+    query("SELECT r.dept, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND NOT x.setup AND NOT x.noweight), 0)::float AS running, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND x.setup), 0)::float AS setup FROM ax_rejects r LEFT JOIN ax_jobs j ON j.id = r.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = r.product_code CROSS JOIN LATERAL (SELECT (j.id IS NOT NULL AND (greatest(j.setup_at, j.actual_start) IS NULL OR r.at < greatest(j.setup_at, j.actual_start))) AS setup, (r.product_code <> '' AND " + weighed + " IS NULL) AS noweight) x WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3) GROUP BY 1", p),
+  ]);
+  return { made, split };
+}
+
+// Rejects and rework: by day, department, machine, reason and stage, against the targets in Settings (percent by department, kg a week for each machine).
 // Reject % = running reject kg / kg made. Set-up rejects (before the job's set-up was signed off or it was started) and rework are shown apart.
 // Products with no weight a metre are left out of both sides, and the figure says how much of the metres it covers; under 60% it is not given.
 router.get("/rejects", view, async (req, res) => {
@@ -88,26 +103,30 @@ router.get("/rejects", view, async (req, res) => {
     const base = "FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3)"; const p = [w.lo, w.hi, dept];
     const monday = mondayOf(w.to), weekLo = new Date(monday + "T00:00:00+02:00").getTime(), weekHi = weekLo + 7 * 86400000;
     const weighed = weightSql("j", "l", "pr");
-    const [daily, byDept, byReason, byMachine, byStage, made, split, noWeight, week] = await Promise.all([
+    const [daily, byDept, byReason, byMachine, byStage, sums, noWeight, week] = await Promise.all([
       query("SELECT to_char(r.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 1", p),
       query("SELECT r.dept, sum(kg)::float AS kg, sum(metres)::float AS metres, count(*)::int AS n, sum(kg) FILTER (WHERE rework)::float AS \"reworkKg\" " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.reason, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.machine, sum(kg)::float AS kg, count(*)::int AS n " + base + " AND r.machine <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 15", p),
       query("SELECT r.stage, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1", p),
-      query("SELECT m.dept, sum(o.metres)::float AS metres, coalesce(sum(o.metres) FILTER (WHERE " + weighed + " IS NOT NULL), 0)::float AS weighed, coalesce(sum(o.metres * " + weighed + "), 0)::float / 1000 AS kg FROM ax_output o JOIN ax_machines m ON m.code = o.machine LEFT JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) GROUP BY 1", p),
-      query("SELECT r.dept, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND NOT x.setup AND NOT x.noweight), 0)::float AS running, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND x.setup), 0)::float AS setup FROM ax_rejects r LEFT JOIN ax_jobs j ON j.id = r.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = r.product_code CROSS JOIN LATERAL (SELECT (j.id IS NOT NULL AND (greatest(j.setup_at, j.actual_start) IS NULL OR r.at < greatest(j.setup_at, j.actual_start))) AS setup, (r.product_code <> '' AND " + weighed + " IS NULL) AS noweight) x WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3) GROUP BY 1", p),
+      rejectSums(w.lo, w.hi, dept),
       query("SELECT DISTINCT j.product_code AS code FROM ax_output o JOIN ax_machines m ON m.code = o.machine JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_order_lines l ON l.id = j.line_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND " + weighed + " IS NULL AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) ORDER BY 1 LIMIT 100", p),
       query("SELECT r.machine, r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at < to_timestamp($2/1000.0) AND r.machine <> '' AND ($3::text = '' OR r.dept = $3) GROUP BY 1, 2 ORDER BY 3 DESC", [weekLo, weekHi, dept]),
     ]);
-    const cap = settingNum(st, "rejectCapKgWeek", 10), knit = settingNum(st, "knitRejectTargetPct", 0.5);
+    const { made, split } = sums; const targets = await loadTargets();
+    const pctOf = (d?: string) => pickTarget(targets, "reject_pct", d ? { dept: d } : {}, w.to);
+    // the kg cap is for each machine: its own if it has one, else its group's, department's or the factory's
+    const machines = await query("SELECT code, grp, dept FROM ax_machines");
+    const capOf = (machine: string, d: string) => pickTarget(targets, "reject_kg_week", { machine, group: (machines.find((x: any) => x.code === machine) as any)?.grp, dept: d }, w.to)?.value ?? null;
+    const cap = pickTarget(targets, "reject_kg_week", dept ? { dept } : {}, w.to)?.value ?? null;
     const depts = [...new Set([...byDept.map((d: any) => d.dept), ...made.map((m: any) => m.dept)])].map((k) => {
       const d: any = byDept.find((x: any) => x.dept === k) || { kg: 0, metres: 0, n: 0, reworkKg: 0 }, m: any = made.find((x: any) => x.dept === k) || { metres: 0, weighed: 0, kg: 0 }, sp: any = split.find((x: any) => x.dept === k) || { running: 0, setup: 0 };
       const coverage = m.metres > 0 ? Math.round((m.weighed / m.metres) * 100) : 0;
-      return { dept: k, kg: r2(d.kg), n: d.n, reworkKg: r2(d.reworkKg || 0), runningKg: r2(sp.running), setupKg: r2(sp.setup), madeKg: r1(m.kg), madeM: r1(m.metres), coveragePct: coverage, pct: coverage >= 60 && m.kg > 0 ? rejectPct(sp.running, m.kg) : null, target: k === "knitting" ? knit : null };
+      return { dept: k, kg: r2(d.kg), n: d.n, reworkKg: r2(d.reworkKg || 0), runningKg: r2(sp.running), setupKg: r2(sp.setup), madeKg: r1(m.kg), madeM: r1(m.metres), coveragePct: coverage, pct: coverage >= 60 && m.kg > 0 ? rejectPct(sp.running, m.kg) : null, target: pctOf(k)?.value ?? null, targetEst: !!pctOf(k)?.est };
     }).sort((a, b) => b.kg - a.kg);
     res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage, byDept: depts, noWeight: noWeight.map((x: any) => x.code),
-      // the weekly cap (setting rejectCapKgWeek) is checked for each machine over Monday to Sunday; a department is over when any of its machines is
-      weekly: { capKg: cap, basis: "machine", from: monday, byMachine: week.map((x: any) => ({ machine: x.machine, dept: x.dept, kg: r2(x.kg), over: x.kg > cap })), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > cap).length, over: ms.some((x: any) => x.kg > cap) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + Number(d.kg), 0)) });
+      // the weekly kg target is checked for each machine over Monday to Sunday; a department is over when any of its machines is
+      weekly: { capKg: cap, basis: "machine", from: monday, byMachine: week.map((x: any) => { const c = capOf(x.machine, x.dept); return { machine: x.machine, dept: x.dept, kg: r2(x.kg), capKg: c, over: c !== null && x.kg > c }; }), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)).length, over: ms.some((x: any) => x.kg > (capOf(x.machine, x.dept) ?? Infinity)) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + Number(d.kg), 0)) });
   } catch (e) { fail(res, e); }
 });
 
@@ -136,23 +155,30 @@ router.get("/output", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-// Yarn waste: kg of waste written off (the waste ledger) by department, category and week, against the kg of yarn issued, and the target (setting yarnWasteTargetPct).
+/** Waste written off and yarn issued, by department and week (Monday), for a span. */
+export async function wasteRows(lo: number, hi: number, dept: string) {
+  const [rows, issued] = await Promise.all([
+    query("SELECT dept, category, to_char(date_trunc('week', at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3) GROUP BY 1, 2, 3", [lo, hi, dept]),
+    query("SELECT coalesce(nullif(j.dept, ''), m.dept, '') AS dept, to_char(date_trunc('week', t.at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, -sum(t.qty)::float AS kg FROM ax_mat_txns t LEFT JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_machines m ON m.code = t.machine WHERE t.kind IN ('issue','return') AND t.at >= to_timestamp($1/1000.0) AND t.at <= to_timestamp($2/1000.0) GROUP BY 1, 2", [lo, hi]),
+  ]);
+  return { rows, issued };
+}
+
+// Yarn waste: kg of waste written off (the waste ledger) by department, category and week, against the kg of yarn issued, and the target (Settings, Targets).
 // Weeks start on Monday. Yarn issued to a job counts for the job's department, else the machine's.
 router.get("/waste", view, async (req, res) => {
   try {
-    const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30); const target = settingNum(st, "yarnWasteTargetPct", 3);
-    const [rows, issued] = await Promise.all([
-      query("SELECT dept, category, to_char(date_trunc('week', at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3) GROUP BY 1, 2, 3", [w.lo, w.hi, dept]),
-      query("SELECT coalesce(nullif(j.dept, ''), m.dept, '') AS dept, to_char(date_trunc('week', t.at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, -sum(t.qty)::float AS kg FROM ax_mat_txns t LEFT JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_machines m ON m.code = t.machine WHERE t.kind IN ('issue','return') AND t.at >= to_timestamp($1/1000.0) AND t.at <= to_timestamp($2/1000.0) GROUP BY 1, 2", [w.lo, w.hi]),
-    ]);
+    const w = span(req.query); const dept = text(req.query.dept, 30); const targets = await loadTargets();
+    const t = pickTarget(targets, "waste_pct", dept ? { dept } : {}, w.to), target = t ? t.value : null;
+    const { rows, issued } = await wasteRows(w.lo, w.hi, dept);
     const iss = issued.filter((x: any) => !dept || x.dept === dept); const sum = (a: any[]) => a.reduce((s, x) => s + x.kg, 0);
     const pct = (k: number, i: number) => (i > 0 ? r1((k / i) * 100) : null);
     const group = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of rows) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
     const issBy = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of iss) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
     const dKg = group((x) => x.dept), dIss = issBy((x) => x.dept), wKg = group((x) => x.week), wIss = issBy((x) => x.week);
-    const depts = [...new Set([...dKg.keys(), ...dIss.keys()])].filter(Boolean).map((d) => ({ dept: d, kg: r2(dKg.get(d) || 0), issuedKg: r1(dIss.get(d) || 0), pct: pct(dKg.get(d) || 0, dIss.get(d) || 0), over: (dIss.get(d) || 0) > 0 && ((dKg.get(d) || 0) / (dIss.get(d) || 1)) * 100 > target })).sort((a, b) => b.kg - a.kg);
+    const depts = [...new Set([...dKg.keys(), ...dIss.keys()])].filter(Boolean).map((d) => { const own = pickTarget(targets, "waste_pct", { dept: d }, w.to)?.value ?? null, p = pct(dKg.get(d) || 0, dIss.get(d) || 0); return { dept: d, kg: r2(dKg.get(d) || 0), issuedKg: r1(dIss.get(d) || 0), pct: p, target: own, over: own !== null && p !== null && p > own }; }).sort((a, b) => b.kg - a.kg);
     const cat = group((x) => x.category || "No category");
-    res.json({ from: w.from, to: w.to, targetPct: target, targetEst: !!(st.yarnWasteTargetPct && st.yarnWasteTargetPct.est), totalKg: r2(sum(rows)), issuedKg: r1(sum(iss)), pct: pct(sum(rows), sum(iss)),
+    res.json({ from: w.from, to: w.to, targetPct: target, targetEst: !!t?.est, totalKg: r2(sum(rows)), issuedKg: r1(sum(iss)), pct: pct(sum(rows), sum(iss)),
       byDept: depts, byCategory: [...cat.entries()].map(([category, kg]) => ({ category, kg: r2(kg) })).sort((a, b) => b.kg - a.kg),
       byWeek: [...new Set([...wKg.keys(), ...wIss.keys()])].sort().map((k) => ({ week: k, kg: r2(wKg.get(k) || 0), issuedKg: r1(wIss.get(k) || 0), pct: pct(wKg.get(k) || 0, wIss.get(k) || 0) })),
       matrix: rows.map((x: any) => ({ dept: x.dept, category: x.category || "No category", week: x.week, kg: r2(x.kg) })),
@@ -225,14 +251,13 @@ router.get("/value", seesMoney, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- home and the factory floor screens
-const TV_AMBER_STOP_MIN = 10, TV_RED_STOP_MIN = 30;
 const mins = (since: unknown) => since ? Math.max(0, Math.round((Date.now() - new Date(since as string).getTime()) / 60000)) : 0;
 
-/** Green, amber or red for a machine tile, with the words for it. Rules: stopped past 30 minutes, down, or a job that will be late is red; a stop of 10 minutes, a head stop, a paused job or a job at risk is amber. */
-export function tileColour(t: any, risk: string): { colour: "green" | "amber" | "red" | "grey"; why: string } {
+/** Green, amber or red for a machine tile, with the words for it. Rules: stopped past the red line (Settings, Targets), down, or a job that will be late is red; any other stop, a head stop, a paused job or a job at risk is amber. */
+export function tileColour(t: any, risk: string, redAfter: number | null): { colour: "green" | "amber" | "red" | "grey"; why: string } {
   if (t.state === "down") return { colour: "red", why: "Machine down" };
   const stop = (t.stops || []).find((s: any) => s.scope === "machine");
-  if (stop) { const m = mins(stop.startedAt); return m >= TV_RED_STOP_MIN ? { colour: "red", why: "Stopped " + m + " min: " + stop.reason } : { colour: m >= TV_AMBER_STOP_MIN ? "amber" : "amber", why: "Stopped: " + stop.reason }; }
+  if (stop) { const m = mins(stop.startedAt); return redAfter !== null && m >= redAfter ? { colour: "red", why: "Stopped " + m + " min: " + stop.reason } : { colour: "amber", why: "Stopped: " + stop.reason }; }
   if ((t.stops || []).length) return { colour: "amber", why: "Head stopped: " + t.stops[0].reason };
   if (t.state === "running") return risk === "late" ? { colour: "red", why: "Will finish late" } : risk === "at_risk" ? { colour: "amber", why: "At risk of finishing late" } : { colour: "green", why: "Running on track" };
   if (t.state === "paused") return { colour: "amber", why: "Job paused" };
@@ -248,11 +273,11 @@ router.get("/tv", view, async (req, res) => {
     const risk = new Map(jobs.map((j: any) => [j.id, jobOut(j, pack, buf).risk]));
     const today = new Date(); const w = { lo: new Date(saToday() + "T00:00:00+02:00").getTime(), hi: Date.now(), from: saToday(), to: saToday(), days: 1 };
     const [up, metres, rej] = await Promise.all([uptimeReport(ctx, w, dept), query("SELECT coalesce(sum(o.metres),0)::float AS m FROM ax_output o JOIN ax_machines m ON m.code = o.machine WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND ($2::text = '' OR m.dept = $2)", [w.lo, dept]), query("SELECT coalesce(sum(kg),0)::float AS kg FROM ax_rejects WHERE at >= to_timestamp($1/1000.0) AND ($2::text = '' OR dept = $2)", [w.lo, dept])]);
-    const tiles2 = t.map((x: any) => { const j = x.running.find((r: any) => r.status === "running") || x.running[0]; const rk = j ? (risk.get(j.id) as string) || "no_date" : "no_date"; const c = tileColour(x, rk); const stop = (x.stops || []).find((s: any) => s.scope === "machine") || (x.stops || [])[0];
+    const tiles2 = t.map((x: any) => { const j = x.running.find((r: any) => r.status === "running") || x.running[0]; const rk = j ? (risk.get(j.id) as string) || "no_date" : "no_date"; const sm = pickTarget(ctx.targets, "stop_min", { machine: x.code, dept: x.dept }, saToday()); const c = tileColour(x, rk, sm ? sm.warn ?? sm.value : null); const stop = (x.stops || []).find((s: any) => s.scope === "machine") || (x.stops || [])[0];
       return { code: x.code, name: x.name, dept: x.dept, heads: x.heads, state: x.state, colour: c.colour, why: c.why, jobs: x.running.map((r: any) => ({ no: r.no, productCode: r.productCode, customer: r.customer, metres: Number(r.metres), producedM: r1(Number(r.producedM)), pct: Number(r.metres) ? Math.min(100, Math.round((Number(r.producedM) / Number(r.metres)) * 100)) : 0, plannedEnd: r.plannedEnd, due: r.due, status: r.status, operator: r.operator, lane: r.lane, heads: r.heads })), risk: rk,
         stop: stop ? { reason: stop.reason, minutes: mins(stop.startedAt), scope: stop.scope } : null, next: x.next.slice(0, 1).map((n: any) => ({ no: n.no, productCode: n.productCode })) }; });
     const c = (k: string) => tiles2.filter((x) => x.colour === k).length;
-    res.json({ now: today.toISOString(), dept, kpis: { green: c("green"), amber: c("amber"), red: c("red"), grey: c("grey"), running: tiles2.filter((x) => x.state === "running").length, metresToday: r1(metres[0].m), rejectKgToday: r2(rej[0].kg), uptimeToday: up.total.uptimePct, target: up.depts[0] ? up.depts[0].target : 85 }, machines: tiles2 });
+    res.json({ now: today.toISOString(), dept, kpis: { green: c("green"), amber: c("amber"), red: c("red"), grey: c("grey"), running: tiles2.filter((x) => x.state === "running").length, metresToday: r1(metres[0].m), rejectKgToday: r2(rej[0].kg), uptimeToday: up.total.uptimePct, target: up.total.target, warn: up.total.warn }, machines: tiles2 });
   } catch (e) { fail(res, e); }
 });
 
@@ -278,7 +303,7 @@ router.get("/home", view, async (_req, res) => {
     res.json({ today: saToday(),
       orders: { total: orders[0].total, jobsOpen: out.length, unplanned: out.filter((j) => j.status === "queued").length, late: late.length, atRisk: risky.length },
       machines: { total: t.length, running: t.filter((m: any) => m.state === "running").length, stopped: t.filter((m: any) => m.state === "stopped").length, paused: t.filter((m: any) => m.state === "paused").length, down: t.filter((m: any) => m.state === "down").length, idle: t.filter((m: any) => m.state === "idle").length },
-      uptime: { pct: up.total.uptimePct, target: 85, depts: up.depts.map((d) => ({ dept: d.dept, name: d.name, pct: d.uptimePct, target: d.target })) },
+      uptime: { pct: up.total.uptimePct, target: up.total.target, warn: up.total.warn, depts: up.depts.map((d) => ({ dept: d.dept, name: d.name, pct: d.uptimePct, target: d.target })) },
       lost: { minutes: lost.totalMin, cost: lost.totalCost, top: lost.pareto.slice(0, 3) },
       rejects: { kgWeek: r2(rej[0].kg), entries: rej[0].n }, packedToday: { metres: r1(packed[0].m), units: packed[0].units }, finished: fin[0], rawBelowMin: low[0].n, drafts,
       attention: { late: late.slice(0, 6).map((j) => ({ no: j.no, orderNo: j.orderNo, customer: j.customer, product: j.productCode, due: j.due, machine: j.machine, plannedEnd: j.plannedEnd })), stops: longStops.map((s: any) => ({ machine: s.machine, reason: s.reason, minutes: mins(s.started_at) })).filter((s: any) => s.minutes >= 10) } });

@@ -26,7 +26,7 @@ export default function Stock() {
         const onHandKg = rows.reduce((a, r) => a + (r.onHand || 0), 0); const noUse = rows.filter((r) => r.state === "no_use").length;
         const tot = d.fin?.totals; const prods: any[] = d.fin?.byProduct || []; const below = prods.filter((p) => p.state === "below" || (p.min !== null && p.min !== undefined && p.onHandM < p.min));
         const slow = prods.filter((p) => p.slow).sort((a, b) => b.ageDays - a.ageDays); const oldest = [...prods].sort((a, b) => (b.ageDays || 0) - (a.ageDays || 0))[0];
-        const wTarget = d.lk?.settings?.yarnWasteTargetPct?.value ?? null; const wasteKg = d.waste?.loggedKg; const issued = d.waste?.issuedKg;
+        const wTarget: number | null = d.lk?.targets?.[""]?.waste_pct?.value ?? null; const wasteKg = d.waste?.loggedKg; const issued = d.waste?.issuedKg;
         const wastePct = issued > 0 && wasteKg !== undefined ? (wasteKg / issued) * 100 : null;
         const sentThisWeek = (d.disp || []).filter((x: any) => saDayOf(x.createdAt) >= weekAgo);
         const toShip = (d.ready || []).filter((o: any) => o.readyM - o.dispatchedM > 0); const shipLate = toShip.filter((o: any) => o.due && dayText(o.due) < today);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { rateFromStopwatch } from "@workspace/production-calc/antex";
-import { send, fmtDay, fmtM, usePoll } from "../shared";
+import { send, fmtDay, fmtM, usePoll, fmtNum } from "../shared";
 import { tabletApi as axApi } from "./offline"; // writes wait in the offline queue when there is no signal
 import BreakdownView, { BreakdownPanel } from "../care/BreakdownView";
 import type { Lookups } from "../types";
@@ -61,6 +61,7 @@ export default function MachineScreen({ code, lookups, onHome }: { code: string;
           <div className="shrink-0 text-right"><div className="text-xs font-semibold tracking-wider text-gray-500">{t("METRES TODAY").toUpperCase()}</div><div className="text-5xl font-black tabular-nums">{fmtM(tile.metresToday || 0).replace(/ ?m$/, "")}</div></div>
         </div>
         {job && <div className="mt-3"><div className="h-3 overflow-hidden rounded bg-gray-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-green-600" style={{ width: pct + "%" }} /></div><div className="mt-1 flex justify-between text-sm text-gray-600"><span>{fmtM(job.producedM)} / {fmtM(job.metres)}</span><span>{t("Due")} {fmtDay(job.due)}</span></div></div>}
+        {tile.rejects && (tile.rejects.capKg !== null || tile.rejects.targetPct !== null) && <div className="mt-2 text-base text-gray-600">{t("Rejects this week")}: <b className={tile.rejects.capKg !== null && tile.rejects.weekKg > tile.rejects.capKg ? "text-red-700" : "text-gray-900"}>{fmtNum(tile.rejects.weekKg, 1)}{tile.rejects.capKg !== null ? " / " + tile.rejects.capKg : ""} kg</b>{tile.rejects.targetPct !== null ? ". " + t("Reject target") + " " + fmtNum(tile.rejects.targetPct, Number.isInteger(tile.rejects.targetPct) ? 0 : 1) + "%" : ""}</div>}
       </div>
       {tile.breakdown && <div className="mb-3"><BreakdownPanel tile={tile} now={now} done={reload} /></div>}
       {machineStop && !tile.breakdown && <div className="mb-3"><StopClock stop={machineStop} now={now} label={t("Machine is running again")} reload={reload} /></div>}

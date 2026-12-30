@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -79,7 +79,7 @@ test("planned stops move work, running hours count once", () => {
   assert.equal(serviceState(95, 100), "soon"); assert.equal(serviceState(100, 100), "overdue"); assert.equal(serviceState(10, 100), "ok");
 });
 
-import { daysOfCover, metreCost, marginPct, deliveryScore } from "../src/antex";
+import { daysOfCover, metreCost, marginPct, deliveryScore, weekStats } from "../src/antex";
 test("materials and costing", () => {
   assert.equal(daysOfCover(100, 25), 4); assert.equal(daysOfCover(-5, 10), 0); assert.equal(daysOfCover(100, 0), null);
   // 2 kg per 100 m at R80 a kg with a 5% allowance is R1.68 a metre; a metre takes 0.25 minutes at R3.342
@@ -208,4 +208,32 @@ test("day and night shift reports split the day with nothing counted twice", () 
   assert.equal(all.from.getTime(), d.from.getTime()); assert.equal(all.to.getTime(), n.to.getTime());
   assert.equal(all.to.getTime() - all.from.getTime(), 86400000);
   assert.equal(shiftWindow("2026-06-01", cal, "night").from.toISOString(), "2026-06-01T17:00:00.000Z");   // one shift from 07:00: night is from 19:00
+});
+
+test("the closest target that had started by that day wins", () => {
+  const row = (scope: string, key: string, value: number | null, from: string) => ({ kind: "reject_pct", scope, key, value, warn: null, from, est: true });
+  const rows = [row("factory", "", 2, "2000-01-01"), row("dept", "knitting", 0.5, "2000-01-01"), row("dept", "knitting", 0.8, "2026-06-01"), row("machine", "KM1", 1.5, "2026-03-01"), row("machine", "KM1", null, "2026-07-01")];
+  const at = (day: string, machine?: string, dept = "knitting") => pickTarget(rows, "reject_pct", { machine, dept }, day)?.value ?? null;
+  assert.equal(at("2026-05-31"), 0.5);            // last month keeps last month's target
+  assert.equal(at("2026-06-01"), 0.8);
+  assert.equal(at("2026-04-01", "KM1"), 1.5);     // the machine's own
+  assert.equal(at("2026-02-01", "KM1"), 0.5);     // not started yet: the department's
+  assert.equal(at("2026-07-02", "KM1"), 0.8);     // taken off again: back to the department's
+  assert.equal(at("2026-07-02", undefined, "weaving"), 2);
+  assert.equal(pickTarget(rows, "waste_pct", {}, "2026-07-02"), null);
+});
+
+test("good, amber or red against a target", () => {
+  const up = { value: 85, warn: 75 }, rej = { value: 0.5, warn: null };
+  assert.deepEqual([90, 80, 70].map((x) => judge(x, up, true)), ["good", "warn", "bad"]);
+  assert.deepEqual([0.4, 0.6].map((x) => judge(x, rej, false)), ["good", "bad"]);
+  assert.equal(judge(null, up, true), null);
+  assert.equal(judge(50, null, true), null);
+});
+
+
+test("what was really done: the middle week and the best quarter, the right way up", () => {
+  assert.deepEqual(weekStats([60, null, 80, 70, 90], true), { n: 4, middle: 75, best: 90 }); // higher is better: the best quarter of 4 weeks is the best week
+  assert.deepEqual(weekStats([0.9, 0.4, 0.6, 0.5, 0.7, 0.8, 1.2, 0.3], false), { n: 8, middle: 0.65, best: 0.4 }); // lower is better
+  assert.deepEqual(weekStats([null, null], true), { n: 0, middle: null, best: null });
 });

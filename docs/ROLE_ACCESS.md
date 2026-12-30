@@ -284,6 +284,9 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /shift/huddle | view | x | x | x | x | x | x | x | x | x | x |
 | GET /shift/reports | view | x | x | x | x | x | x | x | x | x | x |
 | POST /shift/reports | edit | x |  | x | x | x |  |  |  |  |  |
+| GET /targets/ | view | x | x | x | x | x | x | x | x | x | x |
+| PUT /targets/ | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /targets/actuals | view | x | x | x | x | x | x | x | x | x | x |
 | GET /units | view | x | x | x | x | x | x | x | x | x | x |
 | POST /units/:id/allocate | stock | x |  | x | x | x | x | x |  |  |  |
 | POST /units/:id/move | stock | x |  | x | x | x | x | x |  |  |  |

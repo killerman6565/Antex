@@ -140,6 +140,8 @@ Done (30 December): sign-in was switched on against a stand-in for Clerk (our ow
 **Trap:** last month's report must keep last month's target.
 **Proven when:** change knitting's reject target once, and the tablet, report, dashboard and Home all show it. A search finds no target typed into a page.
 
+Done (30 December): all targets live in one table (`ax_targets`), edited on Settings, Targets (in Basic mode), with the record of the last 4, 8 and 12 weeks beside them, a best quarter button, and the two-targets-disagree sentence. `pickTarget` and `judge` are in production-calc with tests. Reports, dashboards, Home, the wall screen and the tablet read them; a changed target counts from today, so earlier periods keep theirs. The yarn waste report is now a Basic report. `check-targets.mjs` (20 checks) is in the gate. Not proved: the starting figures are not agreed with Antex (all marked est.); the Zulu and Sesotho tablet words are unchecked; the yarn waste record is only as good as the waste weighed, and the sample data has more waste than issued in some weeks (E1).
+
 ### B2. Yarn balance (M)
 **Why:** F26, F28. The proposal promises "issued less used" at the end of a run. Design 2.
 **Do:** At finish, the tablet asks the setter to weigh what is left and return it. Reports, Yarn waste shows the balance by department, job and material, in kg and rand, with "not explained" first. `reports.ts` waste and `materials.ts` waste become one.

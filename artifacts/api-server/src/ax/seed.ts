@@ -1,3 +1,5 @@
+import { TARGET_KINDS } from "@workspace/production-calc/antex";
+import { settings, settingNum } from "./util";
 import { getPool, query } from "../lib/pg";
 import { logger } from "../lib/logger";
 import { DEPARTMENTS, MACHINES, ROUTES, PACKAGING, STOP_REASONS, REJECT_REASONS, WASTE_CATEGORIES, CHECKLIST_RULES, SETTINGS } from "./defaults";
@@ -13,6 +15,27 @@ import { seedInspectionPlans } from "./qualityData";
 
 const PACK_BY_FAMILY: Record<string, string> = { BC: "spool", BE: "spool", SC: "spool", BS: "spool", DE: "bag", WT: "roll", WE: "roll", SH: "roll", SM: "roll", KT: "roll", RH: "roll", KC: "roll" };
 const chunks = <T,>(a: T[], n: number): T[][] => { const out: T[][] = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
+
+/**
+ * Starting targets, each marked est. and not agreed with Antex. Only for a figure that has no row at all, so nothing typed in Settings is ever overwritten.
+ * A figure that was already set under the old settings (or a department's old uptime target) keeps that number.
+ */
+export async function seedTargets(): Promise<number> {
+  const st = await settings(); const old = (k: string, d: number) => settingNum(st, k, d);
+  const rows: [string, string, string, number, number | null][] = [];
+  for (const [kind, t] of Object.entries(TARGET_KINDS)) if (t.value !== null) rows.push([kind, "factory", "", t.value, t.warn]);
+  const set = (kind: string, value: number) => { const r = rows.find((x) => x[0] === kind && x[1] === "factory"); if (r) r[3] = value; };
+  set("reject_kg_week", old("rejectCapKgWeek", 10)); set("waste_pct", old("yarnWasteTargetPct", 3));
+  rows.push(["reject_pct", "dept", "knitting", old("knitRejectTargetPct", 0.5), null]);
+  for (const d of await query("SELECT key, target_eff::float AS t FROM ax_departments WHERE target_eff > 0")) rows.push(["uptime_pct", "dept", d.key, d.t, Math.min(75, d.t)]);
+  let n = 0;
+  for (const [kind, scope, key, value, warn] of rows) {
+    const r = await query(`INSERT INTO ax_targets (kind, scope, scope_key, value, warn, basis, est, from_day, set_by) SELECT $1,$2,$3,$4,$5,'Starting figure, not yet agreed with Antex',TRUE,'2000-01-01','start-up'
+      WHERE NOT EXISTS (SELECT 1 FROM ax_targets WHERE kind = $1 AND scope = $2 AND scope_key = $3) RETURNING id`, [kind, scope, key, value, warn]);
+    n += r.length;
+  }
+  return n;
+}
 
 export async function seedMasters(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
@@ -80,6 +103,7 @@ export async function seedMasters(): Promise<Record<string, number>> {
   out.people = n;
 
   out.inspectionPlans = await seedInspectionPlans(); // only when the plan is empty
+  out.targets = await seedTargets();
 
   logger.info(out, "Antex masters checked");
   return out;

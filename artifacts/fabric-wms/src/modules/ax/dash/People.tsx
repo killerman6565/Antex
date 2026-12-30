@@ -1,4 +1,4 @@
-import { todaySA, useLookups } from "../shared";
+import { todaySA, useLookups, toneFor } from "../shared";
 import { HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type InsightItem } from "./kit";
 
@@ -17,7 +17,7 @@ export default function People() {
       {(d) => {
         const today = todaySA();
         const ppl: any[] = (d.att?.people || []).filter((p: any) => p.marked > 0); const everyone: any[] = d.att?.people || [];
-        const here = ppl.reduce((a, p) => a + p.here, 0); const marked = ppl.reduce((a, p) => a + p.marked, 0); const rate = marked ? (here / marked) * 100 : null;
+        const here = ppl.reduce((a, p) => a + p.here, 0); const marked = ppl.reduce((a, p) => a + p.marked, 0); const rate = marked ? (here / marked) * 100 : null; const attTarget = d.att?.target ?? null;
         const late = ppl.reduce((a, p) => a + p.late, 0); const absent = ppl.reduce((a, p) => a + p.absent, 0); const sick = ppl.reduce((a, p) => a + p.sick, 0);
         const label = (p: any) => (p.name ? p.name + " (" + p.clock + ")" : p.clock);
         const worstAbs = [...ppl].filter((p) => p.absent + p.sick > 0).sort((a, b) => b.absent + b.sick - (a.absent + a.sick)).slice(0, 6);
@@ -35,7 +35,7 @@ export default function People() {
         if (zero.length) insights.push({ tone: "bad", text: `No operator can work alone on ${zero.slice(0, 3).map((c) => c.name).join(", ")}${zero.length > 3 ? " and more" : ""}.`, href: "/people" });
         const one = thin.filter((c) => c.can === 1);
         if (one.length) insights.push({ tone: "warn", text: `${one.slice(0, 3).map((c) => c.name + " (" + c.names[0] + ")").join(", ")} depend on one trained operator each.`, href: "/people" });
-        if (rate !== null) insights.push({ tone: rate >= 95 ? "good" : rate >= 90 ? "warn" : "bad", text: `Attendance is ${pct(rate, 1)} over 30 days: ${plural(absent, "absence")}, ${plural(sick, "sick day")} and ${plural(late, "late arrival")}.`, href: "/people" });
+        if (rate !== null) insights.push({ tone: toneFor(rate, attTarget) ?? "info", text: `Attendance is ${pct(rate, 1)} over 30 days: ${plural(absent, "absence")}, ${plural(sick, "sick day")} and ${plural(late, "late arrival")}.`, href: "/people" });
         if (worstAbs[0]) insights.push({ tone: worstAbs[0].absent + worstAbs[0].sick >= 3 ? "warn" : "info", text: `${label(worstAbs[0])} has missed the most days: ${worstAbs[0].absent} absent and ${worstAbs[0].sick} sick.`, href: "/people" });
         if (mostLate && mostLate.late >= 3) insights.push({ tone: "warn", text: `${label(mostLate)} was late ${mostLate.late} times in 30 days.`, href: "/people" });
         if (none.length) insights.push({ tone: "warn", text: `${plural(none.length, "operator")} with no skills recorded, for example ${none.slice(0, 3).map(label).join(", ")}.`, href: "/people" });
@@ -44,7 +44,7 @@ export default function People() {
         else if (actions.length) insights.push({ tone: "info", text: `${plural(actions.length, "huddle action")} open, none overdue.`, href: "/shift" });
         if (idx >= 0 && d.ros && !onToday.length) insights.push({ tone: "info", text: "Nobody is rostered on a shift today.", href: "/roster" });
 
-        const attRows = [...ppl].sort((a, b) => a.pct - b.pct).slice(0, 8).map((p) => ({ label: label(p), value: p.pct, text: pct(p.pct, 0) + (p.absent + p.sick ? ", " + (p.absent + p.sick) + " off" : ""), colour: p.pct >= 95 ? "#006600" : p.pct >= 90 ? "#d97706" : "#CC0000" }));
+        const attRows = [...ppl].sort((a, b) => a.pct - b.pct).slice(0, 8).map((p) => ({ label: label(p), value: p.pct, text: pct(p.pct, 0) + (p.absent + p.sick ? ", " + (p.absent + p.sick) + " off" : ""), colour: { good: "#006600", warn: "#d97706", bad: "#CC0000" }[toneFor(p.pct, attTarget) ?? "good"] }));
         const covRows = cov.map((c) => ({ label: c.name, value: c.can, text: c.can + " trained", colour: c.can >= 3 ? "#006600" : c.can === 2 ? "#d97706" : "#CC0000", sub: c.dept ? deptName(c.dept) : undefined }));
 
         return (
@@ -52,7 +52,7 @@ export default function People() {
             <KpiGrid cols={6}>
               {d.att && <Kpi label="Headcount" value={everyone.length} sub={ppl.length + " with attendance marked"} href="/people" />}
               {d.ros && idx >= 0 && <Kpi label="On shift today" value={onToday.length} sub={["Day A", "Day B", "Night"].map((s) => s + " " + shiftCount(s)).join(", ")} href="/roster" />}
-              {rate !== null && <Kpi label="Attendance, 30 days" value={pct(rate, 1)} tone={rate >= 95 ? "good" : rate >= 90 ? "warn" : "bad"} target="95%" href="/people" />}
+              {rate !== null && <Kpi label="Attendance, 30 days" value={pct(rate, 1)} tone={toneFor(rate, attTarget)} target={attTarget ? attTarget.value + "%" : undefined} href="/people" />}
               {rate !== null && <Kpi label="Late and absent" value={late + " / " + (absent + sick)} sub={late + " late, " + absent + " absent, " + sick + " sick"} tone={absent + sick + late ? "warn" : "good"} href="/people" />}
               {d.sk && <Kpi label="Skills at risk" value={thin.length} sub={plural(cov.length, "machine group") + " checked"} tone={zero.length ? "bad" : thin.length ? "warn" : "good"} href="/people" />}
               {d.sk && <Kpi label="No skills recorded" value={none.length} sub={"of " + plural(skPeople.length, "operator")} tone={none.length ? "warn" : "good"} href="/people" />}
@@ -62,7 +62,7 @@ export default function People() {
 
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="Lowest attendance" sub="Share of marked days the person was here, last 30 days.">
-                {attRows.length ? <HBars rows={attRows} max={100} marker={95} markerLabel="95%" labelW={140} /> : <p className="py-6 text-center text-sm text-gray-500">No attendance recorded yet.</p>}
+                {attRows.length ? <HBars rows={attRows} max={100} marker={attTarget?.value} markerLabel={attTarget ? attTarget.value + "%" : undefined} labelW={140} /> : <p className="py-6 text-center text-sm text-gray-500">No attendance recorded yet.</p>}
               </Panel>
               <Panel title="Skills coverage" sub="Operators who can work alone (level 2 or higher) per machine group. Aim for three or more.">
                 {covRows.length ? <HBars rows={covRows} max={Math.max(5, ...covRows.map((r) => r.value))} labelW={160} /> : <p className="py-6 text-center text-sm text-gray-500">No skills recorded yet.</p>}

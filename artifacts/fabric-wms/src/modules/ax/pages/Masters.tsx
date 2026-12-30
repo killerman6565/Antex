@@ -9,10 +9,11 @@ import WorkingTime from "../masters/working";
 import { Checklists, Customers, People } from "../masters/people";
 import { Admin, Settings } from "../masters/settings";
 import Logins from "../masters/logins";
+import Targets from "../masters/targets";
 import { useMode } from "../mode";
 
 // Masters (administrators): the lists everything else is built on. One tab each, as links (/masters/<tab>).
-const TABS = [["products", "Products"], ["machines", "Machines"], ["working", "Working time"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["settings", "General"], ["logins", "Sign-ins"], ["admin", "Admin"]] as const;
+const TABS = [["products", "Products"], ["machines", "Machines"], ["working", "Working time"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["targets", "Targets"], ["settings", "General"], ["logins", "Sign-ins"], ["admin", "Admin"]] as const;
 
 // Basic mode keeps the tabs used every week; the rest (departments, routes, packaging, reasons, checklists, admin) show in advanced mode.
 const RARE = ["departments", "routes", "packaging", "reasons", "checklists", "admin"];
@@ -40,6 +41,7 @@ export default function Masters({ tab }: { tab?: string }) {
           {tab === "checklists" && <Checklists lk={lk} />}
           {tab === "settings" && <Settings lk={lk} reloadLk={reload} />}
           {tab === "logins" && <Logins lk={lk} />}
+          {tab === "targets" && <Targets />}
         </>
       )}
     </AdminOnly>

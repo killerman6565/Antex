@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { fmtDay, fmtNum, saDayOf, todaySA } from "../shared";
+import { fmtDay, fmtNum, saDayOf, targetOf, todaySA, toneFor, useLookups } from "../shared";
 import { HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type InsightItem } from "./kit";
 
@@ -16,10 +16,13 @@ const addDays = (day: string, n: number) => { const d = new Date(day + "T00:00:0
 /** Working days between two dates (start included, end excluded) for a department that works workDays days from Monday. */
 const workingDays = (from: string, to: string, workDays: number) => { let n = 0; for (let d = from; d < to; d = addDays(d, 1)) { const w = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7; if (w < workDays) n++; } return n; };
 const hours = (min: number) => min / 60;
-const loadTone = (p: number) => (p > 100 ? "bad" : p >= 85 ? "warn" : "good") as "good" | "warn" | "bad";
 const LOAD_COLOUR = { good: "#006600", warn: "#d97706", bad: "#CC0000" };
 
 export default function Planning() {
+  const { lookups } = useLookups();
+  // Settings, Targets: how full is too full
+  const full_ = targetOf(lookups, "load_pct"); const fullAt = full_?.value ?? null, overAt = full_?.warn ?? 100;
+  const loadTone = (p: number) => toneFor(p, full_, false) ?? (p > overAt ? "bad" : "good");
   return (
     <DashPage title="Planning dashboard" sub="How full each department is over the next 2 weeks, and what needs planning attention." load={load}>
       {(b) => {
@@ -57,8 +60,8 @@ export default function Planning() {
         const busiest = [...perMachine].filter((x) => x.jobs).sort((a, b) => b.min - a.min); const idle = perMachine.filter((x) => !x.jobs);
 
         const ins: InsightItem[] = [];
-        depts.filter((x) => x.load !== null && x.load > 100).forEach((x) => ins.push({ tone: "bad", text: `${x.name} is overbooked: ${fmtNum(hours(x.bookedMin), 0)} hours booked against ${fmtNum(hours(x.availMin), 0)} available (${pct(x.load, 0)}).`, href: "/planning?dept=" + x.key }));
-        depts.filter((x) => x.load !== null && x.load >= 85 && x.load <= 100).forEach((x) => ins.push({ tone: "warn", text: `${x.name} is nearly full at ${pct(x.load, 0)} of its next 2 weeks.`, href: "/planning?dept=" + x.key }));
+        depts.filter((x) => x.load !== null && x.load > overAt).forEach((x) => ins.push({ tone: "bad", text: `${x.name} is overbooked: ${fmtNum(hours(x.bookedMin), 0)} hours booked against ${fmtNum(hours(x.availMin), 0)} available (${pct(x.load, 0)}).`, href: "/planning?dept=" + x.key }));
+        depts.filter((x) => x.load !== null && fullAt !== null && x.load >= fullAt && x.load <= overAt).forEach((x) => ins.push({ tone: "warn", text: `${x.name} is nearly full at ${pct(x.load, 0)} of its next 2 weeks.`, href: "/planning?dept=" + x.key }));
         if (pastDue.length) ins.push({ tone: "bad", text: `${plural(pastDue.length, "job")} planned to finish after the order due date. ${pastDue[0].no} on ${pastDue[0].machine} ends ${fmtDay(pastDue[0].plannedEnd)} against a due date of ${fmtDay(pastDue[0].due + "T12:00:00")}.`, href: "/planning" });
         else if (jobs.length) ins.push({ tone: "good", text: "Every planned job finishes on or before its order due date.", href: "/planning" });
         if (queue.length) ins.push({ tone: queue.length >= 10 ? "bad" : "warn", text: `${plural(queue.length, "job")} not planned onto a machine yet` + (queue[0].dept && cal[queue[0].dept] ? `, ${plural(queue.filter((j) => j.dept === queue[0].dept).length, "job")} of them in ${cal[queue[0].dept].name}.` : "."), href: "/planning" });

@@ -10,7 +10,7 @@ const POLL_MS = 20_000, PAGE_MS = 15_000, TILE_MIN_W = 300, TILE_H = 200, HIDE_M
 type Colour = "green" | "amber" | "red" | "grey";
 type TvJob = { no: string; productCode: string; customer: string; metres: number; producedM: number; pct: number; status: string };
 type TvMachine = { code: string; name: string; dept: string; heads: number; state: string; colour: Colour; why: string; jobs: TvJob[]; risk: string; stop: { reason: string; minutes: number; scope: string } | null; next: { no: string; productCode: string }[] };
-type TvData = { now: string; kpis: { running: number; metresToday: number; uptimeToday: number; target: number }; machines: TvMachine[] };
+type TvData = { now: string; kpis: { running: number; metresToday: number; uptimeToday: number; target: number | null }; machines: TvMachine[] };
 
 const COL: Record<Colour, { bar: string; icon: string }> = { green: { bar: "#22c55e", icon: "●" }, amber: { bar: "#f59e0b", icon: "▲" }, red: { bar: "#ef4444", icon: "■" }, grey: { bar: "#6b7280", icon: "○" } };
 const ORDER: Record<Colour, number> = { red: 0, amber: 1, green: 2, grey: 3 };
@@ -72,7 +72,7 @@ export default function Tv({ dept }: { dept: string }) {
 
   const th = dark ? { bg: "#0b0f14", panel: "#151b23", text: "#f3f4f6", sub: "#9ca3af", line: "#2a323d" } : { bg: "#f3f4f6", panel: "#ffffff", text: "#111827", sub: "#4b5563", line: "#d1d5db" };
   const k = data?.kpis; const count = (f: (m: TvMachine) => boolean) => machines.filter(f).length;
-  const stale = fails >= 2; const meets = k && k.uptimeToday >= k.target;
+  const stale = fails >= 2; const judged = !!k && k.target !== null && k.target !== undefined; const meets = judged && k!.uptimeToday >= k!.target!;
   const toggleFs = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); };
 
   return (
@@ -80,7 +80,7 @@ export default function Tv({ dept }: { dept: string }) {
       <header style={{ background: th.panel, borderBottom: "2px solid " + th.line }} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
         <AntexLogo height={44} colour={th.text} /><div><div style={{ color: th.sub }} className="text-lg">Department</div><div className="text-3xl font-bold">{dept ? deptName(dept) : "All departments"}</div></div>
         <Kpi th={th} label="Metres today" value={k ? fmtM(k.metresToday) : "..."} />
-        <Kpi th={th} label={"Uptime, target " + (k ? k.target : 85) + "%"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={k ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={k ? (meets ? "▲ " : "▼ ") : ""} />
+        <Kpi th={th} label={judged ? "Uptime, target " + k!.target + "%" : "Uptime"} value={k ? fmtNum(k.uptimeToday, 0) + "%" : "..."} colour={judged ? (meets ? "#22c55e" : "#f59e0b") : undefined} icon={judged ? (meets ? "▲ " : "▼ ") : ""} />
         <Kpi th={th} label="Running" value={String(count((m) => m.state === "running"))} colour="#22c55e" />
         <Kpi th={th} label="Stopped" value={String(count((m) => m.state === "stopped"))} colour="#f59e0b" />
         <Kpi th={th} label="Down" value={String(count((m) => m.state === "down"))} colour="#ef4444" />

@@ -2,7 +2,8 @@ import { useMoney } from "../money";
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Card, Notice, Table } from "@/components/erp";
-import { Stat, axApi, send, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR } from "../shared";
+import { Stat, axApi, send, fmtM, fmtNum, fmtRand, minutesText, RISK_COLOUR, toneFor } from "../shared";
+import { judge } from "@workspace/production-calc/antex";
 import { AsAtStamp, Columns, CsvButton, HBars, Pareto, useReport, type CsvSpec } from "./kit";
 
 // One component per report. Each asks the server for the range it was given, shows a chart or a table, and offers the table as a CSV file.
@@ -20,9 +21,12 @@ function Frame({ rep, csv, children }: { rep: { loading: boolean; err: string; a
   );
 }
 const Sub = ({ children }: { children: ReactNode }) => <h2 className="mb-2 mt-5 text-xs font-semibold text-muted-foreground">{children}</h2>;
-const wordFor = (pct: number, target: number) => (pct >= target ? "On target" : pct >= target - 10 ? "Near target" : "Below target");
-const toneFor = (pct: number, target: number) => (pct >= target ? RISK_COLOUR.on_track : pct >= target - 10 ? RISK_COLOUR.at_risk : RISK_COLOUR.late);
-const Word = ({ pct, target }: { pct: number; target: number }) => <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: toneFor(pct, target) }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: toneFor(pct, target) }} />{wordFor(pct, target)}</span>;
+const Word = ({ pct, target, warn }: { pct: number; target: number | null; warn?: number | null }) => {
+  const v = target === null ? null : judge(pct, { value: target, warn: warn ?? null }, true);
+  if (!v) return <span className="text-xs text-gray-500">No target</span>;
+  const colour = { good: RISK_COLOUR.on_track, warn: RISK_COLOUR.at_risk, bad: RISK_COLOUR.late }[v];
+  return <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: colour }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: colour }} />{{ good: "On target", warn: "Near target", bad: "Below target" }[v]}</span>;
+};
 
 // ---------------------------------------------------------------- uptime
 export function UptimeView(p: ViewProps) {
@@ -33,7 +37,7 @@ export function UptimeView(p: ViewProps) {
       {d && (d.total.plannedMin === 0 ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">There was no working time in this range yet (a weekend, or before the day started). Pick a longer range.</p> : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Uptime, all machines" value={d.total.uptimePct + "%"} sub="Target 85%" tone={d.total.uptimePct >= 85 ? "good" : d.total.uptimePct >= 75 ? "warn" : "bad"} />
+            <Stat label="Uptime, all machines" value={d.total.uptimePct + "%"} sub={d.total.target === null ? "No target set" : "Target " + d.total.target + "%"} tone={toneFor(d.total.uptimePct, d.total.target === null ? null : { value: d.total.target, warn: d.total.warn })} />
             <Stat label="Planned time" value={minutesText(d.total.plannedMin)} sub="Working minutes, all machines" />
             <Stat label="Run time" value={minutesText(d.total.runMin)} />
             <Stat label="Off-standard time" value={minutesText(d.total.offStdMin)} sub="Power cuts and management stops, not counted against uptime" />
@@ -41,19 +45,19 @@ export function UptimeView(p: ViewProps) {
           {p.view === "chart" ? (
             <>
               <Sub>By department, against the target line</Sub>
-              <HBars rows={d.depts.map((x: any) => ({ label: x.name, value: x.uptimePct, text: x.uptimePct + "%" }))} max={100} marker={85} markerLabel="Target 85%" />
+              <HBars rows={d.depts.map((x: any) => ({ label: x.name, value: x.uptimePct, text: x.uptimePct + "%" }))} max={100} marker={d.total.target ?? undefined} markerLabel={d.total.target === null ? undefined : "Target " + d.total.target + "%"} />
               <Sub>The ten machines with the lowest uptime</Sub>
-              <HBars rows={d.machines.filter((m: any) => m.plannedMin > 0).slice(0, 10).map((m: any) => ({ label: m.machine + " " + p.deptName(m.dept), value: m.uptimePct, text: m.uptimePct + "%" }))} max={100} marker={85} labelW={190} />
+              <HBars rows={d.machines.filter((m: any) => m.plannedMin > 0).slice(0, 10).map((m: any) => ({ label: m.machine + " " + p.deptName(m.dept), value: m.uptimePct, text: m.uptimePct + "%" }))} max={100} marker={d.total.target ?? undefined} labelW={190} />
             </>
           ) : (
             <>
               <Sub>By department</Sub>
               <Table head={["Department", "Machines", "Planned min", "Run min", "Stop min", "Off-standard min", "Uptime", "Against target"]} empty="No departments.">
-                {d.depts.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{x.name}</td><td className={tdn}>{x.machines}</td><td className={tdn}>{fmtNum(x.plannedMin)}</td><td className={tdn}>{fmtNum(x.runMin)}</td><td className={tdn}>{fmtNum(x.stopMin)}</td><td className={tdn}>{fmtNum(x.offStdMin)}</td><td className={tdn}>{x.uptimePct}%</td><td className={td}><Word pct={x.uptimePct} target={x.target} /></td></tr>)}
+                {d.depts.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{x.name}</td><td className={tdn}>{x.machines}</td><td className={tdn}>{fmtNum(x.plannedMin)}</td><td className={tdn}>{fmtNum(x.runMin)}</td><td className={tdn}>{fmtNum(x.stopMin)}</td><td className={tdn}>{fmtNum(x.offStdMin)}</td><td className={tdn}>{x.uptimePct}%</td><td className={td}><Word pct={x.uptimePct} target={x.target} warn={x.warn} /></td></tr>)}
               </Table>
               <Sub>By machine, lowest first</Sub>
               <Table head={["Machine", "Department", "Planned min", "Run min", "Stop min", "Off-standard min", "Uptime", "Against target"]} empty="No machines.">
-                {d.machines.map((m: any) => <tr key={m.machine} className="border-t border-gray-100"><td className={td + " font-medium"}>{m.machine}</td><td className={td}>{p.deptName(m.dept)}</td><td className={tdn}>{fmtNum(m.plannedMin)}</td><td className={tdn}>{fmtNum(m.runMin)}</td><td className={tdn}>{fmtNum(m.stopMin)}</td><td className={tdn}>{fmtNum(m.offStdMin)}</td><td className={tdn}>{m.uptimePct}%</td><td className={td}><Word pct={m.uptimePct} target={m.target} /></td></tr>)}
+                {d.machines.map((m: any) => <tr key={m.machine} className="border-t border-gray-100"><td className={td + " font-medium"}>{m.machine}</td><td className={td}>{p.deptName(m.dept)}</td><td className={tdn}>{fmtNum(m.plannedMin)}</td><td className={tdn}>{fmtNum(m.runMin)}</td><td className={tdn}>{fmtNum(m.stopMin)}</td><td className={tdn}>{fmtNum(m.offStdMin)}</td><td className={tdn}>{m.uptimePct}%</td><td className={td}><Word pct={m.uptimePct} target={m.target} warn={m.warn} /></td></tr>)}
               </Table>
             </>
           )}
@@ -102,15 +106,15 @@ export function RejectsView(p: ViewProps) {
     ...d.byDept.map((x: any) => ["Department", p.deptName(x.dept), x.kg, x.n, x.pct ?? "", x.target ?? "", x.runningKg, x.setupKg, x.madeKg, x.coveragePct]), ...d.byReason.map((x: any) => ["Reason", x.reason, x.kg, x.n, "", ""]),
     ...d.byMachine.map((x: any) => ["Machine", x.machine, x.kg, x.n, "", ""]), ...d.daily.map((x: any) => ["Day", x.day, x.kg, x.n, "", ""])] } : null;
   const knit = d?.byDept.find((x: any) => x.dept === "knitting");
-  const over = d ? d.weekly.byMachine.filter((x: any) => x.over) : []; // the weekly cap is checked for each machine
+  const over = d ? d.weekly.byMachine.filter((x: any) => x.over) : []; // the weekly kg target is checked for each machine
   return (
     <Frame rep={rep} csv={csv}>
       {d && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Rejected" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
-            <Stat label="Knitting reject rate" value={knit?.pct === null || knit?.pct === undefined ? "Cannot say yet" : knit.pct + "%"} sub={knit ? "Target " + knit.target + "%, on " + knit.coveragePct + "% of metres" : "Nothing made in this range"} tone={knit?.pct === null || knit?.pct === undefined ? undefined : knit.pct > knit.target ? "bad" : "good"} />
-            <Stat label="Weekly cap per machine" value={d.weekly.capKg + " kg"} sub={"Week from " + d.weekly.from} />
+            <Stat label="Knitting reject rate" value={knit?.pct === null || knit?.pct === undefined ? "Cannot say yet" : knit.pct + "%"} sub={knit ? (knit.target === null ? "No target" : "Target " + knit.target + "%" + (knit.targetEst ? " est." : "")) + ", on " + knit.coveragePct + "% of metres" : "Nothing made in this range"} tone={knit?.pct === null || knit?.pct === undefined || knit.target === null ? undefined : knit.pct > knit.target ? "bad" : "good"} />
+            <Stat label="Weekly target per machine" value={d.weekly.capKg === null ? "No target" : d.weekly.capKg + " kg"} sub={"Week from " + d.weekly.from} />
             <Stat label="Machines over the weekly cap" value={over.length ? over.map((x: any) => x.machine).join(", ") : "None"} tone={over.length ? "bad" : "good"} />
           </div>
           {!d.byDept.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No rejects were recorded in this range.</p> : p.view === "chart" ? (
@@ -118,7 +122,7 @@ export function RejectsView(p: ViewProps) {
               <div><Sub>Kilograms rejected each day</Sub><Columns rows={d.daily.map((x: any) => ({ label: x.day.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
               <div><Sub>By type of reject (kg)</Sub><HBars rows={d.byReason.map((x: any) => ({ label: x.reason, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
               <div className="lg:col-span-2"><Sub>Reject rate by department</Sub>
-                <HBars rows={d.byDept.filter((x: any) => x.pct !== null).map((x: any) => ({ label: p.deptName(x.dept), value: x.pct, text: x.pct + "%", sub: x.target ? "target " + x.target + "%" : undefined }))} max={Math.max(5, ...d.byDept.map((x: any) => x.pct || 0))} marker={d.byDept.find((x: any) => x.target)?.target} markerLabel="Knitting reject target" /></div>
+                <HBars rows={d.byDept.filter((x: any) => x.pct !== null).map((x: any) => ({ label: p.deptName(x.dept), value: x.pct, text: x.pct + "%", sub: x.target ? "target " + x.target + "%" : undefined }))} max={Math.max(5, ...d.byDept.map((x: any) => x.pct || 0))} marker={d.byDept.find((x: any) => x.target !== null)?.target ?? undefined} markerLabel="Reject target" /></div>
             </div>
           ) : (
             <>
@@ -285,7 +289,7 @@ export function ValueView(_p: ViewProps) {
   );
 }
 
-// ---------------------------------------------------------------- advanced: yarn waste
+// ---------------------------------------------------------------- yarn waste
 export function WasteView(p: ViewProps) {
   const rep = useReport<any>("/reports/waste?" + qs(p)); const d = rep.data;
   const csv: CsvSpec | null = d ? { name: "antex-yarn-waste", head: ["Week", "Department", "Category", "Waste kg"], rows: d.matrix.map((x: any) => [x.week, p.deptName(x.dept), x.category, x.kg]) } : null;
@@ -296,14 +300,14 @@ export function WasteView(p: ViewProps) {
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Yarn waste" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
             <Stat label="Yarn issued" value={fmtNum(d.issuedKg, 0) + " kg"} sub="To jobs in the same range" />
-            <Stat label="Waste as % of issued" value={d.pct === null ? "No yarn issued" : d.pct + "%"} tone={d.pct !== null && d.pct > d.targetPct ? "bad" : d.pct !== null ? "good" : undefined} />
-            <Stat label={<>Target{d.targetEst && <span className="ml-1 text-xs text-amber-700">est.</span>}</>} value={d.targetPct + "%"} sub="Setting: yarn waste target" />
+            <Stat label="Waste as % of issued" value={d.pct === null ? "No yarn issued" : d.pct + "%"} tone={d.pct === null || d.targetPct === null ? undefined : d.pct > d.targetPct ? "bad" : "good"} />
+            <Stat label={<>Target{d.targetEst && <span className="ml-1 text-xs text-amber-700">est.</span>}</>} value={d.targetPct === null ? "No target" : d.targetPct + "%"} sub="Set in Settings, Targets" />
           </div>
           {p.view === "chart" ? (
             <div className="grid gap-5 lg:grid-cols-2">
               <div><Sub>Waste each week (kg)</Sub><Columns rows={d.byWeek.map((x: any) => ({ label: x.week.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
               <div><Sub>By category (kg)</Sub><HBars rows={d.byCategory.map((x: any) => ({ label: x.category, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
-              <div className="lg:col-span-2"><Sub>By department, as a percent of yarn issued</Sub><HBars rows={d.byDept.map((x: any) => ({ label: p.deptName(x.dept), value: x.pct ?? 0, text: x.pct === null ? "no yarn issued" : x.pct + "%", sub: fmtNum(x.kg, 1) + " kg of " + fmtNum(x.issuedKg, 0) + " kg" }))} max={Math.max(d.targetPct * 2, ...d.byDept.map((x: any) => x.pct ?? 0))} marker={d.targetPct} markerLabel="Target" /></div>
+              <div className="lg:col-span-2"><Sub>By department, as a percent of yarn issued</Sub><HBars rows={d.byDept.map((x: any) => ({ label: p.deptName(x.dept), value: x.pct ?? 0, text: x.pct === null ? "no yarn issued" : x.pct + "%", sub: fmtNum(x.kg, 1) + " kg of " + fmtNum(x.issuedKg, 0) + " kg" }))} max={Math.max((d.targetPct ?? 0) * 2, ...d.byDept.map((x: any) => x.pct ?? 0))} marker={d.targetPct ?? undefined} markerLabel={d.targetPct === null ? undefined : "Target"} /></div>
             </div>
           ) : (
             <>
@@ -370,16 +374,16 @@ export function CostView(_p: ViewProps) {
 }
 
 export const REPORTS: { key: string; label: string; View: (p: ViewProps) => ReactElement; noRange?: boolean; noDept?: boolean; noView?: boolean; help: string; advanced?: boolean; money?: boolean }[] = [
-  { key: "uptime", label: "Uptime", View: UptimeView, help: "How much of the working time the machines ran, against the 85% target." },
+  { key: "uptime", label: "Uptime", View: UptimeView, help: "How much of the working time the machines ran, against the target in Settings." },
   { key: "lost-time", label: "Lost time", View: LostView, help: "Stop reasons ranked by minutes, with the cost in rand." },
   { key: "rejects", label: "Rejects", View: RejectsView, help: "Rejected kilograms by day, type and department." },
   { key: "overproduction", label: "Overproduction", View: OverView, help: "Orders where more was made or packed than was ordered." },
   { key: "output", label: "Output", View: OutputView, help: "Metres recorded and packed each day." },
   { key: "value", label: "Value of efficiency", View: ValueView, money: true, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
+  { key: "waste", label: "Yarn waste", View: WasteView, help: "Yarn written off by department, category and week, as a percent of the yarn issued." },
   // advanced mode adds these
   { key: "heads", label: "Heads per machine", View: HeadsView, advanced: true, help: "How many heads of a machine were in use." },
   { key: "rates", label: "Run rates", View: RatesView, advanced: true, noRange: true, noView: true, help: "Listed speed against measured speed." },
-  { key: "waste", label: "Yarn waste", View: WasteView, advanced: true, help: "Yarn written off by department, category and week, as a percent of the yarn issued." },
   { key: "cover", label: "Days of cover", View: CoverView, advanced: true, noRange: true, noDept: true, noView: true, help: "How long each yarn lasts at the recent rate of use." },
   { key: "supplier", label: "Suppliers", View: SupplierView, advanced: true, noRange: true, noDept: true, noView: true, help: "On time, right quantity and failed inspections for each supplier." },
   { key: "cost", label: "Cost", View: CostView, money: true, advanced: true, noRange: true, noDept: true, noView: true, help: "Cost per metre and margin by customer." },

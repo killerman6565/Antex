@@ -46,7 +46,7 @@ export const GLOSSARY: { term: string; meaning: string }[] = [
   { term: "Net", meaning: "The weight of the product alone: gross minus tare." },
   { term: "Piece weight", meaning: "Grams per metre. It is used to check the metres on a roll against its weight." },
   { term: "Dye lot", meaning: "One batch of yarn dyed together. Colour can differ slightly between lots, so keep one lot to a job." },
-  { term: "Uptime", meaning: "The share of planned time a machine was actually running. The target is 85%." },
+  { term: "Uptime", meaning: "The share of planned time a machine was actually running. The target is set in Settings, Targets." },
   { term: "Hold", meaning: "A stop put on a unit, lot or job until quality releases it." },
   { term: "PO", meaning: "Purchase order: the customer's own order number." },
 ];

@@ -80,26 +80,26 @@ function EditMachine({ m, lk, groups, onClose, onSaved }: { m: Machine | null; l
 export function Departments({ lk, reloadLk }: Props) {
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">The working time used when a department has no shift times set under Working time. Speeds below are the fallback when a product has none.</p>
-      <Table head={["Department", "Working minutes a day", "Work days a week", "Day starts", "Uptime target (%)", "Changeover (min)", "Default speed (m/min per head)", ""]}>
+      <p className="mb-3 text-sm text-gray-600">The working time used when a department has no shift times set under Working time. Speeds below are the fallback when a product has none. Uptime and other targets are on the Targets tab.</p>
+      <Table head={["Department", "Working minutes a day", "Work days a week", "Day starts", "Changeover (min)", "Default speed (m/min per head)", ""]}>
         {lk.departments.map((d) => <DeptRow key={d.key + JSON.stringify(d)} d={d} onSaved={reloadLk} />)}
       </Table>
     </div>
   );
 }
 function DeptRow({ d, onSaved }: { d: Lookups["departments"][number]; onSaved: () => void }) {
-  const [f, setF] = useState({ minutesPerDay: String(d.minutesPerDay), workDays: String(d.workDays), dayStart: d.dayStart, targetEff: String(d.targetEff), changeoverMin: String(d.changeoverMin), defaultRate: String(d.defaultRate) });
+  const [f, setF] = useState({ minutesPerDay: String(d.minutesPerDay), workDays: String(d.workDays), dayStart: d.dayStart, changeoverMin: String(d.changeoverMin), defaultRate: String(d.defaultRate) });
   const s = useSaver(); const [ok, setOk] = useState(false); const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => { setOk(false); setF({ ...f, [k]: e.target.value }); };
   const save = () => s.run(async () => {
-    const b = { minutesPerDay: num(f.minutesPerDay), workDays: num(f.workDays), targetEff: num(f.targetEff), changeoverMin: num(f.changeoverMin), defaultRate: num(f.defaultRate) };
+    const b = { minutesPerDay: num(f.minutesPerDay), workDays: num(f.workDays), changeoverMin: num(f.changeoverMin), defaultRate: num(f.defaultRate) };
     if (!(b.minutesPerDay >= 60 && b.minutesPerDay <= 1440)) throw new Error("Working minutes a day must be between 60 and 1440.");
-    if (!(b.workDays >= 1 && b.workDays <= 7)) throw new Error("Work days must be 1 to 7."); if (!(b.targetEff > 0 && b.targetEff <= 100)) throw new Error("The target must be between 1 and 100."); if (!(b.changeoverMin >= 0) || !(b.defaultRate > 0)) throw new Error("Check changeover and speed.");
+    if (!(b.workDays >= 1 && b.workDays <= 7)) throw new Error("Work days must be 1 to 7."); if (!(b.changeoverMin >= 0) || !(b.defaultRate > 0)) throw new Error("Check changeover and speed.");
     if (!/^\d{1,2}:\d{2}$/.test(f.dayStart)) throw new Error("Day start looks like 07:00.");
     await axApi("/departments/" + d.key, send("PUT", { ...b, dayStart: f.dayStart })); setOk(true); onSaved();
   });
   const i = (k: keyof typeof f, w = "w-20") => <input aria-label={d.name + " " + k} className={inputCls + " " + w} value={f[k]} onChange={set(k)} />;
   return (
-    <tr className="border-t border-gray-100 align-top"><td className={td + " font-medium"}>{d.name}{s.err && <div className="text-xs font-normal text-red-700" role="alert">{s.err}</div>}</td><td className={td}>{i("minutesPerDay")}</td><td className={td}>{i("workDays")}</td><td className={td}>{i("dayStart")}</td><td className={td}>{i("targetEff")}</td><td className={td}>{i("changeoverMin")}</td><td className={td}>{i("defaultRate")}<Est title="The department default speed is an estimate until measured runs replace it." /></td>
+    <tr className="border-t border-gray-100 align-top"><td className={td + " font-medium"}>{d.name}{s.err && <div className="text-xs font-normal text-red-700" role="alert">{s.err}</div>}</td><td className={td}>{i("minutesPerDay")}</td><td className={td}>{i("workDays")}</td><td className={td}>{i("dayStart")}</td><td className={td}>{i("changeoverMin")}</td><td className={td}>{i("defaultRate")}<Est title="The department default speed is an estimate until measured runs replace it." /></td>
       <td className={td}><Btn kind="plain" type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : ok ? "Saved" : "Save"}</Btn></td></tr>
   );
 }

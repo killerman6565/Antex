@@ -13,7 +13,6 @@ const INFO: Record<string, Info> = {
   weeksPerYear: { label: "Weeks a year", unit: "weeks", help: "Working weeks in a year, used in the minute rate and in what an efficiency point is worth." },
   planEfficiencyPct: { label: "Plan efficiency", unit: "%", help: "How much of a machine's time the plan counts on, when it works out how long a job takes." },
   yarnAllowancePct: { label: "Yarn allowance", unit: "%", help: "Extra yarn added to what a job needs, for waste. Used for raw material allocation and shortages." },
-  yarnWasteTargetPct: { label: "Yarn waste target", unit: "% of yarn issued", help: "The waste the factory aims to stay under. The yarn waste report marks departments above it." },
   coverWindowDays: { label: "Days of cover window", unit: "days", help: "How many days back the average yarn use is taken from, for days of cover and reorder suggestions." },
   closeShortPct: { label: "Close short tolerance", unit: "%", help: "How far short of the ordered metres a line may go out and still count as sent in full. An order that is finished this way leaves the open list." },
   weightTolerancePct: { label: "Weight tolerance", unit: "%", help: "How far a packed weight may be from the expected weight before packing warns the packer." },
@@ -22,8 +21,6 @@ const INFO: Record<string, Info> = {
   bufferDays: { label: "Safety buffer", unit: "days", help: "A job that finishes within this many days of the due date shows as at risk." },
   beamYieldM: { label: "Metres from one beam", unit: "metres", help: "How much one yarn beam makes. Decides how many beams a knitting job needs." },
   prepMinutes: { label: "Preparation time", unit: "minutes", help: "Time to prepare a job (warping, beams) before the machine starts." },
-  rejectCapKgWeek: { label: "Weekly reject cap", unit: "kg a machine", help: "A machine with more rejects than this from Monday to Sunday turns red on the reject report." },
-  knitRejectTargetPct: { label: "Knitting reject target", unit: "% of kg", help: "The reject rate knitting aims to stay under." },
   overrunWarnPct: { label: "Overproduction warning", unit: "%", help: "An order line made or packed this far over the ordered metres is flagged." },
   slowDays: { label: "Slow-moving after", unit: "days", help: "Finished stock that has not moved for this long is called slow moving." },
   labelSize: { label: "Label size", help: "The sticker size loaded in the label printer. Every label prints to this size.", kind: "size" },
@@ -37,7 +34,7 @@ export function Settings({ lk, reloadLk }: { lk: Lookups; reloadLk: () => void }
   const st = lk.settings;
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">Numbers the system works with. Values marked est. are guesses until someone confirms them. Typing a different value and saving also confirms it.</p>
+      <p className="mb-3 text-sm text-gray-600">Numbers the system works with. Values marked est. are guesses until someone confirms them. Typing a different value and saving also confirms it. Targets have their own tab.</p>
       <div className="space-y-3">{ORDER.filter((k) => k in st).map((k) => <SettingRow key={k + JSON.stringify(st[k])} k={k} v={st[k]} info={INFO[k]} onSaved={reloadLk} />)}</div>
       <h3 className="mb-1 mt-5 text-sm font-semibold">The minute rate by department</h3>
       <p className="mb-3 text-sm text-gray-600">Leave empty to share the factory's minute rate. With a figure here, the department's ticked machines get a rate of their own. A machine that is not ticked has no rate, so its lost time shows in minutes only.</p>

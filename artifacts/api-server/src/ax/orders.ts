@@ -1,9 +1,10 @@
+import { loadTargets } from "./targets";
 import { Router, type IRouter } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, lineSettled, overproduction, saToday, daysBetween } from "@workspace/production-calc/antex";
+import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
 import { freshen } from "./engine";
@@ -372,7 +373,7 @@ router.get("/otif", view, async (req, res) => {
     }
     const list = [...by.values()].map((c) => ({ ...c, otifPct: c.orders ? Math.round((c.otif / c.orders) * 100) : null })).sort((a, b) => b.orders - a.orders);
     const tot = list.reduce((s, c) => ({ orders: s.orders + c.orders, otif: s.otif + c.otif }), { orders: 0, otif: 0 });
-    res.json({ days, rows: list, totalPct: tot.orders ? Math.round((tot.otif / tot.orders) * 100) : null, orders: tot.orders });
+    res.json({ days, rows: list, totalPct: tot.orders ? Math.round((tot.otif / tot.orders) * 100) : null, orders: tot.orders, target: pickTarget(await loadTargets(), "on_time_pct", {}, saToday()) });
   } catch (e) { fail(res, e); }
 });
 

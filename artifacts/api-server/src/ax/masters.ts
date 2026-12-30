@@ -1,3 +1,4 @@
+import { loadTargets, targetsFor } from "./targets";
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
@@ -16,17 +17,18 @@ const edit = requirePerm("ax.edit");
 // Everything the screens need once, at the start: departments, machines, routes, packaging, reasons, settings.
 router.get("/lookups", view, async (req, res) => {
   try {
-    const [departments, machines, routes, packaging, reasons, st, scope] = await Promise.all([
+    const [departments, machines, routes, packaging, reasons, st, scope, targets] = await Promise.all([
       query("SELECT * FROM ax_departments ORDER BY sort"),
       query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, in_rate AS \"inRate\", (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines WHERE active ORDER BY sort, code"),
       query("SELECT * FROM ax_routes ORDER BY key"),
       query("SELECT * FROM ax_packaging ORDER BY sort"),
       query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons WHERE active ORDER BY kind, sort, name"),
-      settings(), scopeOf(req),
+      settings(), scopeOf(req), loadTargets(),
     ]);
     res.json({
-      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour, yearlyCost: d.yearly_cost === null ? null : Number(d.yearly_cost) })),
+      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour, yearlyCost: d.yearly_cost === null ? null : Number(d.yearly_cost) })),
       machines, routes, reasons, settings: st, scope,
+      targets: targetsFor(targets, saToday(), departments.map((d: any) => d.key)), // what applies today (Settings, Targets)
       packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold, est: p.est })),
       setupFields: SETUP_FIELDS, setupResultFields: SETUP_RESULT_FIELDS,
     });
@@ -206,7 +208,7 @@ router.put("/departments/:key", admin, async (req, res) => {
     const b = req.body || {}; const sets: string[] = []; const v: unknown[] = [req.params.key];
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
     if ("lanes" in b) put("lanes", bool(b.lanes)); if ("minutesPerDay" in b) put("minutes_per_day", Math.max(60, int(b.minutesPerDay, 552))); if ("workDays" in b) put("work_days", Math.min(7, Math.max(1, int(b.workDays, 5))));
-    if ("dayStart" in b && /^\d{1,2}:\d{2}$/.test(text(b.dayStart))) put("day_start", text(b.dayStart)); if ("targetEff" in b) put("target_eff", num(b.targetEff) || 85); if ("changeoverMin" in b) put("changeover_min", num(b.changeoverMin) || 0); if ("defaultRate" in b) put("default_rate", num(b.defaultRate) || 1);
+    if ("dayStart" in b && /^\d{1,2}:\d{2}$/.test(text(b.dayStart))) put("day_start", text(b.dayStart)); if ("changeoverMin" in b) put("changeover_min", num(b.changeoverMin) || 0); if ("defaultRate" in b) put("default_rate", num(b.defaultRate) || 1);
     if ("shifts" in b) put("shifts", cleanShifts(b.shifts));
     if ("yearlyCost" in b) put("yearly_cost", b.yearlyCost === null || b.yearlyCost === "" ? null : (num(b.yearlyCost) ?? 0) > 0 ? num(b.yearlyCost) : (() => { throw bad("A yearly cost is more than zero, or left empty."); })());
     const ticks = "inRate" in b; // tick or untick all the department's machines for the minute rate

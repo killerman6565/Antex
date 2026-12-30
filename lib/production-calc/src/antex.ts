@@ -386,3 +386,51 @@ export function deliveryScore(expected: string | null | undefined, receivedDay: 
   const daysLate = expected ? Math.max(0, daysBetween(expected, receivedDay)) : 0;
   return { daysLate, onTime: daysLate === 0, inFull: orderedKg > 0 && receivedKg >= orderedKg * 0.98 };
 }
+
+// ---------------------------------------------------------------- targets
+/** Every figure that has a target. higher = more is better. warn = where the amber band starts (null = no amber band). */
+export const TARGET_KINDS = {
+  uptime_pct: { label: "Uptime", unit: "%", higher: true, value: 85, warn: 75 },
+  reject_pct: { label: "Rejects, percent of what was made", unit: "%", higher: false, value: null, warn: null },
+  reject_kg_week: { label: "Rejects a week for each machine", unit: "kg", higher: false, value: 10, warn: null },
+  setup_reject_kg: { label: "Set-up rejects for one job", unit: "kg", higher: false, value: null, warn: null },
+  waste_pct: { label: "Yarn waste, percent of yarn issued", unit: "%", higher: false, value: 3, warn: null },
+  first_pass_pct: { label: "First pass", unit: "%", higher: true, value: 90, warn: 75 },
+  on_time_pct: { label: "On time and in full", unit: "%", higher: true, value: 90, warn: 75 },
+  attendance_pct: { label: "Attendance", unit: "%", higher: true, value: 95, warn: 90 },
+  load_pct: { label: "Machine load: amber from", unit: "%", higher: false, value: 85, warn: 100 },
+  stop_min: { label: "A stop turns red after", unit: "min", higher: false, value: 10, warn: 30 },
+} as const;
+export type TargetKind = keyof typeof TARGET_KINDS;
+export type TargetRow = { kind: string; scope: string; key: string; value: number | null; warn: number | null; from: string; est: boolean; basis?: string };
+export type Target = { value: number; warn: number | null; est: boolean; from: string; scope: string };
+
+/**
+ * The target that applies: the closest match wins (machine, then group, then department, then factory), and of those the newest one that had started by `day`.
+ * A row with no value means "no target of its own from then", so the next wider one applies.
+ */
+export function pickTarget(rows: TargetRow[], kind: string, at: { machine?: string; group?: string; dept?: string }, day: string): Target | null {
+  for (const [scope, key] of [["machine", at.machine], ["group", at.group], ["dept", at.dept], ["factory", ""]] as const) {
+    if (key === undefined || (scope !== "factory" && !key)) continue;
+    let best: TargetRow | null = null;
+    for (const r of rows) if (r.kind === kind && r.scope === scope && r.key === key && r.from <= day && (!best || r.from > best.from)) best = r;
+    if (best && best.value !== null) return { value: best.value, warn: best.warn, est: best.est, from: best.from, scope };
+  }
+  return null;
+}
+
+/** good, warn or bad against a target; null when there is nothing to say (no figure or no target). */
+export function judge(x: number | null | undefined, t: { value: number; warn: number | null } | null | undefined, higher: boolean): "good" | "warn" | "bad" | null {
+  if (x === null || x === undefined || !t) return null;
+  if (higher ? x >= t.value : x <= t.value) return "good";
+  return t.warn !== null && (higher ? x >= t.warn : x <= t.warn) ? "warn" : "bad";
+}
+
+
+/** What was really done: the middle week, and what the best quarter of weeks reached or bettered. Weeks with no figure are left out. */
+export function weekStats(values: (number | null)[], higher: boolean): { n: number; middle: number | null; best: number | null } {
+  const v = values.filter((x): x is number => x !== null).sort((a, b) => (higher ? b - a : a - b)); // best first
+  if (!v.length) return { n: 0, middle: null, best: null };
+  const middle = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  return { n: v.length, middle: r2(middle), best: v[Math.ceil(v.length / 4) - 1] };
+}

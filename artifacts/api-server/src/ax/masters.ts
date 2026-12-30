@@ -76,7 +76,11 @@ function productSets(b: any, v: unknown[]) {
     let val: unknown = b[k];
     if (k === "tapesAcross") val = Math.min(64, Math.max(1, int(val, 1))); else if (NUMERIC.has(k)) val = num(val); else if (k === "makeToStock" || k === "live") val = bool(val); else val = text(val, 300);
     v.push(val); sets.push(col + " = $" + v.length);
+    // a figure somebody changed is theirs, no longer our estimate (the editor sends every field, so only a change counts)
+    if (k === "tapesAcross") sets.push("tapes_checked = tapes_checked OR tapes_across IS DISTINCT FROM $" + v.length + "::int");
+    if (k === "runRateMpm" && !("rateSource" in b)) sets.push("rate_source = CASE WHEN run_rate_mpm IS DISTINCT FROM $" + v.length + "::numeric THEN 'confirmed' ELSE rate_source END");
   }
+  if (b.tapesChecked === true && !("tapesAcross" in b)) sets.push("tapes_checked = TRUE"); // "1 is right"
   if (b.setup && typeof b.setup === "object") { v.push(JSON.stringify(b.setup)); sets.push("setup = $" + v.length + "::jsonb"); }
   return sets;
 }

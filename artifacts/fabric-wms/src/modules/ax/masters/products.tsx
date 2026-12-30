@@ -12,7 +12,7 @@ const rateEst = (p: { runRateMpm: number | null; rateSource: string }) => p.runR
 const SRC: Record<string, string> = { stopwatch: "Stopwatch", measured: "Measured", confirmed: "Confirmed", default: "Default", "": "Default" };
 
 export default function Products({ lk }: { lk: Lookups }) {
-  const [q, setQ] = useState(""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [route, setRoute] = useState(""); const [missing, setMissing] = useState(""); const [page, setPage] = useState(0);
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || ""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [route, setRoute] = useState(""); const [missing, setMissing] = useState(""); const [page, setPage] = useState(0);
   const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState(false); const [msg, setMsg] = useState("");
   const path = "/products?limit=" + PAGE + "&offset=" + page * PAGE + "&q=" + encodeURIComponent(dq.trim()) + "&dept=" + dept + "&route=" + route + "&missing=" + missing;
   const { data, err, reload } = useLoad<{ rows: P[]; total: number }>(() => axApi(path), [path]);

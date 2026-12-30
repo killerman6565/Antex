@@ -107,7 +107,7 @@ function ImportBox({ onDone }: { onDone: () => void }) {
 }
 
 export function RecipesTab() {
-  const [q, setQ] = useState(""); const dq = useDebounced(q); const [show, setShow] = useState("with"); const [open, setOpen] = useState(""); const [stamp, setStamp] = useState(0); const [imp, setImp] = useState(false);
+  const [q, setQ] = useState(""); const dq = useDebounced(q); const [show, setShow] = useState("with"); const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("product") || ""); const [stamp, setStamp] = useState(0); const [imp, setImp] = useState(false);
   const { data, err } = useLoad<RList>(() => axApi("/materials/recipes?show=" + show + (dq.trim() ? "&q=" + encodeURIComponent(dq.trim()) : "")), [show, dq, stamp]);
   return (
     <div>

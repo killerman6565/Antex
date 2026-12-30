@@ -207,6 +207,8 @@ Done (30 December): "Dispatch" reads "Despatch" on screen and in messages; addre
 **Do:** the score, the busiest-first list for each missing fact with the box to type it in right there, and one line on Home until 90%.
 **Proven when:** on Antex's real lists with no sample data it reads close to 0% and lists the right products. Fill one in and it moves.
 
+Done (30 December): Settings, What is missing, with a box to type each figure in, and one line on Home until 90%. Checked with sample data cleared and an order for four real products: close to 0%, busiest first, and it moves as each fact is typed. A speed or "tapes across" now counts only when somebody changed or confirmed it. Not proved: the three-packs suggestion on real weights; with no orders yet it says there is nothing to check (no Fusion production history was imported).
+
 ### C2. Paste it in from Excel (M)
 **Do:** one paste box for weight, speed, tapes across, price, packaging, piece length and recipe. Shows what it understood, what changes from what, and which lines it could not match, before saving. Accept the weight learnt from packs with one tap. Undo the last import.
 **Trap:** decimal commas, "2,5" and "1 000". BMA's `lib/production-calc/src/show.ts` `readNumber` already handles them. `POST /products/bulk` reports the number asked for, not the number changed. Fix that.

@@ -8,6 +8,7 @@ import materials from "./materials";
 import reports from "./reports";
 import admin from "./admin";
 import sample from "./sample";
+import ready from "./readiness";
 import inbox from "./inbox";
 import hr from "./hr";
 import shift from "./shift";
@@ -42,6 +43,7 @@ router.use("/admin", admin);
 router.use("/admin/sample", sample);
 router.use("/targets", targets);
 router.use("/places", places);
+router.use("/ready", ready);          // how much the app knows
 // the floor screens and home sit under reports.ts too
 router.use("/", (req, res, next) => (req.path === "/tv" || req.path === "/home" ? reports(req, res, next) : next()));
 

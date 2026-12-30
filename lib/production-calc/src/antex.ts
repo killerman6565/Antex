@@ -500,3 +500,18 @@ export function plannedChangeover(history: number[], usual: number): { minutes: 
   const last = history.slice(0, 10), mid = last.length >= 3 ? median(last) : null;
   return mid === null ? { minutes: usual, n: last.length, from: "usual" } : { minutes: Math.round(mid), n: last.length, from: "history" };
 }
+
+/** How much the app knows: facts known over facts needed, as a whole percent. Nothing to check is "cannot say", not 100. */
+export function readinessPct(facts: { have: number; of: number }[]): number | null {
+  const of = facts.reduce((s, f) => s + f.of, 0);
+  return of > 0 ? Math.floor((100 * facts.reduce((s, f) => s + Math.min(f.have, f.of), 0)) / of) : null;
+}
+
+/** Grams a metre learnt from packs that were weighed (newest first). Three that agree within 3% are good enough to accept in one tap. */
+export function learnedGpm(packs: number[]): { gpm: number; packs: number; agree: boolean } | null {
+  const last = packs.filter((x) => x > 0).slice(0, 5); const mid = median(last);
+  if (mid === null) return null;
+  const three = last.slice(0, 3), m3 = median(three)!;
+  return { gpm: Math.round(mid * 100) / 100, packs: last.length, agree: three.length === 3 && three.every((x) => Math.abs(x - m3) <= m3 * 0.03) };
+}
+

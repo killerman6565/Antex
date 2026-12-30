@@ -1,4 +1,5 @@
 import { useMoney } from "../money";
+import { usePerms } from "@/lib/permissions";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { useState } from "react";
@@ -77,7 +78,7 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
 export default function Home() {
   const { lookups } = useLookups();
   const { money } = useMoney();
-  const { mode } = useMode();
+  const { mode } = useMode(); const { can } = usePerms();
   const { data, err, reload } = usePoll(load, 30000);
   if (!data) return <div><PageHead title="Overview" />{err ? <Notice>{err}</Notice> : <p className="text-sm text-gray-500" role="status">Loading...</p>}</div>;
   const { home, up, lost, rej, out, shortages, disp, fin, orders } = data; const t = todaySA();
@@ -103,6 +104,10 @@ export default function Home() {
       <div className="mb-5 flex flex-wrap gap-2" aria-label="Quick links">
         {[["/orders/new", "New order"], ["/planning", "Plan"], ["/packing", "Packing"], ["/tablet", "Tablet"], ["/tv", "Floor screen"]].map(([h, l], i) => <Link key={h} href={h} className={"inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded-md px-4 py-2 text-sm font-medium " + (i === 0 ? "bg-primary text-white hover:opacity-90" : "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50")}>{l}</Link>)}
       </div>
+
+      {home?.ready && home.ready.pct !== null && home.ready.pct < 90 && (
+        <p className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">The app knows {home.ready.pct}% of what it needs, for the {home.ready.products} product{home.ready.products === 1 ? "" : "s"} on order or made lately. {can("ax.admin") ? <Link href="/masters/ready" className="font-semibold underline">See what is missing</Link> : "An administrator can fill in the rest."}</p>
+      )}
 
       <section aria-label="Needs attention" className="mb-5">
         <h2 className="mb-2 text-xs font-semibold text-muted-foreground">Needs attention</h2>

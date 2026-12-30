@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -284,5 +284,16 @@ test("the plan learns from the last changeovers of the same size", () => {
   assert.deepEqual(plannedChangeover([40, 40, 40], 60), { minutes: 40, n: 3, from: "history" });
   // only the last ten count, and one bad one cannot move the middle
   assert.deepEqual(plannedChangeover([45, 40, 500, 45, 45, 45, 45, 45, 45, 45, 1, 1, 1, 1], 60), { minutes: 45, n: 10, from: "history" });
+});
+
+test("how much the app knows, and grams a metre from weighed packs", () => {
+  assert.equal(readinessPct([]), null);
+  assert.equal(readinessPct([{ have: 0, of: 10 }]), 0);
+  assert.equal(readinessPct([{ have: 5, of: 10 }, { have: 10, of: 10 }]), 75);
+  assert.equal(readinessPct([{ have: 199, of: 200 }]), 99); // never says 100 until it is
+  assert.equal(learnedGpm([]), null);
+  assert.deepEqual(learnedGpm([7.82, 7.8]), { gpm: 7.81, packs: 2, agree: false });
+  assert.deepEqual(learnedGpm([7.82, 7.8, 7.9, 12]), { gpm: 7.86, packs: 4, agree: true });
+  assert.equal(learnedGpm([7.8, 9, 7.8])!.agree, false);
 });
 

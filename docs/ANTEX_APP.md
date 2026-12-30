@@ -105,7 +105,11 @@ Durban is scanned box by box. A place run by someone else (the agent in Cape Tow
 
 The clock runs from a job being finished, with the next one already planned on that machine, to the set-up being signed or the first metres being booked. It splits into waiting (nobody has started the set-up) and setting up. Working minutes only, breakdowns taken out. No next job planned is "no work planned", not a changeover, and the same product again is a restart that is left out of the averages. A "Changeover" stop pressed on the tablet is linked to it, so lost time is not counted twice. The target comes from Settings, Targets (else the department's changeover figure, est.). See Reports, Changeovers.
 
-### Known limits (read before go-live)
+#### What is missing (30 December)
+
+Settings, What is missing shows how much the app knows about the products on open orders or made in the last 90 days: grams a metre, speed, recipe, tapes across, yarn price, selling price and packaging. Each gap lists the busiest products with a box to type the figure in. Home shows one line until it reaches 90%. A speed counts when somebody typed, confirmed or measured it; "tapes across" counts when somebody changed it or pressed "1 is right". After packs have been weighed, their grams a metre is offered for one-tap accept.
+
+## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).
 - Zulu and Sesotho tablet wording is a draft, marked "check zu,st". Tablet dates stay in English.

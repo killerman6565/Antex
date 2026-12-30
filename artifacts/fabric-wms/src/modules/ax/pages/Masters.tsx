@@ -1,4 +1,5 @@
 import WordsTab from "../masters/words";
+import ReadyTab from "../masters/ready";
 import { Redirect } from "wouter";
 import { PageHead, Notice } from "@/components/erp";
 import { AdminOnly } from "@/lib/permissions";
@@ -15,7 +16,7 @@ import Places from "../masters/places";
 import { useMode } from "../mode";
 
 // Masters (administrators): the lists everything else is built on. One tab each, as links (/masters/<tab>).
-const TABS = [["products", "Products"], ["machines", "Machines"], ["working", "Working time"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["places", "Stock places"], ["words", "Words"], ["targets", "Targets"], ["settings", "General"], ["logins", "Sign-ins"], ["admin", "Admin"]] as const;
+const TABS = [["ready", "What is missing"], ["products", "Products"], ["machines", "Machines"], ["working", "Working time"], ["departments", "Departments"], ["routes", "Routes"], ["packaging", "Packaging"], ["reasons", "Reasons"], ["people", "People"], ["customers", "Customers"], ["checklists", "Checklists"], ["places", "Stock places"], ["words", "Words"], ["targets", "Targets"], ["settings", "General"], ["logins", "Sign-ins"], ["admin", "Admin"]] as const;
 
 // Basic mode keeps the tabs used every week; the rest (departments, routes, packaging, reasons, checklists, admin) show in advanced mode.
 const RARE = ["departments", "routes", "packaging", "reasons", "checklists", "admin"];
@@ -31,6 +32,7 @@ export default function Masters({ tab }: { tab?: string }) {
       <Notice>{err}</Notice>
       {tab === "admin" ? <Admin /> : !lk ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <>
+          {tab === "ready" && <ReadyTab />}
           {tab === "products" && <Products lk={lk} />}
           {tab === "machines" && <Machines lk={lk} reloadLk={reload} />}
           {tab === "working" && <WorkingTime lk={lk} reloadLk={reload} />}

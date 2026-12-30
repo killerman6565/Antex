@@ -267,6 +267,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /quality/summary | view | x | x | x | x | x | x | x | x | x | x |
 | GET /quality/trace/:code | view | x | x | x | x | x | x | x | x | x | x |
 | GET /quality/trend | view | x | x | x | x | x | x | x | x | x | x |
+| GET /ready/ | view | x | x | x | x | x | x | x | x | x | x |
 | GET /reasons | view | x | x | x | x | x | x | x | x | x | x |
 | POST /reasons | admin | x | x |  |  |  |  |  |  |  |  |
 | PUT /reasons/:id | admin | x | x |  |  |  |  |  |  |  |  |

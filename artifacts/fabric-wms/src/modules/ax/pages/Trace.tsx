@@ -9,12 +9,12 @@ import { PlaceHoldDialog, ReleaseDialog } from "../quality/HoldDialogs";
 // Trace: type or scan a spool, box, job, order or yarn lot and walk the chain both ways. Print-friendly (the controls hide on paper).
 type T = {
   resolvedAs: "unit" | "job" | "order" | "lot"; code: string; subject: any;
-  jobs: any[]; runs: any[]; orders: any[]; units: any[]; yarn: any[]; dispatches: any[]; rejects: any[]; readings: any[]; holds: any[]; ncrs: any[]; customers: string[]; operators: string[]; machines: string[];
+  away?: any[]; jobs: any[]; runs: any[]; orders: any[]; units: any[]; yarn: any[]; dispatches: any[]; rejects: any[]; readings: any[]; holds: any[]; ncrs: any[]; customers: string[]; operators: string[]; machines: string[];
 };
 // The server answers with resolvedAs; a box is a unit whose subject.unitKind is box. lots and the note are worked out here.
 const typeOf = (d: T) => (d.resolvedAs === "unit" && d.subject.unitKind === "box" ? "box" : d.resolvedAs);
 const TYPE_WORD: Record<string, string> = { unit: "Spool", box: "Box", job: "Job", order: "Order", lot: "Yarn lot" };
-const UNIT_STATUS: Record<string, string> = { stock: "In stock", allocated: "Allocated to an order", dispatched: "Dispatched", void: "Scrapped" };
+const UNIT_STATUS: Record<string, string> = { stock: "In stock", allocated: "Allocated to an order", dispatched: "Dispatched", transferred: "Sent to another stock place", void: "Scrapped" };
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return <section className="break-inside-avoid rounded-xl border border-gray-200 bg-white shadow-sm"><h2 className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-sm font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">{n}</span>{title}</h2><div className="p-3 text-sm">{children}</div></section>;
@@ -45,7 +45,8 @@ export default function Trace({ code }: { code: string }) {
     ...d.readings.map((r) => ({ at: r.at, t: r.name + " " + r.value + " " + r.unit + (r.inLimit ? " ok" : " OUT OF LIMITS") })),
     ...d.rejects.map((r) => ({ at: r.at, t: (r.rework ? "Rework " : "Reject ") + r.kg + " kg: " + r.reason })),
     ...d.holds.map((h) => ({ at: h.heldAt, t: "Hold on " + (h.label || h.kind) + ": " + h.reason })),
-    ...d.dispatches.map((x) => ({ at: x.at, t: "Dispatched on " + x.no + " to " + x.customer })),
+    ...d.dispatches.map((x) => ({ at: x.at, t: (x.kind === "transfer" ? "Sent to " + x.customer + " on " : "Dispatched on ") + x.no + (x.kind === "transfer" ? "" : " to " + x.customer) })),
+    ...(d.away || []).map((x) => ({ at: x.day + "T12:00:00", t: x.place + " balance: " + x.no + " to " + x.customer + " took " + x.qty + " " + x.unit + " of " + x.productCode })),
   ].filter((x) => x.at).sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()) : [];
 
   return (
@@ -61,6 +62,12 @@ export default function Trace({ code }: { code: string }) {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-display font-semibold">{TYPE_WORD[type]} {d.code}</h2><div className="print:hidden">{focus && <Btn kind="danger" onClick={() => setHold(focus)}>Place hold on this</Btn>}</div></div>
           {held.map((h) => <div key={h.id} className="flex flex-wrap items-center gap-2"><HoldBadge reason={(h.label || h.kind) + ": " + h.reason} /><Btn kind="plain" className="print:hidden" onClick={() => setRel({ id: h.id, label: h.label || h.kind })}>Release or scrap</Btn></div>)}
+          {d.away && d.away.length ? (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+              <b>Sold from the {d.away[0].place} balance.</b> These agent notes have taken this product since it was sent there. Which box went on which note is not known, because {d.away[0].place} is kept by quantity.
+              <ul className="mt-1 list-disc pl-5">{d.away.map((x, i) => <li key={i}><button type="button" className="text-primary underline" onClick={() => go("/dispatch/" + x.id)}>{x.no}</button> {x.day}, {x.customer}: {x.qty} {x.unit} of {x.productCode}</li>)}</ul>
+            </div>
+          ) : null}
           {reverse ? (
             <>
               <div className="grid grid-cols-2 gap-2 md:grid-cols-5"><Stat label="Jobs that used it" value={d.jobs.length} /><Stat label="Spools and boxes" value={d.units.length} /><Stat label="Orders" value={d.orders.length} /><Stat label="Customers" value={d.customers.length} /><Stat label="Already dispatched" value={d.units.filter((u) => u.status === "dispatched").length} tone={d.units.some((u) => u.status === "dispatched") ? "warn" : undefined} /></div>

@@ -23,7 +23,7 @@ check("four boxes of 100 m are packed for the order", boxes.length === 4 && boxe
 const mine = async () => { const s = await get("/finished/summary"); const p = s.byProduct.find((x) => x.code === product) || { onHandM: 0, away: {} }; return { durban: Math.round(p.onHandM || 0), cape: Math.round(p.away?.capetown || 0), totals: s.totals, places: s.places }; };
 const before = await mine();
 check("the starting figures can be read", before.durban >= 400, "durban " + before.durban + ", cape " + before.cape);
-const valueOf = (s) => Math.round(s.totals.value + s.places.reduce((a, p) => a + p.value, 0));
+const valueOf = (s) => Math.round(s.totals.value); // the total already counts every place
 
 const held = await call("POST", "/quality/holds", { code: boxes[3].label, reason: "Check: looks damaged" });
 check("a box is put on hold", held.s === 201 || held.s === 200, JSON.stringify(held.j).slice(0, 80));

@@ -164,6 +164,8 @@ Done (30 December): every note now has lines and the one view `ax_line_sent` is 
 **Trap:** pieces and metres (C3) in one table. Always store the unit.
 **Proven when:** five lines typed in under a minute. Stock is down by exactly that. The linked order closes. The same note number again is refused with a link to the first.
 
+Done (30 December): Despatch, Type an agent note (`/dispatch/agent`): customer, their number, day it left, lines, optional order; Enter on a quantity starts the next line. The order closes, the same number is refused with a link, below nothing asks first, goods brought back and cancel reverse it, and tracing a box lists the notes that took its product. `check-agent.mjs` (20 checks) and a keyboard run of five lines. Not proved: that a person types five lines in under a minute (only a script has); the printed note on paper.
+
 ### B5. The agent's count (S)
 **Do:** Type the count beside the balance, see the difference in metres and rand, give a reason, a supervisor posts it. The first count is the opening stock. Print a blank count sheet to email to the agent.
 **Proven when:** the balance equals the count, and the history shows who posted it and why.

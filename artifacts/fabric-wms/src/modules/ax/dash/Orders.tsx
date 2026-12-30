@@ -28,7 +28,7 @@ export default function Orders() {
         const since = addDays(today, -6);
         const created = d.all ? d.all.filter((o) => saDayOf(o.createdAt) >= since) : null;
         const createdM = created ? created.reduce((a, o) => a + (o.orderedM || 0), 0) : null;
-        const shippedM = d.dispatch ? d.dispatch.filter((n) => saDayOf(n.createdAt) >= since).reduce((a, n) => a + (n.metres || 0), 0) : null;
+        const shippedM = d.dispatch ? d.dispatch.filter((n) => n.kind !== "transfer" && (n.day || saDayOf(n.createdAt)) >= since).reduce((a, n) => a + (n.metres || 0), 0) : null;
         const waitingReq = d.inbox ? (d.inbox.rows || []).filter((r: any) => r.status === "new") : null;
         const otifPct = d.otif && d.otif.orders ? d.otif.totalPct : null;
         const lateSorted = [...late].sort((a, b) => String(a.due).localeCompare(String(b.due)));

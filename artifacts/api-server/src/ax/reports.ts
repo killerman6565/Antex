@@ -291,7 +291,7 @@ router.get("/home", view, async (_req, res) => {
       tiles("", "", ctx), uptimeReport(ctx, week), lostReport(ctx, week),
       query("SELECT coalesce(sum(kg),0)::float AS kg, count(*)::int AS n FROM ax_rejects WHERE at >= to_timestamp($1/1000.0)", [week.lo]),
       query("SELECT coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS m, count(*) FILTER (WHERE kind = 'unit')::int AS units FROM ax_units WHERE status <> 'void' AND packed_at >= to_timestamp($1/1000.0)", [today.lo]),
-      query("SELECT count(*) FILTER (WHERE kind = 'box')::int AS boxes, coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0)::float AS metres FROM ax_units WHERE status IN ('stock','allocated')"),
+      query("SELECT count(*) FILTER (WHERE kind = 'box')::int AS boxes, (coalesce(sum(metres) FILTER (WHERE kind = 'unit'),0) + coalesce((SELECT sum(qty) FROM ax_stock_moves WHERE unit = 'm'),0))::float AS metres FROM ax_units WHERE status IN ('stock','allocated')"),
       query("SELECT count(*) FILTER (WHERE status <> 'cancelled')::int AS total FROM ax_orders"),
       query("SELECT count(*)::int AS n FROM ax_materials m WHERE m.active AND m.min_qty > 0 AND coalesce((SELECT sum(qty) FROM ax_mat_lots l WHERE l.material_code = m.code AND l.status = 'in_stock'),0) < m.min_qty"),
       query("SELECT dept, count(*)::int AS n FROM ax_jobs WHERE status = 'draft' AND kind = 'main' GROUP BY dept"),

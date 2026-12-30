@@ -34,6 +34,7 @@ const Tv = lazyRetry(() => import("./pages/Tv"));
 const Packing = lazyRetry(() => import("./pages/Packing"));
 const Stock = lazyRetry(() => import("./pages/Stock"));
 const Dispatch = lazyRetry(() => import("./pages/Dispatch"));
+const AgentNote = lazyRetry(() => import("./packing/AgentNote"));
 const Materials = lazyRetry(() => import("./pages/Materials"));
 const Reports = lazyRetry(() => import("./pages/Reports"));
 const Masters = lazyRetry(() => import("./pages/Masters"));
@@ -124,6 +125,7 @@ export default function AxApp() {
               <Route path="/packing"><Packing /></Route>
               <Route path="/stock"><Stock /></Route>
               <Route path="/materials/:code?">{(p: { code?: string }) => <Materials code={p.code || ""} />}</Route>
+              <Route path="/dispatch/agent"><AgentNote /></Route>
               <Route path="/dispatch/:id?">{(p: { id?: string }) => <Dispatch id={p.id || ""} />}</Route>
               <Route path="/reports/:tab?">{(p: { tab?: string }) => <Reports tab={p.tab || ""} />}</Route>
               <Route path="/masters/:tab?">{(p: { tab?: string }) => <Masters tab={p.tab || ""} />}</Route>

@@ -5,7 +5,7 @@ import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls , Field } from "@/components/erp";
 import { useConfirm } from "@/components/confirm";
 import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
-import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
+import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc, type NoteLine } from "../labels";
 import { Dialog } from "../packing/ui";
 import { Advanced } from "../mode";
 import OrderLoad from "../packing/OrderLoad";
@@ -13,11 +13,11 @@ import type { PlacesData } from "../masters/places";
 import Sign from "../packing/Sign";
 import type { Unit } from "../types";
 
-type Past = { kind: string; theirRef: string; id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number; cancelled?: boolean };
-type NoteLine = { productCode: string; productName: string; qty: number; unit: string; orderNo: string | null };
+type Past = { kind: string; theirRef: string; day: string; id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number; cancelled?: boolean };
 type Doc = DispatchDoc & { id: number; children: Unit[]; noteLines: NoteLine[] };
 // A transfer note takes goods to another stock place of ours; a delivery note takes them to a customer.
-const noteName = (kind?: string) => (kind === "transfer" ? "Transfer note" : "Delivery note");
+const noteName = (kind?: string) => (kind === "transfer" ? "Transfer note" : kind === "agent" ? "Agent note" : "Delivery note");
+const qtyWords = (l: { qty: number; unit: string }) => (l.unit === "m" ? fmtM(l.qty) : fmtNum(l.qty) + " " + l.unit);
 
 export default function Dispatch({ id }: { id?: string }) {
   return id ? <OneNote id={id} /> : <NewNote />;
@@ -30,9 +30,9 @@ function OneNote({ id }: { id: string }) {
   const out = (ok: boolean) => setMsg(ok ? "" : "It did not print: a pop-up was blocked. Allow pop-ups for this site and try again.");
   return (
     <div>
-      <PageHead title={data ? noteName(data.kind) + " " + data.no : "Delivery note"} sub={data ? (data.kind === "transfer" ? "To " : "") + data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
-        <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All delivery notes</Link>
-        {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>{data.kind === "transfer" ? "Print transfer note" : "Print delivery note"}</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
+      <PageHead title={data ? noteName(data.kind) + " " + data.no : "Delivery note"} sub={data ? (data.kind === "transfer" ? "To " : "") + data.customer + ", " + (data.kind === "agent" ? "their note " + data.theirRef + ", left " + data.leftOn : fmtDateTime(data.createdAt)) : ""}>
+        <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All notes</Link>
+        {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>{data.kind === "transfer" ? "Print transfer note" : data.kind === "agent" ? "Print" : "Print delivery note"}</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" hidden={data.kind === "agent"} onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
       </PageHead>
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
@@ -41,12 +41,12 @@ function OneNote({ id }: { id: string }) {
           <Advanced>{data.lines && data.lines.length ? <div className="mb-3"><h2 className="mb-1 font-semibold">Order {data.orderNo}: ordered, sent and still to come</h2><Table head={["Line", "Product", "Ordered", "Sent before", "On this note", "Still to send"]} empty="">{data.lines.map((l) => <tr key={l.lineNo} className="border-t border-gray-100"><td className="p-2">{l.lineNo}</td><td className="p-2">{l.productCode}{l.customerCode ? <span className="text-xs text-blue-800"> (their code {l.customerCode})</span> : null}</td><td className="p-2">{fmtM(l.orderedM)}</td><td className="p-2">{fmtM(l.earlierM)}</td><td className="p-2">{fmtM(l.loadedM)}</td><td className={"p-2 " + (l.shortM > 0 ? "font-medium text-amber-800" : "")}>{l.shortM > 0 ? fmtM(l.shortM) + (l.closedShort ? " will not be sent" : " short") : l.overM > 0 ? fmtM(l.overM) + " over" : "complete"}</td></tr>)}</Table></div> : null}
             <p className="mb-3 text-sm text-gray-600">{[data.mode === "collection" ? "Collection" : "Delivery", data.address && "To: " + data.address, data.vehicle && "Vehicle: " + data.vehicle, data.driver && "Driver: " + data.driver, data.signedBy && "Signed by " + data.signedBy].filter(Boolean).join(" · ")}{data.signedCopyName ? <> · <a className="text-primary underline" href={"/api/ax/dispatch/" + data.id + "/signed-copy"}>Signed copy: {data.signedCopyName}</a></> : null}</p></Advanced>
           <p className="mb-3 text-sm text-gray-600">{[data.courier && "Courier: " + data.courier, data.waybill && "Waybill: " + data.waybill, data.note && "Note: " + data.note, "Made by " + data.createdBy].filter(Boolean).join(" · ")}</p>
-          {data.cancelledAt ? <div className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status"><b>Cancelled</b> on {fmtDateTime(data.cancelledAt)}{data.cancelledBy ? " by " + data.cancelledBy : ""}: {data.cancelReason}. The number is kept and the packs listed here went back into stock.</div> : null}
-          {data.kind !== "customer" && data.noteLines.length ? <div className="mb-3"><Table head={["Product", "Quantity"]} empty="">{data.noteLines.map((l, i) => <tr key={i} className="border-t border-gray-100"><td className="p-2">{l.productCode}<div className="text-xs text-gray-500">{l.productName}</div></td><td className="p-2">{l.unit === "m" ? fmtM(l.qty) : fmtNum(l.qty) + " " + l.unit}</td></tr>)}</Table></div> : null}
-          <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
+          {data.cancelledAt ? <div className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status"><b>Cancelled</b> on {fmtDateTime(data.cancelledAt)}{data.cancelledBy ? " by " + data.cancelledBy : ""}: {data.cancelReason}. The number is kept and {data.kind === "agent" ? "the quantity went back onto the balance." : "the packs listed here went back into stock."}</div> : null}
+          {data.kind !== "customer" && data.noteLines.length ? <div className="mb-3"><Table head={["Product", "Quantity"]} empty="">{data.noteLines.map((l, i) => <tr key={i} className="border-t border-gray-100"><td className="p-2">{l.productCode}<div className="text-xs text-gray-500">{l.productName}</div></td><td className="p-2">{qtyWords(l)}</td></tr>)}</Table></div> : null}
+          {data.kind === "agent" ? null : <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
             {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}{(u as { returned?: boolean }).returned ? <span className="ml-2 rounded bg-amber-100 px-1 font-sans text-xs text-amber-900">came back</span> : null}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
-          </Table>
-          {!data.cancelledAt ? <><Undo doc={data} onDone={reload} />
+          </Table>}
+          {!data.cancelledAt ? data.kind === "agent" ? <AgentUndo doc={data} onDone={reload} /> : <><Undo doc={data} onDone={reload} />
           <Advanced><div className="mt-4"><Sign dispatchId={data.id} already={data.signedBy} onSaved={reload} /></div></Advanced></> : null}
         </>
       ) : null}
@@ -85,6 +85,35 @@ function Undo({ doc, onDone }: { doc: Doc; onDone: () => void }) {
           {mode === "return" ? <div className="max-h-56 space-y-1 overflow-auto">{here.map((u) => <label key={u.id} className="flex min-h-[36px] items-center gap-2 text-sm"><input type="checkbox" checked={pick.includes(u.id)} onChange={(e) => setPick(e.target.checked ? [...pick, u.id] : pick.filter((x) => x !== u.id))} /><span className="font-mono font-semibold">{u.label}</span><span>{u.productCode}, {fmtM(u.metres)}</span></label>)}</div> : null}
           <Field label="Why?"><input className={inputCls} value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} /></Field>
           <div className="flex gap-2"><Btn kind={mode === "cancel" ? "danger" : "primary"} type="button" className="min-h-[44px]" disabled={busy} onClick={go}>{busy ? "Saving..." : mode === "cancel" ? "Cancel the note" : moved ? "Book them back" : "Book as returned"}</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => setMode("")}>Leave it</Btn></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// An agent note typed wrongly is cancelled; goods the customer brought back to the agent go onto the balance again.
+function AgentUndo({ doc, onDone }: { doc: Doc; onDone: () => void }) {
+  const [mode, setMode] = useState<"" | "cancel" | "return">(""); const [why, setWhy] = useState(""); const [qty, setQty] = useState<Record<number, string>>({}); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const picks = doc.noteLines.map((l) => ({ id: l.id!, qty: Number(String(qty[l.id!] || "").replace(",", ".")) })).filter((p) => p.qty > 0);
+  const open = (m: "cancel" | "return") => { setMode(m); setErr(""); setWhy(""); setQty({}); };
+  const go = async () => {
+    if (!why.trim()) { setErr("Say why."); return; }
+    if (mode === "return" && !picks.length) { setErr("Type how much came back."); return; }
+    setBusy(true); setErr("");
+    try { await axApi("/dispatch/" + doc.id + "/" + mode, send("POST", mode === "cancel" ? { reason: why.trim() } : { reason: why.trim(), lines: picks })); setMode(""); onDone(); }
+    catch (e: any) { setErr(e.message || "Did not work"); } finally { setBusy(false); }
+  };
+  if (!doc.noteLines.length) return null;
+  return (
+    <div className="mt-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      {!mode ? <div className="flex flex-wrap items-center gap-2"><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("return")}>Goods came back</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("cancel")}>Cancel this note</Btn><span className="text-xs text-gray-500">Cancel only if it was typed wrongly.</span></div> : (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{mode === "cancel" ? "Cancel " + doc.no : "What came back from " + doc.no + "?"}</h3>
+          <p className="text-xs text-gray-600">{mode === "cancel" ? "The quantity goes back onto the balance and any order is open again. The note keeps its number." : "It goes back onto the balance, and the order counts it as not sent."}</p>
+          <Notice>{err}</Notice>
+          {mode === "return" ? <div className="space-y-1">{doc.noteLines.map((l) => <label key={l.id} className="flex min-h-[36px] flex-wrap items-center gap-2 text-sm"><span className="min-w-0 flex-1 break-all">{l.productCode}, {qtyWords(l)} went</span><input inputMode="decimal" aria-label={"How much of " + l.productCode + " came back"} className={inputCls + " !w-28 text-right"} value={qty[l.id!] || ""} onChange={(e) => setQty((v) => ({ ...v, [l.id!]: e.target.value }))} /><span>{l.unit}</span></label>)}</div> : null}
+          <Field label="Why?"><input className={inputCls} value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} /></Field>
+          <div className="flex gap-2"><Btn kind={mode === "cancel" ? "danger" : "primary"} type="button" className="min-h-[44px]" disabled={busy} onClick={go}>{busy ? "Saving..." : mode === "cancel" ? "Cancel the note" : "Book as returned"}</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => setMode("")}>Leave it</Btn></div>
         </div>
       )}
     </div>
@@ -143,7 +172,7 @@ function NewNote() {
 
   return (
     <div>
-      <PageHead title="Dispatch" sub="Scan boxes onto the truck, then print the delivery note." />
+      <PageHead title="Dispatch" sub="Scan boxes onto the truck, then print the delivery note.">{others.length ? <Link href="/dispatch/agent" className="inline-flex min-h-[44px] items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-gray-50">Type an agent note</Link> : null}</PageHead>
       <Advanced><OrderLoad onDone={() => { avail.reload(); past.reload(); sum.reload(); }} /></Advanced>
       <Notice>{err || avail.err || past.err}</Notice>
       {made ? (
@@ -192,10 +221,10 @@ function NewNote() {
         </div>
       </div>
 
-      <h2 className="mb-2 text-xl font-display font-semibold">Past delivery notes</h2>
+      <h2 className="mb-2 text-xl font-display font-semibold">Past notes</h2>
       <div className="mb-2 max-w-sm"><label className="sr-only" htmlFor="ds-pq">Search delivery notes</label><input id="ds-pq" className={inputCls + " h-10"} placeholder="Search number, customer, waybill" value={pq} onChange={(e) => setPq(e.target.value)} /></div>
       <Table head={["Note", "Customer or place", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
-        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link>{p.kind === "transfer" ? <span className="ml-2 rounded bg-blue-100 px-1 text-xs text-blue-900">transfer</span> : null}{p.cancelled ? <span className="ml-2 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">cancelled</span> : null}</td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2">{p.cancelled ? null : <span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span>}</td></tr>)}
+        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link>{p.kind === "transfer" ? <span className="ml-2 rounded bg-blue-100 px-1 text-xs text-blue-900">transfer</span> : null}{p.kind === "agent" ? <span className="ml-2 rounded bg-purple-100 px-1 text-xs text-purple-900">agent {p.theirRef}</span> : null}{p.cancelled ? <span className="ml-2 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">cancelled</span> : null}</td><td className="p-2">{p.customer}</td><td className="p-2">{p.kind === "agent" ? "left " + p.day.slice(8, 10) + "/" + p.day.slice(5, 7) : fmtDateTime(p.createdAt)}</td><td className="p-2">{p.kind === "agent" ? "" : fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2">{p.cancelled ? null : <span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn>{p.kind === "agent" ? null : <Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn>}</span>}</td></tr>)}
       </Table>
       {ask ? (
         <Dialog title="Different customer" onClose={() => setAsk(null)}>

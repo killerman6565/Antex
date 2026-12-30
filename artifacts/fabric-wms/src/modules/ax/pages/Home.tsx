@@ -83,7 +83,7 @@ export default function Home() {
   const { home, up, lost, rej, out, shortages, disp, fin, orders } = data; const t = todaySA();
   const late = (orders || []).filter((o: any) => o.risk === "late"), risky = (orders || []).filter((o: any) => o.risk === "at_risk");
   const m = home?.machines; const outM = out ? out.depts.filter((x: any) => x.day === t).reduce((s: number, x: any) => s + x.metres, 0) : null;
-  const sentToday = (disp || []).filter((d: any) => saDayOf(d.createdAt) === t);
+  const sentToday = (disp || []).filter((d: any) => d.kind !== "transfer" && !d.cancelled && (d.day || saDayOf(d.createdAt)) === t);
   const noTime = up && up.total.plannedMin === 0; const upPct = up ? up.total.uptimePct : null;
   const upTarget = targetOf(lookups, "uptime_pct"), knitTarget = targetOf(lookups, "reject_pct", "knitting");
 

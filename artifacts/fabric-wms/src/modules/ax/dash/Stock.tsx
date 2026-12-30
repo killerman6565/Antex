@@ -27,7 +27,7 @@ export default function Stock() {
         const tot = d.fin?.totals; const prods: any[] = d.fin?.byProduct || []; const below = prods.filter((p) => p.state === "below" || (p.min !== null && p.min !== undefined && p.onHandM < p.min));
         const slow = prods.filter((p) => p.slow).sort((a, b) => b.ageDays - a.ageDays); const oldest = [...prods].sort((a, b) => (b.ageDays || 0) - (a.ageDays || 0))[0];
         const wTarget: number | null = d.waste?.targetPct ?? null; const wastePct: number | null = d.waste?.pct ?? null; const wasteKg: number | undefined = d.waste?.loggedKg;
-        const sentThisWeek = (d.disp || []).filter((x: any) => saDayOf(x.createdAt) >= weekAgo);
+        const sentThisWeek = (d.disp || []).filter((x: any) => x.kind !== "transfer" && !x.cancelled && (x.day || saDayOf(x.createdAt)) >= weekAgo);
         const toShip = (d.ready || []).filter((o: any) => o.readyM - o.dispatchedM > 0); const shipLate = toShip.filter((o: any) => o.due && dayText(o.due) < today);
         const open = (d.pos || []).filter((p: any) => ["draft", "sent", "part"].includes(p.status)); const overdue = open.filter((p: any) => p.status !== "draft" && p.expected && dayText(p.expected) < today);
         const packed = d.home?.packedToday; const needOrder = out.length + now.length;

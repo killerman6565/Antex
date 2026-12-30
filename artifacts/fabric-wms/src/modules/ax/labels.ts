@@ -202,7 +202,8 @@ export function printRunLabel(r: RunLabel, size: LabelSize = "100x50"): boolean 
 
 // ---------------------------------------------------------------- delivery note and packing list (A4)
 export type DispatchLine = { lineNo: number; productCode: string; productName: string; customerCode?: string; orderedM: number; loadedM: number; earlierM: number; shortM: number; overM: number; closedShort?: boolean };
-export type DispatchDoc = { kind?: string; no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
+export type NoteLine = { id?: number; productCode: string; productName: string; qty: number; unit: string; orderNo: string | null };
+export type DispatchDoc = { kind?: string; theirRef?: string; leftOn?: string | null; noteLines?: NoteLine[]; no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
   orderNo?: string; mode?: string; vehicle?: string; driver?: string; address?: string; signedBy?: string; signedAt?: string | null; signature?: string; signedCopyName?: string; lines?: DispatchLine[]; cancelledAt?: string | null; cancelReason?: string; cancelledBy?: string };
 const DOC_CSS = "body{font-family:Arial,sans-serif;font-size:11px;color:#000}h1{font-size:20px;margin:0}table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border:1px solid #000;padding:3px 5px;text-align:left}th{background:#eee}td.n,th.n{text-align:right}.top{display:flex;justify-content:space-between;align-items:flex-start}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;padding-top:3px}.no{font-size:16px;font-weight:bold}.bc{height:11mm;width:50mm}.short{font-weight:bold}h2{font-size:13px;margin:12px 0 0}";
 
@@ -223,7 +224,15 @@ const head = (d: DispatchDoc, title: string) => {
 };
 const sigs = (d: DispatchDoc) => d.signature ? `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div><img src="${esc(d.signature)}" style="height:40px;display:block"> Received by ${esc(d.signedBy)}${d.signedAt ? ", " + dmy(d.signedAt) : ""}</div></div>` : `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div>Received by (name, signature, date)</div></div>`;
 
+/** The office's own copy of a note typed from the agent's paper. */
+function printAgent(d: DispatchDoc): boolean {
+  const rows = (d.noteLines || []).map((l) => `<tr><td>${esc(l.productCode)}<br>${esc(l.productName)}</td><td>${esc(l.orderNo || "")}</td><td class="n">${num(l.qty)} ${esc(l.unit)}</td></tr>`).join("");
+  const body = head(d, "Agent despatch note (internal)") + `<p><b>Their note:</b> ${esc(d.theirRef || "")} &nbsp; <b>Left on:</b> ${dmy(d.leftOn || d.createdAt)}</p><table><tr><th>Product</th><th>Order</th><th class="n">Quantity</th></tr>${rows}</table>`;
+  return openAndPrint("Agent note " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
+}
+
 export function printDeliveryNote(d: DispatchDoc): boolean {
+  if (d.kind === "agent") return printAgent(d);
   const kids = (id: number) => (d.children || []).filter((c) => c.parentId === id);
   const rows = d.units.map((u) => `<tr><td>${esc(u.label)}</td><td>${esc(u.productCode)}${u.customerCode ? " (" + esc(u.customerCode) + ")" : ""}<br>${esc(u.productName)}</td><td>${esc(u.orderNo)}</td><td>${u.kind === "box" ? "Box " + (u.boxNo ? u.boxNo + " of " + (u.boxOf || u.boxNo) + ", " : "of ") + kids(u.id).length : esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`).join("");
   const t = docTotals(d);

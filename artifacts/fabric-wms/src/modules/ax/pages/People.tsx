@@ -5,6 +5,7 @@ import { PageHead, Btn, Card, Notice, Field, Table, inputCls, useLoad } from "@/
 import { axApi, send, useLookups, useQueryParam, todaySA, dueDay } from "../shared";
 import { Advanced, useMode } from "../mode";
 import { Tip } from "../platform/Tip";
+import BadgeSheet from "../care/BadgeSheet";
 
 // People. Basic: the list with clock numbers and PIN reset. Advanced: who is in today, skills by machine group, the shift roster.
 const TABS: [string, string][] = [["", "People"], ["attendance", "Who is in"], ["skills", "Skills"], ["roster", "Roster"]];
@@ -34,15 +35,18 @@ function DeptSelect({ value, onChange, all = true }: { value: string; onChange: 
 function List() {
   const [dept, setDept] = useQueryParam("dept"); const [q, setQ] = useQueryParam("q"); const [msg, setMsg] = useState(""); const [bad, setBad] = useState(""); const [busy, setBusy] = useState(""); const { ask: sure, dialog } = useConfirm();
   const { data, err, reload } = useLoad<Person[]>(() => axApi("/people?dept=" + dept), [dept]);
+  const [badges, setBadges] = useState<string[] | null>(null);
   const rows = (data || []).filter((p) => p.active && (!q || (p.name + " " + p.clock).toLowerCase().includes(q.toLowerCase())));
   const reset = async (p: Person) => {
     if (!(await sure({ title: "Reset the PIN for " + p.name + "?", body: "They choose a new one the next time they log in on a tablet.", confirm: "Reset PIN", cancel: "Keep PIN" }))) return;
     setBusy(p.clock); setMsg(""); setBad("");
     try { await axApi("/people/" + encodeURIComponent(p.clock), send("PUT", { resetPin: true })); setMsg("PIN reset for " + p.name + "."); reload(); } catch (e: any) { setBad(e.message); } finally { setBusy(""); }
   };
+  if (badges) return <BadgeSheet clocks={badges} onClose={() => setBadges(null)} />;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-3">{dialog}<DeptSelect value={dept} onChange={setDept} /><Field label="Find by name or clock number"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+      <div className="flex flex-wrap items-end gap-3">{dialog}<DeptSelect value={dept} onChange={setDept} /><Field label="Find by name or clock number"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field>
+        <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" disabled={!rows.length || rows.length > 200} onClick={() => setBadges(rows.map((p) => p.clock))}>Sign-in badges ({rows.length})</Btn></div>
       {msg && <Notice kind="ok">{msg}</Notice>}{(bad || err) && <Notice>{bad || err}</Notice>}
       {!data ? <p className="text-sm text-gray-600" role="status">Loading...</p> : (
         <Table head={["Clock no.", "Name", "Department", "Shift", "PIN", ""]} empty="Nobody matches.">

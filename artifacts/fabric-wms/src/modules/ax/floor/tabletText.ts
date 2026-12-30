@@ -282,6 +282,25 @@ const T: Record<string, [string, string, string]> = {
   "Weft gear A": ["Inslagrat A", "Igiya lokuluka A", "Gear ea weft A"], // check zu,st
   "Weft gear B": ["Inslagrat B", "Igiya lokuluka B", "Gear ea weft B"], // check zu,st
   "Yarn to issue": ["Garing om uit te gee", "Intambo yokukhipha", "Khoele e lokelang ho fanoa"], // check zu,st
+  // E2 (30 December): first drafts, to be read by a first-language speaker with the rest
+  "job": ["werk", "umsebenzi", "mosebetsi"], // check zu,st
+  "How many metres": ["Hoeveel meter", "Amamitha amangaki", "Dimithara tse kae"], // check zu,st
+  "Speed": ["Spoed", "Isivinini", "Lebelo"],
+  "Tap": ["Tik", "Thinta", "Tobetsa"], // check zu,st
+  "Job started": ["Werk begin", "Umsebenzi uqalile", "Mosebetsi o qadile"], // check st
+  "Running again": ["Loop weer", "Uyasebenza futhi", "O sebetsa hape"], // check zu,st
+  "Pick the reason": ["Kies die rede", "Khetha isizathu", "Khetha lebaka"],
+  "It is broken: call the workshop": ["Dit is stukkend: bel die werkswinkel", "Iphukile: biza iwekshophu", "E robehile: bitsa wekshopo"], // check zu,st
+  "Calls the workshop": ["Bel die werkswinkel", "Ibiza iwekshophu", "E bitsa wekshopo"], // check zu,st
+  "Used here lately": ["Onlangs hier gebruik", "Kusetshenziswe lapha maduze", "E sebedisitsoe mona haufinyane"], // check zu,st
+  "This stops the machine and calls the workshop.": ["Dit stop die masjien en bel die werkswinkel.", "Lokhu kumisa umshini futhi kubize iwekshophu.", "Sena se emisa metjhini mme se bitsa wekshopo."], // check zu,st
+  "Saved. The workshop has been called.": ["Gestoor. Die werkswinkel is gebel.", "Kugciniwe. Iwekshophu ibizwe.", "Ho bolokiloe. Wekshopo e bitsitsoe."], // check zu,st
+  "Set-up saved. Speed:": ["Opstelling gestoor. Spoed:", "Ukusetha kugciniwe. Isivinini:", "Tlhophiso e bolokiloe. Lebelo:"], // check zu,st
+  "Kept on this tablet. It sends when the signal is back.": ["Op hierdie tablet gehou. Dit stuur wanneer die sein terug is.", "Kugcinwe kule thebulethi. Kuzothunyelwa uma isignali isibuyile.", "E bolokiloe tabletong ena. E tla romelloa ha letshwao le khutla."], // check zu,st
+  "Scan your badge": ["Skandeer jou kaart", "Skena ibheji lakho", "Skena beije ya hao"], // check zu,st
+  "Or type your clock number": ["Of tik jou klokkaartnommer", "Noma uthayiphe inombolo yewashi lakho", "Kapa o ngole nomoro ya hao ya oloki"], // check zu,st
+  "That badge is not on the list. Ask your supervisor.": ["Daardie kaart is nie op die lys nie. Vra jou toesighouer.", "Lelo bheji alikho ohlwini. Buza umphathi wakho.", "Beije eo ha e lethathamong. Botsa molaoli oa hao."], // check zu,st
+  "No machines have been given to you yet. The busy ones are first.": ["Nog geen masjiene aan jou gegee nie. Die besige masjiene is eerste.", "Awukanikezwa mishini okwamanje. Esebenzayo iza kuqala.", "Ha o so fuoe metjhini. E sebetsang e tla pele."], // check zu,st
 };
 
 /** t("Hello {}", "Sipho"): the phrase in the chosen language, with the {} filled. */

@@ -28,6 +28,15 @@ function shape(r: any, m1: number, m2: number) {
 }
 async function limits() { const st = await settings(); const m1 = settingNum(st, "callEscalateMin1", 5), m2 = Math.max(m1, settingNum(st, "callEscalateMin2", 15)); return { m1, m2 }; }
 
+/** One open call of a kind for a machine: the same call again (a second press, or the tablet sending it twice) is the first one. */
+export async function raiseCall(kind: string, machine: string, dept: string, who: string, note: string, at: Date) {
+  const dup = (await query("SELECT id FROM ax_calls WHERE kind = $1 AND machine = $2 AND closed_at IS NULL LIMIT 1", [kind, machine]))[0];
+  if (dup) return { id: dup.id as number, duplicate: true };
+  const r = (await query("INSERT INTO ax_calls (kind, machine, dept, note, raised_by, raised_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [kind, machine, dept, note, who, at]))[0];
+  await event("call", who, CALL_KINDS[kind].label + " called" + (machine ? " to " + machine : ""), {});
+  return { id: r.id as number, duplicate: false };
+}
+
 router.get("/types", view, (_req, res) => res.json(Object.entries(CALL_KINDS).map(([key, v]) => ({ key, label: v.label }))));
 
 // What is open now (waiting or answered but not closed): the bell and the floor screen read this.
@@ -47,12 +56,8 @@ router.post("/", floor, async (req, res) => {
     const code = text(b.machine, 40); let dept = text(b.dept, 30);
     if (code) { const m = (await query("SELECT dept FROM ax_machines WHERE code = $1", [code]))[0]; if (!m) throw missing("Machine"); dept = m.dept; }
     const who = text(b.operator, 80) || actor(req);
-    // the same call from the same machine is not raised twice (a second press, or the tablet sending it again after a dropped signal)
-    const dup = (await query("SELECT id FROM ax_calls WHERE kind = $1 AND machine = $2 AND closed_at IS NULL LIMIT 1", [kind, code]))[0];
-    if (dup) { res.json({ id: dup.id, duplicate: true }); return; }
-    const r = (await query("INSERT INTO ax_calls (kind, machine, dept, note, raised_by, raised_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [kind, code, dept, text(b.note, 200), who, when(b)]))[0];
-    await event("call", who, CALL_KINDS[kind].label + " called" + (code ? " to " + code : ""), {});
-    res.status(201).json({ id: r.id });
+    const r = await raiseCall(kind, code, dept, who, text(b.note, 200), when(b));
+    res.status(r.duplicate ? 200 : 201).json(r.duplicate ? r : { id: r.id });
   } catch (e) { fail(res, e); }
 });
 router.post("/:id/ack", floor, async (req, res) => {

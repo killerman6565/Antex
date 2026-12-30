@@ -23,6 +23,7 @@ import m0061 from "../../migrations/0061_antex_checks.sql";
 import m0062 from "../../migrations/0062_antex_labels.sql";
 import m0063 from "../../migrations/0063_antex_sage.sql";
 import m0064 from "../../migrations/0064_antex_health.sql";
+import m0065 from "../../migrations/0065_antex_badges.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -60,4 +61,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0062_antex_labels", sql: m0062 },
   { id: "0063_antex_sage", sql: m0063 },
   { id: "0064_antex_health", sql: m0064 },
+  { id: "0065_antex_badges", sql: m0065 },
 ];

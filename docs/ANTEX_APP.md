@@ -10,7 +10,7 @@ Built by BMA for Antex cc, replacing Autodesk Fusion Operations. This is the fir
 | Order inbox | One list for every order request (the four or five order mailboxes). Paste an email in, or let a forwarding rule post it. Requests waiting more than a day are flagged. Nothing becomes an order until a person confirms the draft | `/inbox` |
 | Orders | Fast entry from pre-filled product lists, repeat the last order for a customer, paste-an-email draft, quote of machine time and earliest finish per line, make-to-stock orders. Overview with late and at-risk flags and drill-down by department | `/orders` |
 | Planning | Machine Gantt for the whole factory, department buttons next to Add plan, hover card (customer, metres, product, predicted finish, on track or late), colour-coded tiles, dotted draft tiles that department heads approve and reshuffle, prep jobs (warping, winding) ahead of the loom job, queue of unplanned jobs, job card and set-up sheet | `/planning` |
-| Tablet | Clock number and PIN sign-in, big colour buttons, English, Afrikaans, Zulu and Sesotho, several machines per operator, two operators on one tablet, start, set-up with measured run speed (replaces the stopwatch), output, stop reasons with a running timer, rejects, waste, checklists, finish | `/tablet` |
+| Tablet | Badge scan or clock number and PIN sign-in, big colour buttons, English, Afrikaans, Zulu and Sesotho, several machines per operator, two operators on one tablet, start, set-up with measured run speed (replaces the stopwatch), output, stop reasons with a running timer, rejects, waste, checklists, finish | `/tablet` |
 | Packing and labels | Weigh-in against the expected weight with tolerance, unique barcode label for each piece (product, quantity, gross and net weight), boxes holding pieces, rejects at packing | `/packing` |
 | Finished stock | By customer, product and location: boxes, pieces, metres and value; scan a label; slow-moving flag; move, allocate, void, reprint | `/stock` |
 | Dispatch | Load by scanning, delivery note, past notes | `/dispatch` |
@@ -166,6 +166,14 @@ The sample is made from the machines up (`ax/sampleFactory.ts`), so a client who
 - Cape Town holds stock sent from Durban, with two of the agent's notes typed against it.
 - It is a picture of the moment it was loaded. Load it (or clear and load again) on the day you show it: left alone for days, open runs make uptime creep up and finish dates move.
 - Clearing puts back every product weight, speed, price and stock level the sample filled in. (The earlier loader could wipe a real weight or minimum level on clearing.)
+
+### The tablet, from the operator's side (30 December)
+
+- Sign in by scanning your badge (camera or barcode scanner; no PIN), or by clock number and PIN. Print badges under People. A badge says who did the work, like the PIN: it is not a lock, and a new one stops the old one.
+- Your machines come first, then the busy ones, then the idle ones. With none given to you, the screen shows all of them.
+- One "Stopped" button. Choosing "Break down" opens the fault list; that stops the machine, marks it down and calls the workshop. The call closes when the machine is marked repaired.
+- The reasons used last on that machine are at the top. One-head machines never say "per head". Every figure is keyed on a big pad. "Saved" stays on screen for three seconds.
+- `scripts/antex/walk-operator.mjs` taps through an operator's hour: 19 taps, nothing smaller than 48 px.
 
 ## Known limits (read before go-live)
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { badgeFrom, tabletOrder } from "@workspace/production-calc/antex";
 import { axApi, send, fmtM, usePoll, useLookups } from "../shared";
 import { TLANGS, makeT, toTLang, type TLang } from "../floor/tabletText";
 import { Banner, Big, Ctx, NumPad, TabHeader, TONE, mmss, tileTone, useAct, useTab, type Operator, type Tile } from "../floor/ui";
@@ -31,11 +32,34 @@ export default function Tablet({ dept: deptProp }: { dept: string }) {
   };
   const signOut = useCallback(() => { sessionStorage.removeItem("ax.tablet.op"); setOp(null); }, []);
 
+  // A badge arrives from a scanner (it types the code and presses Enter) or from the camera, which opens the address printed on the badge. No PIN is asked.
+  const [badgeMsg, setBadgeMsg] = useState("");
+  const signRef = useRef(signedIn); signRef.current = signedIn;
+  const badgeSignIn = useCallback(async (typed: string) => {
+    const badge = badgeFrom(typed); if (!badge) return;
+    try { const r = await axApi<any>("/floor/login", send("POST", { badge })); setBadgeMsg(""); signRef.current({ clock: r.clock, name: r.name, label: r.label, lang: toTLang(r.lang) }); }
+    catch (e: any) { setBadgeMsg(e && e.message ? e.message : "No connection."); }
+  }, []);
+  useEffect(() => {
+    let buf = "", last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (Date.now() - last > 1000) buf = ""; last = Date.now();
+      if (e.key === "Enter") { const badge = badgeFrom(buf); buf = ""; if (badge) { e.preventDefault(); e.stopPropagation(); void badgeSignIn(badge); } }
+      else if (e.key.length === 1) buf = (buf + e.key).slice(-400);
+    };
+    window.addEventListener("keydown", onKey, true); return () => window.removeEventListener("keydown", onKey, true);
+  }, [badgeSignIn]);
+  useEffect(() => {
+    // the address is cleared at once, so the badge does not stay in the history
+    const read = () => { const h = window.location.hash; if (!badgeFrom(h)) return; window.history.replaceState(null, "", window.location.pathname + window.location.search); void badgeSignIn(h); };
+    read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read);
+  }, [badgeSignIn]);
+
   return (
     <div className="min-h-screen bg-gray-100 text-gray-900" lang={lang}>
       {/* op is empty only on the sign-in screen, which does not read it */}
       <Ctx.Provider value={{ t, op: op as Operator, lang, setLang: pickLang }}>
-        {!op ? <SignIn t={t} lang={lang} pickLang={pickLang} recent={recent} onIn={signedIn} /> : <Session dept={deptProp} signOut={signOut} />}
+        {!op ? <SignIn t={t} lang={lang} pickLang={pickLang} recent={recent} onIn={signedIn} badgeMsg={badgeMsg} /> : <Session dept={deptProp} signOut={signOut} />}
       </Ctx.Provider>
     </div>
   );
@@ -43,8 +67,8 @@ export default function Tablet({ dept: deptProp }: { dept: string }) {
 
 // ---------------------------------------------------------------- sign-in
 type Step = "clock" | "pin" | "newpin" | "confirm";
-const KNOWN_API: string[] = ["That PIN is not right.", "That clock number is not on the list. Ask your supervisor."];
-function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pickLang: (l: TLang) => void; recent: Recent[]; onIn: (o: Operator) => void }) {
+const KNOWN_API: string[] = ["That PIN is not right.", "That clock number is not on the list. Ask your supervisor.", "That badge is not on the list. Ask your supervisor."];
+function SignIn({ t, lang, pickLang, recent, onIn, badgeMsg }: { t: TFn; lang: TLang; pickLang: (l: TLang) => void; recent: Recent[]; onIn: (o: Operator) => void; badgeMsg: string }) {
   const { data: people, err: loadErr } = usePoll<Person[]>(() => axApi("/floor/people"), 120_000);
   const [step, setStep] = useState<Step>("clock"); const [clock, setClock] = useState(""); const [pin, setPin] = useState(""); const [first, setFirst] = useState(""); const [msg, setMsg] = useState(""); const touched = useRef(false); const lang0 = useRef(lang);
   useEffect(() => { if (lang !== lang0.current) touched.current = true; }, [lang]); // a language chosen on this screen is the person's choice
@@ -70,16 +94,17 @@ function SignIn({ t, lang, pickLang, recent, onIn }: { t: TFn; lang: TLang; pick
       void a.run(async () => { await axApi("/floor/pin", send("POST", { clock, pin: v })); finish(await axApi("/floor/login", send("POST", { clock, pin: v }))); });
     }
   };
-  const title = step === "clock" ? t("Enter your clock number") : step === "pin" ? t("Your PIN") : step === "newpin" ? t("Choose a PIN of 4 numbers") : t("Type the PIN again");
+  const title = step === "pin" ? t("Your PIN") : step === "newpin" ? t("Choose a PIN of 4 numbers") : t("Type the PIN again");
 
   return (
     <div className="min-h-screen">
     <TabHeader title={t("Production tablet")} right={null} />
     <div className="mx-auto flex max-w-[900px] flex-col p-4">
       <h1 className="mb-1 text-center text-3xl font-bold">{step !== "clock" && who ? t("Hello {}", who.name) : t("Sign in")}</h1>
-      <div className="mb-3 text-center text-2xl">{title}</div>
+      {step === "clock" && <div className="mb-3 flex items-center justify-center gap-3 rounded-2xl border-4 border-sky-600 bg-sky-50 p-3 text-2xl font-bold text-sky-900"><ScanLine size={34} aria-hidden />{t("Scan your badge")}</div>}
+      <div className="mb-3 text-center text-2xl">{step === "clock" ? t("Or type your clock number") : title}</div>
       <Banner err={a.err && !msg ? a.err : ""} />
-      {(msg || loadErr) && <div role="alert" className="mb-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-center text-xl font-bold text-red-900">⚠ {msg || loadErr}</div>}
+      {(msg || loadErr || badgeMsg) && <div role="alert" className="mb-3 rounded-xl border-4 border-red-600 bg-red-50 p-3 text-center text-xl font-bold text-red-900">⚠ {msg || loadErr || apiMsg(badgeMsg)}</div>}
       <div className="mx-auto w-full max-w-md">
         {step === "clock" ? (
           <>
@@ -125,28 +150,31 @@ function Session({ dept: deptProp, signOut }: { dept: string; signOut: () => voi
 
   const startedByMe = (tiles || []).filter((x) => x.running.some((j) => (j.operator || "").startsWith(op.clock + " "))).map((x) => x.code);
   const mineCodes = [...new Set([...assigned, ...mineSaved, ...startedByMe])];
-  const mine = (tiles || []).filter((x) => mineCodes.includes(x.code));
+  const mine = tabletOrder((tiles || []).filter((x) => mineCodes.includes(x.code)), mineCodes);
   const setMine = (codes: string[]) => { setMineSaved(codes); store.set("ax.tablet.mine." + op.clock, codes); };
   const pickDept = (d: string) => { setDept(d); store.set("ax.tablet.dept", d); };
-  const shown = all ? tiles || [] : mine;
+  // nobody given machines yet: everything, the busy ones first, instead of an empty screen
+  const showAll = all || !mine.length;
+  const shown = showAll ? tabletOrder(tiles || [], mineCodes) : mine;
   // Home always lands on the same place: no machine open, My machines, top of the page
   const goHome = () => { setOpen(null); setAll(false); setAdding(false); window.scrollTo({ top: 0 }); window.history.replaceState(null, "", window.location.pathname); };
 
   return (
     <div className="pb-28">
-      <TabHeader title={open ? open + " " + (lookups?.departments.find((d) => d.key === (tiles || []).find((x) => x.code === open)?.dept)?.name || "").toLowerCase() : t("My machines")} onBack={open ? goHome : undefined} onWho={signOut} dept={open ? undefined : lookups?.departments.find((d) => d.key === dept)?.name} right={open ? null : <CallButton machine="" />} />
+      <TabHeader title={open ? open + " " + (lookups?.departments.find((d) => d.key === (tiles || []).find((x) => x.code === open)?.dept)?.name || "").toLowerCase() : showAll ? t("All machines") : t("My machines")} onBack={open ? goHome : undefined} onWho={signOut} dept={open ? undefined : lookups?.departments.find((d) => d.key === dept)?.name} right={open ? null : <CallButton machine="" />} />
       <OfflineBanner />
       {open ? <MachineScreen code={open} lookups={lookups || null} onHome={goHome} /> : (
         <div className="mx-auto max-w-[900px] p-3">
           <p className="mb-3 text-lg text-gray-700">{t("Signed in with clock number {}. Tap a machine to work on it.", op.clock)}</p>
           <Banner err={err} />
           {!tiles && !err && <div className="p-6 text-2xl">{t("Loading...")}</div>}
-          {tiles && !shown.length && <div className="p-6 text-2xl text-gray-600">{all ? t("No machines yet. Tap Add a machine.") : t("No machines have been given to you yet. Scan a machine label, or tap All machines.")}</div>}
+          {tiles && !shown.length && <div className="p-6 text-2xl text-gray-600">{t("No machines yet. Tap Add a machine.")}</div>}
+          {tiles && !mine.length && !!shown.length && <p className="mb-3 text-lg text-gray-700">{t("No machines have been given to you yet. The busy ones are first.")}</p>}
           <div className="space-y-3">{shown.map((x) => <MachineCard key={x.code} tile={x} now={now} onOpen={() => setOpen(x.code)} />)}</div>
           <button type="button" onClick={() => setAdding(true)} className="mt-3 flex min-h-[72px] w-full items-center justify-center gap-3 rounded-2xl border-2 border-sky-600 bg-white text-2xl font-bold text-sky-800 focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-600"><ScanLine size={30} aria-hidden />{t("Scan the machine label to switch")}</button>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Big kind={!all ? "blue" : "plain"} onClick={() => setAll(false)} className="!min-h-[56px] !text-lg">{t("My machines")}</Big>
-            <Big kind={all ? "blue" : "plain"} onClick={() => setAll(true)} className="!min-h-[56px] !text-lg">{t("All machines")}</Big>
+            <Big kind={!showAll ? "blue" : "plain"} disabled={!mine.length} onClick={() => setAll(false)} className="!min-h-[56px] !text-lg">{t("My machines")}</Big>
+            <Big kind={showAll ? "blue" : "plain"} onClick={() => setAll(true)} className="!min-h-[56px] !text-lg">{t("All machines")}</Big>
             {!deptProp && lookups && <><Big kind={dept === "" ? "blue" : "plain"} onClick={() => pickDept("")} className="!min-h-[56px] !text-lg">{t("All departments")}</Big>{lookups.departments.map((d) => <Big key={d.key} kind={dept === d.key ? "blue" : "plain"} onClick={() => pickDept(d.key)} className="!min-h-[56px] !text-lg">{t(d.name)}</Big>)}</>}
           </div>
         </div>
@@ -165,9 +193,9 @@ function MachineCard({ tile, now, onOpen }: { tile: Tile; now: number; onOpen: (
   const chipCls = stop || tone === "amber" ? "bg-amber-100 text-amber-900" : setupDue ? "bg-sky-100 text-sky-900" : tone === "red" ? "bg-red-100 text-red-900" : tone === "green" ? "bg-green-100 text-green-900" : "bg-gray-100 text-gray-700";
   return (
     <button type="button" onClick={onOpen} className="flex w-full items-center gap-4 rounded-2xl border-2 bg-white p-3 text-left focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:scale-[0.99]" style={{ borderColor: stop || setupDue ? undefined : c.bg }}>
-      <span className="w-28 shrink-0 text-3xl font-black">{tile.code}</span>
+      <span className={"w-40 shrink-0 whitespace-nowrap font-black " + (tile.code.length > 7 ? "text-xl" : "text-3xl")}>{tile.code}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-lg font-bold">{j ? j.productCode + ", " + t("order") + " " + j.no : nx ? t("Next job ready") + ": " + nx.no + ", " + nx.productCode : t("No job")}</span>
+        <span className="block truncate text-lg font-bold">{j ? j.productCode + ", " + t("job") + " " + j.no : nx ? t("Next job ready") + ": " + nx.no + ", " + nx.productCode : t("No job")}</span>
         <span className="block truncate text-sm text-gray-600">{j && nx ? t("Next job") + ": " + nx.no + ", " + nx.productCode : setupDue ? t("Open the set-up sheet to start") : ""}</span>
       </span>
       <span className="shrink-0 text-right"><span className={"inline-block rounded-md px-2 py-1 text-base font-bold " + chipCls}>{chip}</span><span className="mt-1 block text-sm text-gray-600">{fmtM(tile.metresToday || 0)} {t("today")}</span></span>

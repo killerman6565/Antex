@@ -1,5 +1,6 @@
 import { ExitButton } from "../platform/ExitButton";
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { type LucideIcon } from "lucide-react";
 import { AntexLogo } from "../brand/logo";
 import { TLANGS, type TFn, type TLang } from "./tabletText";
@@ -10,7 +11,7 @@ export type TileJob = { id: number; no: string; productCode: string; productName
 export type TileStop = { id: number; scope: "machine" | "head"; lane: number | null; reason: string; startedAt: string };
 /** The changeover clock: minutes are working minutes, worked out by the server. */
 export type Changeover = { id: number; toJob: number; toNo: string; going: boolean; setupAt: string | null; minutes: number; target: number | null; late: boolean; reason: string; restart: boolean };
-export type Tile = { metresToday?: number; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; changeover?: Changeover | null; running: TileJob[]; stops: TileStop[]; next: TileJob[]; rejects?: { weekKg: number; capKg: number | null; targetPct: number | null } };
+export type Tile = { metresToday?: number; lastReasons?: string[]; code: string; name: string; dept: string; heads: number; state: "running" | "stopped" | "down" | "paused" | "idle"; risk?: "on_track" | "at_risk" | "late" | "no_date"; breakdown?: { id: number; failureMode: string; startedAt: string } | null; changeover?: Changeover | null; running: TileJob[]; stops: TileStop[]; next: TileJob[]; rejects?: { weekKg: number; capKg: number | null; targetPct: number | null } };
 
 export const Ctx = createContext<{ t: TFn; op: Operator; lang: TLang; setLang?: (l: TLang) => void }>(null as any);
 export const useTab = () => useContext(Ctx);
@@ -63,6 +64,26 @@ export function NumPad({ value, onChange, decimal = true }: { value: string; onC
 }
 export const NumShow = ({ value, unit }: { value: string; unit?: string }) => <div className="mb-2 rounded-xl border-4 border-gray-800 bg-white px-4 py-3 text-right text-5xl font-bold tabular-nums">{value || "0"}{unit && <span className="ml-2 text-2xl text-gray-500">{unit}</span>}</div>;
 
+/** A figure that is keyed on the big pad, so nobody needs a keyboard with gloves on. The button shows what is in it. */
+export function NumField({ label, value, onChange, unit, className = "", inline }: { label: string; value: string; onChange: (v: string) => void; unit?: string; className?: string; inline?: boolean }) {
+  const { t } = useTab(); const [open, setOpen] = useState(false); const [v, setV] = useState("");
+  return (
+    <>
+      <button type="button" aria-label={label + (value ? ": " + value : "")} onClick={() => { setV(value); setOpen(true); }} className={"flex min-h-[60px] items-center justify-end gap-2 rounded-xl border-2 border-gray-400 bg-white px-3 text-2xl font-bold tabular-nums focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-600 " + (inline ? "" : "mt-1 w-full ") + className}>
+        {value || <span className="text-gray-400">{t("Tap")}</span>}{unit && value && <span className="text-lg font-normal text-gray-500">{unit}</span>}
+      </button>
+      {open && createPortal(
+        <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-40 overflow-y-auto bg-gray-100 p-3" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+          <div className="mx-auto max-w-md">
+            <div className="mb-2 text-2xl font-bold">{label}</div>
+            <NumShow value={v} unit={unit} /><NumPad value={v} onChange={setV} />
+            <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={() => setOpen(false)}>{t("Cancel")}</Big><Big kind="primary" icon="✔" onClick={() => { onChange(v.replace(/\.$/, "")); setOpen(false); }}>{t("Done")}</Big></div>
+          </div>
+        </div>, document.body)}
+    </>
+  );
+}
+
 export function ViewHead({ title, onBack }: { title: string; onBack: () => void }) {
   const { t } = useTab();
   return <div className="mb-3 flex items-center gap-3"><Big icon="◀" onClick={onBack}>{t("Back")}</Big><h2 className="text-3xl font-bold">{title}</h2></div>;
@@ -72,7 +93,7 @@ export function Panel({ children, className = "" }: { children: ReactNode; class
 
 /** The green bar of every tablet screen, as in the proposal: the Antex badge, the screen name and three pills (who is signed in, the department, the language). */
 export function TabHeader({ title, onBack, dept, onWho, right }: { title: string; onBack?: () => void; dept?: string; onWho?: () => void; right?: ReactNode }) {
-  const { lang, setLang } = useTab(); const pill = "min-h-[40px] shrink-0 rounded-full bg-white/20 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-white";
+  const { lang, setLang } = useTab(); const pill = "min-h-[48px] min-w-[48px] shrink-0 rounded-full bg-white/20 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-white";
   const next = () => { if (setLang) setLang(TLANGS[(TLANGS.findIndex((l) => l.code === lang) + 1) % TLANGS.length].code); };
   return (
     <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-white" style={{ background: "#2d7d32" }}>

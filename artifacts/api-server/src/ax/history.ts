@@ -5,7 +5,7 @@ import { actor, event } from "./util";
 // Every change to a list or a number in Settings is written to the history with what it was and what it became, because a
 // target, a rate or a speed changed today moves every report behind it.
 
-const SKIP = new Set(["id", "created_at", "updated_at", "pin_hash", "pin_salt", "pin_set_at", "pin_fails", "pin_locked_until", "search", "est"]);
+const SKIP = new Set(["id", "created_at", "updated_at", "pin_hash", "badge", "pin_salt", "pin_set_at", "pin_fails", "pin_locked_until", "search", "est"]);
 const show = (v: unknown): string => {
   const s = v === null || v === undefined || v === "" ? "nothing" : v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === "object" ? JSON.stringify("v" in (v as object) ? (v as any).v : v) : String(v);
   return s.length > 60 ? s.slice(0, 57) + "..." : s;

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { loadTargets, targetsFor } from "./targets";
 import { Router, type IRouter } from "express";
 import { tracked, added } from "./history";
@@ -344,6 +345,17 @@ router.put("/people/:clock", edit, tracked("Person", "ax_people", "clock", (req)
       [req.params.clock, text(b.name, 80), "dept" in b ? text(b.dept, 30) : null, "shift" in b ? text(b.shift, 20) : null, text(b.role, 20), text(b.lang, 3), "active" in b ? bool(b.active) : null, bool(b.resetPin)]);
     if (!r.length) throw missing("Person");
     res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+// Sign-in badges to print. A person who has none gets one; renew=true replaces them (a lost badge stops working). The badge is only ever returned here.
+router.post("/people/badges", edit, async (req, res) => {
+  try {
+    const clocks = Array.isArray(req.body?.clocks) ? req.body.clocks.map((c: unknown) => text(c, 12)).filter(Boolean).slice(0, 200) : [];
+    if (!clocks.length) throw bad("Choose who needs a badge.");
+    const renew = bool(req.body.renew);
+    for (const c of clocks) await query("UPDATE ax_people SET badge = $2 WHERE clock = $1 AND active AND ($3::boolean OR badge = '')", [c, "AXB" + randomBytes(6).toString("hex").toUpperCase(), renew]);
+    if (renew) await event("settings", actor(req), "New sign-in badges for " + clocks.length + (clocks.length === 1 ? " person" : " people"));
+    res.json(await query("SELECT clock, name, dept, badge FROM ax_people WHERE clock = ANY($1::text[]) AND active AND badge <> '' ORDER BY name", [clocks]));
   } catch (e) { fail(res, e); }
 });
 // A supervisor or admin can set a PIN for someone; people set their own on the tablet the first time (see floor.ts).

@@ -253,7 +253,7 @@ export async function buildFactory(q: Q, R: Rng, ctx: Ctx): Promise<Factory> {
   out.historyRuns = runs.length; out.stops = stopRows.length;
 
   // assignments for today: who is on which machine
-  for (const m of busy) { const p = operatorOf.get(m.code); if (p) await q("INSERT INTO ax_assignments (day, shift, machine, operator, by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [today, p.shift || "Day A", m.code, p.clock, MARK]); }
+  for (const m of busy) { const p = operatorOf.get(m.code); if (p) await q("INSERT INTO ax_assignments (day, shift, machine, operator, by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [today, "day", m.code, p.clock, MARK]); }
 
   // ---------------------------------------------------------------- breakdowns: every longer "Break down" stop, with its fault, plus the one still open
   const modes: any[] = await q("SELECT grp, name FROM ax_failure_modes WHERE active ORDER BY grp, sort");

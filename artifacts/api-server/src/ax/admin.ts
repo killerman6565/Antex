@@ -39,7 +39,7 @@ router.get("/export-all.json", admin, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const out: Record<string, unknown> = { exportedAt: new Date().toISOString() };
     // every table of the app, named without its ax_ start; PIN and link hashes are of no use to anybody and are left out
-    for (const t of await allTables()) out[t.slice(3)] = (await query('SELECT * FROM "' + t + '"')).map(({ pin_hash: _pin, token_hash: _token, ...row }: any) => row);
+    for (const t of await allTables()) out[t.slice(3)] = (await query('SELECT * FROM "' + t + '"')).map(({ pin_hash: _pin, token_hash: _token, badge: _badge, ...row }: any) => row);
     res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out);
   } catch (e) { fail(res, e); }
 });

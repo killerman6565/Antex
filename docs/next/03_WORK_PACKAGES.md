@@ -331,6 +331,8 @@ Done (30 December): the sample is built from each machine's own working hours (`
 **Do:** my machine first, then running, then the rest. "Job", not "order". One "Stopped" button. Choosing "Breakdown" there also calls the workshop, so nobody presses two. No "per head" on a one-head machine. Badge scan to sign in, PIN as the spare way. The last three reasons used on this machine come first. Big number pad everywhere. "Saved" stays on screen long enough to be seen.
 **Proven when:** the operator script below takes 25 taps or fewer, and works with gloves on.
 
+Done (30 December): the operator script is `scripts/antex/walk-operator.mjs` (sign in by badge, open my machine, stop and restart, book metres, reject, waste, finish; then a breakdown and its repair). It takes 19 taps, everything tapped is at least 48 px, "Saved" shows after each save and the workshop is called by the breakdown. Not proved: with real gloves on a real tablet, a real barcode scanner, or the new isiZulu, Sesotho and Afrikaans words (first drafts). The badge is not account security.
+
 ### E3. The supervisor's morning (M)
 **Do:** the department page answers five questions in this order: what is late and why, which machines have nothing next, who is not here, what broke or is on hold, what must change over today. Each line has one button that fixes it. "Draft the plan" shows what would change before it changes anything.
 **Proven when:** the supervisor script takes under three minutes.

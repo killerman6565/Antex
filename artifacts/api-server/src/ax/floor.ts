@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "./perm";
 import { hashPin, verifyPin, isValidPin, pinLimiter } from "../lib/tabletPin";
-import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck } from "@workspace/production-calc/antex";
+import { weightFor, rateFromStopwatch, gpmFromSample, rejectMetres, saDay, saToday, pickTarget, lineRisk, bookingCheck, badgeFrom } from "@workspace/production-calc/antex";
 import { mondayOf } from "./hr";
 import { loadCals } from "./calendar";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, when, type Q, assertDept } from "./util";
@@ -26,7 +26,12 @@ router.get("/people", view, async (req, res) => {
 });
 router.post("/login", view, async (req, res) => {
   try {
-    const clock = text(req.body && req.body.clock, 12), pin = req.body && req.body.pin;
+    const clock = text(req.body && req.body.clock, 12), pin = req.body && req.body.pin, badge = badgeFrom(text(req.body && req.body.badge, 300));
+    if (req.body && req.body.badge) {
+      const b = badge ? (await query("SELECT * FROM ax_people WHERE badge = $1 AND active", [badge]))[0] : null;
+      if (!b) throw bad("That badge is not on the list. Ask your supervisor.");
+      res.json({ clock: b.clock, name: b.name, label: label(b), dept: b.dept, shift: b.shift, lang: b.lang, role: b.role }); return;
+    }
     const p = (await query("SELECT * FROM ax_people WHERE clock = $1 AND active", [clock]))[0];
     if (!p) throw bad("That clock number is not on the list. Ask your supervisor.");
     if (!p.pin_hash) { res.json({ needsPin: true, clock: p.clock, name: p.name }); return; }
@@ -89,7 +94,9 @@ router.get("/machines/:code", view, async (req, res) => {
     const m = ctx.machines.get(String(req.params.code)) as any, today = saToday(), where = { machine: m.code, group: m.grp, dept: m.dept };
     const [w] = await query("SELECT coalesce(sum(kg), 0)::float AS kg FROM ax_rejects WHERE machine = $1 AND at >= to_timestamp($2/1000.0)", [m.code, new Date(mondayOf(today) + "T00:00:00+02:00").getTime()]);
     const cap = pickTarget(ctx.targets, "reject_kg_week", where, today), pct = pickTarget(ctx.targets, "reject_pct", where, today);
-    res.json({ ...t[0], rejects: { weekKg: Math.round(w.kg * 100) / 100, capKg: cap?.value ?? null, targetPct: pct?.value ?? null } });
+    // the last three different stop reasons used on this machine, so the tablet can put them first
+    const last = await query("SELECT reason FROM (SELECT reason, started_at FROM ax_stops WHERE machine = $1 ORDER BY started_at DESC LIMIT 40) x GROUP BY reason ORDER BY max(started_at) DESC LIMIT 3", [m.code]);
+    res.json({ ...t[0], rejects: { weekKg: Math.round(w.kg * 100) / 100, capKg: cap?.value ?? null, targetPct: pct?.value ?? null }, lastReasons: last.map((x: any) => x.reason) });
   } catch (e) { fail(res, e); }
 });
 

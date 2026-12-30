@@ -116,7 +116,7 @@ The first administrator is made in Clerk (the account's public metadata `role` i
 | Tablet at a machine | The shop floor tablet | Tablet only | No |
 | Look only | Anyone who only looks | Sees, changes nothing | No |
 
-Operators sign in on the tablet with a clock number and a PIN. A supervisor can reset a PIN under People. The tablet itself must be a signed-in device in production.
+Operators sign in on the tablet with a badge (print them under People) or a clock number and a PIN. A supervisor can reset a PIN under People. The tablet itself must be a signed-in device in production.
 
 Departments: on the Sign-ins screen, tick the departments a planner or supervisor may change. They can still look at the others. Nothing ticked means all of them.
 

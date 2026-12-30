@@ -18,7 +18,7 @@ export function People({ lk }: { lk: Lookups }) {
   const rows = (data || []).filter((p) => !q.trim() || (p.clock + " " + p.name).toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">Each person logs in on a tablet with their clock number and a four-digit PIN. They choose their own PIN the first time. Reset a PIN if someone forgets it.</p>
+      <p className="mb-3 text-sm text-gray-600">Each person signs in on a tablet by scanning their badge (print them under People), or with their clock number and a four-digit PIN. They choose their own PIN the first time. Reset a PIN if someone forgets it.</p>
       <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3"><label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Clock number or name" /></label><div className="ml-auto"><Btn type="button" onClick={() => setEdit("new")}>Add a person</Btn></div></div>
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (

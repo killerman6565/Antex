@@ -737,3 +737,14 @@ export function orderSummary(all: SummaryOrder[], today: string) {
 }
 export type OrderSummary = ReturnType<typeof orderSummary>;
 export type OrdersFigures = OrderSummary & { created7: { n: number; m: number } }; // what GET /api/ax/orders/summary sends
+
+/** The order of the machines on the tablet: the person's own first, then the ones with something going on, then the idle ones.
+ *  Within each group the server's order stays, so a machine does not jump about while its state changes. */
+export function tabletOrder<T extends { code: string; state: string }>(tiles: T[], mine: Iterable<string>): T[] {
+  const own = new Set(mine);
+  const group = (t: T) => (own.has(t.code) ? 0 : t.state === "idle" ? 2 : 1);
+  return [...tiles].sort((a, b) => group(a) - group(b));
+}
+
+/** A printed sign-in badge: "AXB" and 12 hex characters. It can arrive alone, or inside the web address a camera or scanner reads. */
+export const badgeFrom = (typed: string): string => (/AXB[0-9A-F]{12}(?![0-9A-F])/.exec(String(typed || "").toUpperCase()) || [""])[0];

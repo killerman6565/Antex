@@ -379,3 +379,16 @@ test("the open-order figures: one set for tiles, Home and dashboards", () => {
   assert.deepEqual(s.steps.main, { at: 5, running: 1, late: 2 }); assert.equal(s.steps.prep, undefined);
   assert.deepEqual(s.customers[0], { customer: "Sample customer A", m: 270 });
 });
+
+import { tabletOrder, badgeFrom } from "../src/antex";
+test("the tablet shows my machines, then the busy ones, then the idle ones, without reordering inside a group", () => {
+  const t = (code: string, state: string) => ({ code, state });
+  const got = tabletOrder([t("KM1", "idle"), t("KM2", "running"), t("KM3", "idle"), t("KM4", "stopped"), t("KM5", "running")], ["KM5", "KM3"]);
+  assert.deepEqual(got.map((x) => x.code), ["KM3", "KM5", "KM2", "KM4", "KM1"]);
+});
+test("a badge is read on its own or out of a web address, and nothing else is", () => {
+  assert.equal(badgeFrom("AXB0123456789AB"), "AXB0123456789AB");
+  assert.equal(badgeFrom("https://x.example/tablet#badge=axb0123456789ab"), "AXB0123456789AB");
+  assert.equal(badgeFrom("602"), "");
+  assert.equal(badgeFrom("AXB0123456789ABCDEF"), "");
+});

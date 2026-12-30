@@ -4,6 +4,7 @@ import { query, withTx } from "../lib/pg";
 import { requirePerm } from "./perm";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, isDay, actor, event, assertDept, r1, r2, type Q, when, scopeOf } from "./util";
+import { raiseCall } from "./calls";
 import { recalcDept, loadCtx } from "./engine";
 import { ratesOf } from "./rates";
 
@@ -113,6 +114,8 @@ router.post("/breakdowns", floor, async (req, res) => {
       return row.id;
     });
     if (markDown) await recalcDept(m.dept); // after the commit, so the planner sees the machine as down
+    // a machine that has just broken calls the workshop itself, so nobody presses two buttons
+    if (markDown) await raiseCall("maintenance", m.code, m.dept, who, text(b.failureMode, 80), when(b));
     res.status(201).json({ id });
   } catch (e) { fail(res, e); }
 });
@@ -132,6 +135,8 @@ router.post("/breakdowns/:id/close", floor, async (req, res) => {
       let backUp = false;
       if (bd.marked_down && b.backUp !== false && !(await q("SELECT 1 FROM ax_breakdowns WHERE machine = $1 AND ended_at IS NULL AND id <> $2", [bd.machine, bd.id])).length) {
         await q("UPDATE ax_machines SET status = 'ok' WHERE code = $1", [bd.machine]); backUp = true;
+        // and the call to the workshop is answered by the repair
+        await q("UPDATE ax_calls SET closed_at = now(), closed_by = $2, close_note = 'Repaired', ack_at = coalesce(ack_at, now()), ack_by = CASE WHEN ack_at IS NULL THEN $2 ELSE ack_by END WHERE machine = $1 AND kind = 'maintenance' AND closed_at IS NULL", [bd.machine, who]);
         if (bd.stop_id && b.resumeStop !== false) {
           const s = (await q("UPDATE ax_stops SET ended_at = now() WHERE id = $1 AND ended_at IS NULL RETURNING machine, scope", [bd.stop_id]))[0];
           if (s && s.scope === "machine") await q("UPDATE ax_jobs SET status = 'running', updated_at = now() WHERE status = 'stopped' AND id IN (SELECT job_id FROM ax_runs WHERE machine = $1 AND ended_at IS NULL)", [bd.machine]);

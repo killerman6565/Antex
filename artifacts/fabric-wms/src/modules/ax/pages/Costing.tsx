@@ -16,7 +16,7 @@ const money = (n: number | null | undefined, d = 2) => (n === null || n === unde
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? "" : fmtNum(n, 1) + "%");
 const Est = () => <span className="ml-1 text-xs font-normal text-amber-700" title="Rests on a guess, not a measurement">est.</span>;
 
-type Cost = { code: string; name: string; dept: string; hasRecipe: boolean; allowancePct: number; minuteRate: number; lines: { code: string; name: string; kgPer100m: number; pricePerKg: number | null; costPerM: number | null }[]; yarnPerM: number; machinePerM: number; costPerM: number; missingPrices: number; conversion: { ratePerHead: number; rateSource: string; rateEst: boolean; heads: number; headsEst: boolean; minutesPerM: number }; pricePerM: number | null; marginPct: number | null; est: { speed: boolean; heads: boolean; prices: boolean; recipe: boolean } };
+type Cost = { code: string; name: string; dept: string; hasRecipe: boolean; allowancePct: number; minuteRate: number | null; cannot: string | null; lines: { code: string; name: string; kgPer100m: number; pricePerKg: number | null; costPerM: number | null }[]; yarnPerM: number; machinePerM: number | null; costPerM: number | null; missingPrices: number; conversion: { ratePerHead: number; rateSource: string; rateEst: boolean; heads: number; headsEst: boolean; minutesPerM: number }; pricePerM: number | null; marginPct: number | null; est: { speed: boolean; heads: boolean; prices: boolean; recipe: boolean } };
 const SRC: Record<string, string> = { measured: "measured on the floor", product: "the product's own run rate", default: "the department default" };
 
 // ---------------------------------------------------------------- cost per metre
@@ -32,10 +32,11 @@ function CostDetail({ code, onClose }: { code: string; onClose: () => void }) {
               {data.lines.map((l) => <tr key={l.code} className="border-t border-gray-100"><td className={td}>{l.name}<div className="text-xs text-gray-500">{l.code}</div></td><td className={tdn}>{fmtNum(l.kgPer100m, 3)}</td><td className={tdn}>{l.pricePerKg === null ? <span className="text-red-700">No price</span> : money(l.pricePerKg)}</td><td className={tdn}>{l.costPerM === null ? "" : money(l.costPerM, 4)}</td></tr>)}
             </Table>
           )}
+          {data.cannot && <p className="mt-2 text-amber-800" role="status">{data.cannot}</p>}
           <div className="mt-3 grid gap-3 sm:grid-cols-4">
             <Stat label={<>Yarn per metre{data.est.prices && <Est />}</>} value={money(data.yarnPerM, 4)} sub={"With " + data.allowancePct + "% waste allowance"} />
-            <Stat label={<>Machine per metre{(data.est.speed || data.est.heads) && <Est />}</>} value={money(data.machinePerM, 4)} sub={fmtNum(data.conversion.minutesPerM, 4) + " min at " + money(data.minuteRate, 3) + " a minute"} />
-            <Stat label="Cost per metre" value={money(data.costPerM, 4)} tone={data.missingPrices ? "warn" : undefined} sub={data.missingPrices ? data.missingPrices + " yarn without a price" : undefined} />
+            <Stat label={<>Machine per metre{(data.est.speed || data.est.heads) && <Est />}</>} value={data.machinePerM === null ? "Cannot say" : money(data.machinePerM, 4)} sub={fmtNum(data.conversion.minutesPerM, 4) + " min" + (data.minuteRate === null ? ", no minute rate" : " at " + money(data.minuteRate, 3) + " a minute")} />
+            <Stat label="Cost per metre" value={data.costPerM === null ? "Cannot say" : money(data.costPerM, 4)} tone={data.missingPrices ? "warn" : undefined} sub={data.missingPrices ? data.missingPrices + " yarn without a price" : undefined} />
             <Stat label="Selling price" value={data.pricePerM ? money(data.pricePerM, 2) : "Not set"} sub={data.marginPct !== null ? "Margin " + pct(data.marginPct) : undefined} />
           </div>
           <Advanced>
@@ -50,10 +51,10 @@ function CostDetail({ code, onClose }: { code: string; onClose: () => void }) {
 }
 function CostList() {
   const { lookups } = useLookups(); const [q, setQ] = useState(""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [open, setOpen] = useState("");
-  const { data, err } = useLoad<{ rows: any[]; minuteRate: number }>(() => axApi("/costing/products?dept=" + dept + (dq.trim() ? "&q=" + encodeURIComponent(dq.trim()) : "")), [dept, dq]); const { mode } = useMode();
+  const { data, err } = useLoad<{ rows: any[]; minuteRate: number | null; counted: string }>(() => axApi("/costing/products?dept=" + dept + (dq.trim() ? "&q=" + encodeURIComponent(dq.trim()) : "")), [dept, dq]); const { mode } = useMode();
   return (
     <div>
-      <p className="mb-3 text-sm text-gray-600">Yarn from the recipe plus machine time at the factory minute rate{data ? " (" + money(data.minuteRate, 3) + " a minute, set under Settings, Settings)" : ""}. Only products with a recipe are listed.</p>
+      <p className="mb-3 text-sm text-gray-600">Yarn from the recipe plus machine time at the minute rate{data && data.minuteRate !== null ? " (" + money(data.minuteRate, 3) + " a minute, worked out over " + data.counted + ")" : ""}. A department with no minute rate shows no machine cost. Only products with a recipe are listed.</p>
       <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
         <label className="block text-xs font-medium text-gray-500">Search<input className={inputCls + " mt-0.5 !w-56"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or name" /></label>
         <label className="block text-xs font-medium text-gray-500">Department<select className={inputCls + " mt-0.5 !w-44"} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All</option>{(lookups?.departments || []).map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}</select></label>
@@ -63,7 +64,7 @@ function CostList() {
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
         <Table head={["Product", "Yarn a metre", "Machine a metre", "Cost a metre", "Selling price", "Margin"]} empty="No product with a recipe matches.">
           {(data?.rows || []).map((r) => <tr key={r.code} className="cursor-pointer border-t border-gray-100 hover:bg-gray-50" onClick={() => setOpen(r.code)}><td className={td}><span className="font-medium text-primary underline">{r.name}</span><div className="text-xs text-gray-500">{r.code}</div></td>
-            <td className={tdn}>{money(r.yarnPerM, 4)}{r.est.prices && <Est />}</td><td className={tdn}>{money(r.machinePerM, 4)}{(r.est.speed || r.est.heads) && mode === "advanced" ? <Est /> : null}</td><td className={tdn + " font-semibold"}>{money(r.costPerM, 4)}</td><td className={tdn}>{r.pricePerM ? money(r.pricePerM) : ""}</td><td className={tdn}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
+            <td className={tdn}>{money(r.yarnPerM, 4)}{r.est.prices && <Est />}</td><td className={tdn}>{r.machinePerM === null ? "Cannot say" : money(r.machinePerM, 4)}{(r.est.speed || r.est.heads) && mode === "advanced" ? <Est /> : null}</td><td className={tdn + " font-semibold"}>{r.costPerM === null ? "" : money(r.costPerM, 4)}</td><td className={tdn}>{r.pricePerM ? money(r.pricePerM) : ""}</td><td className={tdn}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
         </Table>
       )}
     </div>
@@ -156,7 +157,7 @@ function Jobs() {
       <Notice>{err}</Notice>
       {data && <Table head={["Job", "Product", "Made", "Yarn", "Machine", "Actual a metre", "Quoted a metre", "Over or under", "Margin"]} empty="No job with output yet.">
         {data.rows.map((j) => <tr key={j.id} className="border-t border-gray-100"><td className={td}><Link href={"/planning/job/" + j.id} className="text-primary underline">{j.no}</Link><div className="text-xs text-gray-500">{j.customer}</div></td><td className={td}>{j.productCode}</td><td className={tdn}>{fmtM(j.producedM)} m</td>
-          <td className={tdn}>{money(j.yarnCost, 0)}{j.est.yarnPrice || j.est.noYarn ? <Est /> : null}<div className="text-xs text-gray-500">{fmtNum(j.yarnKg, 1)} kg</div></td><td className={tdn}>{money(j.machineCost, 0)}<div className="text-xs text-gray-500">{fmtNum(j.machineMin)} min</div></td>
+          <td className={tdn}>{money(j.yarnCost, 0)}{j.est.yarnPrice || j.est.noYarn ? <Est /> : null}<div className="text-xs text-gray-500">{fmtNum(j.yarnKg, 1)} kg</div></td><td className={tdn}>{j.machineCost === null ? "Cannot say" : money(j.machineCost, 0)}<div className="text-xs text-gray-500">{fmtNum(j.machineMin)} min</div></td>
           <td className={tdn}>{money(j.actualPerM, 4)}</td><td className={tdn}>{j.quotedPerM === null ? "" : money(j.quotedPerM, 4)}{j.est.standardQuote ? <Est /> : null}</td>
           <td className={tdn + (j.variance > 0 ? " font-semibold text-red-700" : "")}>{j.variance === null ? "" : (j.variance > 0 ? "+" : "") + money(j.variance, 0)}<div className="text-xs">{j.variancePct === null ? "" : pct(j.variancePct)}</div></td><td className={tdn}>{j.marginPct === null ? "" : pct(j.marginPct)}</td></tr>)}
       </Table>}
@@ -170,7 +171,7 @@ function Margin() {
       <p className="mb-3 text-sm text-gray-600">{data ? "Jobs finished from " + data.from + " to " + data.to + ". " + data.note : "Loading..."}</p>
       <Notice>{err}</Notice>
       {data && <Table head={["Customer", "Jobs", "Metres", "Cost", "Revenue", "Margin"]} empty="No finished jobs in the period.">
-        {data.rows.map((r) => <tr key={r.customer} className="border-t border-gray-100"><td className={td + " font-medium"}>{r.customer}</td><td className={tdn}>{r.jobs}{r.unpriced ? <div className="text-xs text-gray-500">{r.unpriced} unpriced</div> : null}</td><td className={tdn}>{fmtM(r.metres)}</td><td className={tdn}>{money(r.cost, 0)}{r.est ? <Est /> : null}</td><td className={tdn}>{r.revenue ? money(r.revenue, 0) : ""}</td><td className={tdn + (r.marginPct !== null && r.marginPct < 0 ? " font-semibold text-red-700" : "")}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
+        {data.rows.map((r) => <tr key={r.customer} className="border-t border-gray-100"><td className={td + " font-medium"}>{r.customer}</td><td className={tdn}>{r.jobs}{r.unpriced ? <div className="text-xs text-gray-500">{r.unpriced} unpriced</div> : null}{r.uncosted ? <div className="text-xs text-gray-500">{r.uncosted} with no minute rate</div> : null}</td><td className={tdn}>{fmtM(r.metres)}</td><td className={tdn}>{money(r.cost, 0)}{r.est ? <Est /> : null}</td><td className={tdn}>{r.revenue ? money(r.revenue, 0) : ""}</td><td className={tdn + (r.marginPct !== null && r.marginPct < 0 ? " font-semibold text-red-700" : "")}>{r.marginPct === null ? "" : pct(r.marginPct)}</td></tr>)}
       </Table>}
     </div>
   );

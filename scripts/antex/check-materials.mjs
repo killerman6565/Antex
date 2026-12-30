@@ -123,6 +123,13 @@ step("future price recorded, not applied", await call("PUT", "/costing/prices/" 
 expectFail("price must be positive", await call("PUT", "/costing/prices/" + encodeURIComponent(m1), { pricePerKg: 0 }), 400);
 const pl = step("price list", await call("GET", "/costing/prices?show=recipe"), (j) => j.length + " materials");
 const p1 = pl.find((p) => p.code === m1); check("current price is 90 with a later price pending", p1 && p1.price === 90 && p1.nextPrice === 95, JSON.stringify(p1 && { p: p1.price, n: p1.nextPrice }));
+// the rate was worked out over the knitting machines, so another department has no machine cost until it has a yearly cost of its own
+const first = (await call("GET", "/costing/product/" + encodeURIComponent(prod))).j;
+if (first.dept !== "knitting") {
+  check("a department with no minute rate cannot be costed, and says why", first.machinePerM === null && first.costPerM === null && /No minute rate/.test(first.cannot || ""), JSON.stringify({ m: first.machinePerM, c: first.cannot }));
+  step("give it its own yearly cost", await call("PUT", "/departments/" + first.dept, { yearlyCost: 3000000 }));
+  step("and tick its machines", await call("PUT", "/departments/" + first.dept, { inRate: true }));
+}
 const pc = step("cost per metre", await call("GET", "/costing/product/" + encodeURIComponent(prod)), (j) => "yarn " + j.yarnPerM + " machine " + j.machinePerM + " total " + j.costPerM + " est " + JSON.stringify(j.est));
 check("cost is yarn plus machine time and estimates are flagged", pc.costPerM > 0 && Math.abs(pc.costPerM - pc.yarnPerM - pc.machinePerM) < 0.001 && typeof pc.est.speed === "boolean");
 const quote = step("quote", await call("POST", "/costing/quote", { productCode: prod, metres: 1000, marginPct: 25, customer: "Sample customer A" }), (j) => "R " + j.pricePerM + " a metre, total R " + j.total);

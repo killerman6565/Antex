@@ -48,10 +48,10 @@ function RoleView({ late, orders, home, shortages, lost, rej }: { late: any[]; o
         <div className="inline-flex gap-1" role="group" aria-label="Role">{ROLES.map(([k, l]) => <button key={k} type="button" aria-pressed={role === k} onClick={() => pick(k)} className={"rounded-md border px-3 py-1 text-sm font-medium " + (role === k ? "border-primary bg-primary text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{l}</button>)}</div></div>
       {role === "management" && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Tile href="/reports/lost-time" label="Lost time today" value={lost ? fmtRand(lost.totalCost) : dash} sub="Money lost to stops" tone={lost && lost.totalCost ? "warn" : undefined} />
+          <Tile href="/reports/lost-time" label="Lost time today" value={lost ? fmtRand(lost.totalCost) : dash} sub={lost ? "On " + lost.counted : "Money lost to stops"} tone={lost && lost.totalCost ? "warn" : undefined} />
           <Tile href="/reports/waste" label="Yarn waste, 7 days" value={waste.data ? (waste.data.pct === null ? dash : waste.data.pct + "%") : dash} sub={waste.data ? "Target " + waste.data.targetPct + "% of yarn issued" : undefined} tone={waste.data && waste.data.pct !== null && waste.data.pct > waste.data.targetPct ? "bad" : undefined} />
           <Tile href="/reports/overproduction" label="Overproduction cost" value={over.data ? fmtRand(over.data.totalCost) : dash} sub="Metres over at selling price" tone={over.data && over.data.totalCost ? "warn" : undefined} />
-          <Tile href="/reports/rejects" label="Machines over reject cap" value={overMachines.length} sub={overMachines.length ? overMachines.map((x: any) => x.machine).join(", ") : "Last 7 days"} tone={overMachines.length ? "bad" : "good"} />
+          <Tile href="/reports/rejects" label="Machines over reject cap" value={overMachines.length} sub={overMachines.length ? overMachines.map((x: any) => x.machine).join(", ") : "This week"} tone={overMachines.length ? "bad" : "good"} />
           <Tile href="/orders?late=1" label="Late orders" value={late.length} sub="Risk to the customer" tone={late.length ? "bad" : "good"} />
           <Tile href="/materials?tab=shortages" label="Material shortages" value={shortages ? shortages.shortages.length : dash} sub="Jobs that could stop" tone={shortages && shortages.shortages.length ? "bad" : undefined} />
         </div>
@@ -125,7 +125,7 @@ export default function Home() {
         <Tile href="/masters/machines" label="Down" value={m ? m.down : dash} sub="Marked as broken" tone={m && m.down ? "bad" : undefined} />
         <Tile href="/reports/uptime" label="Uptime today" value={upPct === null || noTime ? dash : upPct + "%"} sub={noTime ? "No working time yet today. Target 85%" : "Target 85%"} tone={upPct === null || noTime ? undefined : upPct >= 85 ? "good" : upPct >= 75 ? "warn" : "bad"} />
         <Tile href="/reports/output" label="Output today" value={outM === null ? dash : fmtM(Math.round(outM))} sub="Metres recorded on the tablets" />
-        <Tile href="/reports/lost-time" label="Lost time today" value={lost ? minutesText(lost.totalMin) : dash} sub={lost ? fmtRand(lost.totalCost) + " at R " + lost.minuteRate + " a minute" : undefined} tone={lost && lost.totalMin ? "warn" : undefined} />
+        <Tile href="/reports/lost-time" label="Lost time today" value={lost ? minutesText(lost.totalMin) : dash} sub={lost ? fmtRand(lost.totalCost) + " on " + lost.counted : undefined} tone={lost && lost.totalMin ? "warn" : undefined} />
         <Tile href="/reports/rejects" label="Rejects today" value={rej ? fmtNum(rej.totalKg, 1) + " kg" : dash} sub={"Weekly cap " + (rej ? rej.weekly.capKg : 10) + " kg a machine"} />
         <Tile href="/packing" label="Packed today" value={home ? fmtM(Math.round(home.packedToday.metres)) : dash} sub={home ? home.packedToday.units + " units" : undefined} />
       </div>

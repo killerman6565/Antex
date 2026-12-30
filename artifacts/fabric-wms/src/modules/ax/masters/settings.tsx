@@ -6,9 +6,11 @@ import { Modal } from "../reports/kit";
 import { Est, useSaver } from "./common";
 
 // Settings with their units and a line of help, then the admin tab: sample data, data export and the backup note.
-type Info = { label: string; unit?: string; help: string; kind?: "number" | "size" | "list" | "text" | "rate" };
+type Info = { label: string; unit?: string; help: string; kind?: "number" | "size" | "list" | "text" };
 const INFO: Record<string, Info> = {
-  minuteRate: { label: "Minute rate", unit: "rand a machine minute", help: "What one machine minute costs. Lost time, the Pareto and the value of an efficiency point all use it.", kind: "rate" },
+  yearlyRunningCost: { label: "Yearly running cost", unit: "rand, without yarn", help: "What it costs to run the machines for a year, leaving out materials. The minute rate is worked out from this: see Reports, value of efficiency." },
+  rateEfficiencyPct: { label: "Efficiency in the minute rate", unit: "%", help: "The efficiency the yearly cost is spread over." },
+  weeksPerYear: { label: "Weeks a year", unit: "weeks", help: "Working weeks in a year, used in the minute rate and in what an efficiency point is worth." },
   planEfficiencyPct: { label: "Plan efficiency", unit: "%", help: "How much of a machine's time the plan counts on, when it works out how long a job takes." },
   yarnAllowancePct: { label: "Yarn allowance", unit: "%", help: "Extra yarn added to what a job needs, for waste. Used for raw material allocation and shortages." },
   yarnWasteTargetPct: { label: "Yarn waste target", unit: "% of yarn issued", help: "The waste the factory aims to stay under. The yarn waste report marks departments above it." },
@@ -20,16 +22,13 @@ const INFO: Record<string, Info> = {
   bufferDays: { label: "Safety buffer", unit: "days", help: "A job that finishes within this many days of the due date shows as at risk." },
   beamYieldM: { label: "Metres from one beam", unit: "metres", help: "How much one yarn beam makes. Decides how many beams a knitting job needs." },
   prepMinutes: { label: "Preparation time", unit: "minutes", help: "Time to prepare a job (warping, beams) before the machine starts." },
-  rejectCapKgWeek: { label: "Weekly reject cap", unit: "kg a department", help: "Rejects above this in the last 7 days turn red on the reject report." },
+  rejectCapKgWeek: { label: "Weekly reject cap", unit: "kg a machine", help: "A machine with more rejects than this from Monday to Sunday turns red on the reject report." },
   knitRejectTargetPct: { label: "Knitting reject target", unit: "% of kg", help: "The reject rate knitting aims to stay under." },
   overrunWarnPct: { label: "Overproduction warning", unit: "%", help: "An order line made or packed this far over the ordered metres is flagged." },
   slowDays: { label: "Slow-moving after", unit: "days", help: "Finished stock that has not moved for this long is called slow moving." },
   labelSize: { label: "Label size", help: "The sticker size loaded in the label printer. Every label prints to this size.", kind: "size" },
   locations: { label: "Stock locations", help: "Where stock can be kept. One on each line. The first is the default for new raw material.", kind: "list" },
   stockOrderCustomer: { label: "Customer name for stock orders", help: "Orders made to fill the shelves, not for a customer, are filed under this name.", kind: "text" },
-  machinesCounted: { label: "Machines counted", unit: "machines", help: "Machines used in the value of an efficiency point (Reports, value of efficiency)." },
-  minPerMachineWeek: { label: "Minutes per machine a week", unit: "minutes", help: "Working minutes per machine each week, used in the value of an efficiency point." },
-  weeksPerYear: { label: "Weeks a year", unit: "weeks", help: "Working weeks in a year, used in the value of an efficiency point." },
 };
 const ORDER = Object.keys(INFO);
 const SIZES = [["100x50", "100 x 50 mm"], ["100x150", "100 x 150 mm"], ["50x25", "50 x 25 mm"]];
@@ -40,25 +39,42 @@ export function Settings({ lk, reloadLk }: { lk: Lookups; reloadLk: () => void }
     <div>
       <p className="mb-3 text-sm text-gray-600">Numbers the system works with. Values marked est. are guesses until someone confirms them. Typing a different value and saving also confirms it.</p>
       <div className="space-y-3">{ORDER.filter((k) => k in st).map((k) => <SettingRow key={k + JSON.stringify(st[k])} k={k} v={st[k]} info={INFO[k]} onSaved={reloadLk} />)}</div>
+      <h3 className="mb-1 mt-5 text-sm font-semibold">The minute rate by department</h3>
+      <p className="mb-3 text-sm text-gray-600">Leave empty to share the factory's minute rate. With a figure here, the department's ticked machines get a rate of their own. A machine that is not ticked has no rate, so its lost time shows in minutes only.</p>
+      <div className="space-y-2">{lk.departments.map((d) => { const ms = lk.machines.filter((m) => m.dept === d.key && m.kind === "production" && m.active); return <DeptCost key={d.key + String(d.yearlyCost)} dept={d} ticked={ms.filter((m) => m.inRate).length} machines={ms.length} onSaved={reloadLk} />; })}</div>
+    </div>
+  );
+}
+function DeptCost({ dept, ticked, machines, onSaved }: { dept: Lookups["departments"][number]; ticked: number; machines: number; onSaved: () => void }) {
+  const [val, setVal] = useState(dept.yearlyCost ? String(dept.yearlyCost) : ""); const s = useSaver();
+  const save = () => s.run(async () => { await axApi("/departments/" + dept.key, send("PUT", { yearlyCost: val.trim() === "" ? null : Number(val.replace(/[ ,]/g, "")) })); onSaved(); });
+  const tick = (inRate: boolean) => s.run(async () => { await axApi("/departments/" + dept.key, send("PUT", { inRate })); onSaved(); });
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white shadow-sm p-3">
+      <label htmlFor={"cost-" + dept.key} className="min-w-[10rem] flex-1 text-sm font-medium">{dept.name}</label>
+      <input id={"cost-" + dept.key} className={inputCls + " !w-40"} inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} placeholder="Shared" /><span className="text-xs text-gray-500">rand a year</span>
+      <Btn type="button" kind="plain" disabled={s.busy || val === (dept.yearlyCost ? String(dept.yearlyCost) : "")} onClick={save}>{s.busy ? "Saving..." : "Save"}</Btn>
+      <span className="text-xs text-gray-600">{ticked} of {machines} machines in the rate</span>
+      {machines > 0 && <Btn type="button" kind="plain" disabled={s.busy} onClick={() => tick(ticked < machines)}>{ticked < machines ? "Tick all" : "Untick all"}</Btn>}
+      {s.err && <p className="w-full text-xs text-red-700" role="alert">{s.err}</p>}
     </div>
   );
 }
 function SettingRow({ k, v, info, onSaved }: { k: string; v: any; info: Info; onSaved: () => void }) {
   const obj = v && typeof v === "object" && !Array.isArray(v); const est = obj && v.est === true;
-  const cur = info.kind === "rate" ? v.rand : info.kind === "list" ? (v as string[]).join("\n") : obj ? v.value : v;
+  const cur = info.kind === "list" ? (v as string[]).join("\n") : obj ? v.value : v;
   const [val, setVal] = useState(String(cur ?? "")); const s = useSaver(); const [ok, setOk] = useState(false);
   const send1 = (value: unknown) => s.run(async () => { await axApi("/settings/" + k, send("PUT", { value })); setOk(true); onSaved(); });
   const save = () => {
     if (info.kind === "list") { const l = val.split("\n").map((x) => x.trim()).filter(Boolean); if (!l.length) return s.setErr("Keep at least one location."); return send1(l); }
     if (info.kind === "text" || info.kind === "size") { if (!val.trim()) return s.setErr("This cannot be empty."); return send1(val.trim()); }
     const n = Number(val.replace(",", ".")); if (!Number.isFinite(n) || n < 0 || (val.trim() === "")) return s.setErr("Enter a number.");
-    if (info.kind === "rate") return send1({ ...v, rand: n });
     return send1(obj ? { value: n, est: false } : n);
   };
   return (
     <div className="rounded-xl border border-gray-200 bg-white shadow-sm p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-[16rem] flex-1"><label htmlFor={"set-" + k} className="text-sm font-medium">{info.label}{est && <Est />}</label><p className="text-xs text-gray-500">{info.help}</p>{info.kind === "rate" && v.basis && <p className="text-xs text-gray-500">Basis: {v.basis}</p>}</div>
+        <div className="min-w-[16rem] flex-1"><label htmlFor={"set-" + k} className="text-sm font-medium">{info.label}{est && <Est />}</label><p className="text-xs text-gray-500">{info.help}</p></div>
         <div className="flex items-center gap-2">
           {info.kind === "list" ? <textarea id={"set-" + k} className={inputCls + " !w-64"} rows={4} value={val} onChange={(e) => { setOk(false); setVal(e.target.value); }} />
             : info.kind === "size" ? <select id={"set-" + k} className={inputCls + " !w-40"} value={val} onChange={(e) => { setOk(false); setVal(e.target.value); }}>{SIZES.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>

@@ -247,13 +247,47 @@ export const uptimePct = (runMin: number, plannedMin: number, offStandardMin = 0
 /** Metres packed or made beyond what the customer ordered. */
 export const overproduction = (orderedM: number, madeM: number): { overM: number; overPct: number } => ({ overM: r1(Math.max(0, madeM - orderedM)), overPct: orderedM > 0 ? r1((Math.max(0, madeM - orderedM) / orderedM) * 100) : 0 });
 /** Reject percentage of everything made (good plus rejected), both in kg. */
-export const rejectPct = (rejectKg: number, goodKg: number): number => (rejectKg + goodKg > 0 ? r2((rejectKg / (rejectKg + goodKg)) * 100) : 0);
+/** Running reject kg over the kg the machine made. Rejects come out of what was made, so they are already inside it. */
+export const rejectPct = (rejectKg: number, madeKg: number): number => (madeKg > 0 ? r2((rejectKg / madeKg) * 100) : 0);
 /** The rand cost of lost time: minutes times the factory minute rate. */
 export const lostCost = (minutes: number, minuteRate: number): number => Math.round(minutes * minuteRate);
 /** Factory minute rate: running costs excluding materials, divided by the machine minutes available at the target efficiency. */
 export const minuteRate = (annualCost: number, machines: number, minPerMachineWeek: number, weeks: number, effPct: number): number => { const m = machines * minPerMachineWeek * weeks * (effPct / 100); return m > 0 ? annualCost / m : 0; };
 /** Value of one efficiency point: 1% of the machine minutes, at the minute rate. */
 export const pointValue = (machines: number, minPerMachineWeek: number, weeks: number, rate: number): number => machines * minPerMachineWeek * weeks * 0.01 * rate;
+
+// ---------------------------------------------------------------- the minute rate
+/** A machine as the rate sees it: whether it was ticked as one the yearly cost covers, and its planned minutes in an ordinary week. */
+export type RateMachine = { code: string; dept: string; counted: boolean; weekMinutes: number };
+export type Rate = { rate: number; machines: number; weekMinutes: number; yearlyCost: number; own: boolean };
+
+/** Planned minutes in an ordinary week (no holidays). */
+export const weekMinutes = (c: Cal): number => workingMinutesBetween(new Date("2026-01-05T00:00:00+02:00"), new Date("2026-01-12T00:00:00+02:00"), { ...c, special: undefined });
+
+/**
+ * The minute rate, worked out: yearly cost / (machine minutes of the machines ticked for it x weeks x efficiency).
+ * A department with a yearly cost of its own gets a rate of its own, over its own ticked machines; the others share the factory rate.
+ * A machine that is not ticked has no rate: its lost time is counted in minutes and not in rand.
+ * The value of an efficiency point is 1% of each counted machine's minutes at its own rate; a week is the year over the weeks.
+ */
+export function minuteRates(i: { yearlyCost: number; weeks: number; effPct: number; ownCost?: Record<string, number | null | undefined>; machines: RateMachine[] }) {
+  const counted = i.machines.filter((m) => m.counted);
+  const own = (d: string) => { const v = Number(i.ownCost?.[d]); return v > 0 ? v : null; };
+  const group = (ms: RateMachine[], cost: number, isOwn: boolean): Rate | null => {
+    const week = ms.reduce((s, m) => s + m.weekMinutes, 0); const rate = minuteRate(cost, 1, week, i.weeks, i.effPct);
+    return rate > 0 ? { rate, machines: ms.length, weekMinutes: week, yearlyCost: cost, own: isOwn } : null;
+  };
+  const shared = group(counted.filter((m) => own(m.dept) === null), i.yearlyCost, false);
+  const byDept = new Map<string, Rate | null>();
+  for (const d of new Set(counted.map((m) => m.dept))) { const c = own(d); byDept.set(d, c === null ? shared : group(counted.filter((m) => m.dept === d), c, true)); }
+  const byMachine = new Map(counted.map((m) => [m.code, byDept.get(m.dept)?.rate ?? null]));
+  const pointYear = counted.reduce((s, m) => s + m.weekMinutes * i.weeks * 0.01 * (byMachine.get(m.code) || 0), 0);
+  return {
+    shared, byDept, counted: counted.length, pointYear, pointWeek: i.weeks > 0 ? pointYear / i.weeks : 0,
+    machine: (code: string): number | null => byMachine.get(code) ?? null,
+    dept: (key: string): number | null => byDept.get(key)?.rate ?? null,
+  };
+}
 
 // ---------------------------------------------------------------- stock
 

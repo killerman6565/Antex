@@ -27,30 +27,31 @@ export function Machines({ lk, reloadLk }: Props) {
       </div>
       <Notice>{err}</Notice>
       {!data && !err ? <p className="text-sm text-gray-500" role="status">Loading...</p> : (
-        <Table head={["Machine", "Department", "Kind", "Heads", "Status", "Active", ""]} empty="No machine matches.">
+        <><p className="mb-2 text-sm text-gray-600" role="status">{(data || []).filter((m) => m.inRate && m.active).length} machines count in the minute rate.</p>
+        <Table head={["Machine", "Department", "Kind", "Heads", "In the rate", "Status", "Active", ""]} empty="No machine matches.">
           {rows.map((m) => (
             <tr key={m.code} className={"border-t border-gray-100 " + (m.active ? "" : "text-muted-foreground")}>
               <td className={td}><div className="font-medium">{m.code}</div><div className="text-xs text-gray-500">{m.name}</div></td><td className={td}>{lk.departments.find((d) => d.key === m.dept)?.name || m.dept}</td><td className={td}>{m.kind}</td>
-              <td className={tdn}>{m.heads}{headsEst(m) && <Est />}</td>
+              <td className={tdn}>{m.heads}{headsEst(m) && <Est />}</td><td className={td}>{m.inRate ? "Yes" : "No"}</td>
               <td className={td}>{m.status === "down" ? <span className="text-xs font-medium text-red-700"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Down{m.notes ? ": " + m.notes : ""}</span> : "OK"}</td><td className={td}>{m.active ? "Yes" : "No"}</td>
               <td className={td}><Btn kind="plain" type="button" onClick={() => setEdit(m)} aria-label={"Edit " + m.code}>Edit</Btn></td>
             </tr>
           ))}
-        </Table>
+        </Table></>
       )}
       {edit && <EditMachine m={edit === "new" ? null : edit} lk={lk} groups={[...new Set((data || []).map((x) => x.grp).filter(Boolean))]} onClose={() => setEdit(null)} onSaved={done} />}
     </div>
   );
 }
 function EditMachine({ m, lk, groups, onClose, onSaved }: { m: Machine | null; lk: Lookups; groups: string[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: m?.code || "", name: m?.name || "", dept: m?.dept || lk.departments[0]?.key || "", grp: m?.grp || "", kind: m?.kind || "production", heads: String(m?.heads || 1), status: m?.status || "ok", active: m ? m.active : true, notes: m?.status === "down" || !m ? m?.notes || "" : m.notes || "" });
+  const [f, setF] = useState({ code: m?.code || "", name: m?.name || "", dept: m?.dept || lk.departments[0]?.key || "", grp: m?.grp || "", kind: m?.kind || "production", heads: String(m?.heads || 1), status: m?.status || "ok", active: m ? m.active : true, inRate: !!m?.inRate, notes: m?.status === "down" || !m ? m?.notes || "" : m.notes || "" });
   const s = useSaver(); const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
   const heads = Math.floor(num(f.heads));
   const body = () => { if (!(heads >= 1)) throw new Error("Heads must be a whole number, one or more."); if (!f.name.trim()) throw new Error("A name is required."); if (f.status === "down" && !f.notes.trim()) throw new Error("Say why the machine is down."); };
   const save = () => s.run(async () => {
     body();
-    if (!m) { if (!f.code.trim()) throw new Error("A code is required."); await axApi("/machines", send("POST", { code: f.code.trim(), name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, notes: f.notes.trim() })); }
-    else await axApi("/machines/" + encodeURIComponent(m.code), send("PUT", { name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, status: f.status, active: f.active, notes: f.notes.trim(), ...(m && heads !== m.heads ? { est: false } : {}) }));
+    if (!m) { if (!f.code.trim()) throw new Error("A code is required."); await axApi("/machines", send("POST", { code: f.code.trim(), name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, notes: f.notes.trim(), inRate: f.inRate })); }
+    else await axApi("/machines/" + encodeURIComponent(m.code), send("PUT", { name: f.name.trim(), dept: f.dept, grp: f.grp.trim(), kind: f.kind, heads, status: f.status, active: f.active, inRate: f.inRate, notes: f.notes.trim(), ...(m && heads !== m.heads ? { est: false } : {}) }));
     onSaved(); onClose();
   });
   // Confirming heads drops the "est." from the name and the note, so the machine stops being marked as an estimate.
@@ -67,6 +68,7 @@ function EditMachine({ m, lk, groups, onClose, onSaved }: { m: Machine | null; l
         <Field label={"Heads" + (m && headsEst(m) ? " (estimate)" : "")}><input className={inputCls} inputMode="numeric" value={f.heads} onChange={set("heads")} /></Field>
         {m && <Field label="Status"><select className={inputCls} value={f.status} onChange={set("status")}><option value="ok">OK</option><option value="down">Down</option></select></Field>}
         {m && <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={f.active} onChange={set("active")} />Active (shows on the plan and the tablets)</label>}
+        <label className="flex items-center gap-2 self-end pb-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.inRate} onChange={set("inRate")} />Counts in the minute rate (the yearly running cost covers this machine)</label>
         <Field label={f.status === "down" ? "Why it is down" : "Note"} className="sm:col-span-2"><input className={inputCls} value={f.notes} onChange={set("notes")} /></Field>
       </div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">{m && headsEst(m) && <Btn kind="plain" type="button" disabled={s.busy} onClick={confirm}>Heads are right: confirm</Btn>}<Btn kind="plain" type="button" onClick={onClose}>Cancel</Btn><Btn type="button" disabled={s.busy} onClick={save}>{s.busy ? "Saving..." : "Save"}</Btn></div>

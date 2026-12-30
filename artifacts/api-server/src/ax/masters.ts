@@ -18,14 +18,14 @@ router.get("/lookups", view, async (req, res) => {
   try {
     const [departments, machines, routes, packaging, reasons, st, scope] = await Promise.all([
       query("SELECT * FROM ax_departments ORDER BY sort"),
-      query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines WHERE active ORDER BY sort, code"),
+      query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, in_rate AS \"inRate\", (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines WHERE active ORDER BY sort, code"),
       query("SELECT * FROM ax_routes ORDER BY key"),
       query("SELECT * FROM ax_packaging ORDER BY sort"),
       query("SELECT id, kind, dept, name, off_standard AS \"offStandard\", (SELECT coalesce(array_agg(t.dept ORDER BY t.dept), '{}') FROM ax_reason_tags t WHERE t.name = ax_reasons.name AND ax_reasons.kind = 'reject') AS depts FROM ax_reasons WHERE active ORDER BY kind, sort, name"),
       settings(), scopeOf(req),
     ]);
     res.json({
-      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour })),
+      departments: departments.map((d: any) => ({ key: d.key, name: d.name, lanes: d.lanes, minutesPerDay: d.minutes_per_day, workDays: d.work_days, dayStart: d.day_start, shifts: d.shifts || null, targetEff: d.target_eff, changeoverMin: d.changeover_min, defaultRate: d.default_rate, colour: d.colour, yearlyCost: d.yearly_cost === null ? null : Number(d.yearly_cost) })),
       machines, routes, reasons, settings: st, scope,
       packaging: packaging.map((p: any) => ({ key: p.key, name: p.name, tareG: p.tare_g, defaultM: p.default_m, canHold: p.can_hold, est: p.est })),
       setupFields: SETUP_FIELDS, setupResultFields: SETUP_RESULT_FIELDS,
@@ -132,11 +132,11 @@ router.post("/products/bulk", edit, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- machines, departments, routes, packaging
-router.get("/machines", view, async (_req, res) => { try { res.json(await query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines ORDER BY sort, code")); } catch (e) { fail(res, e); } });
+router.get("/machines", view, async (_req, res) => { try { res.json(await query("SELECT code, name, dept, grp, kind, make, heads, active, status, sort, notes, in_rate AS \"inRate\", (est AND dept = 'weaving' AND heads > 1) AS est FROM ax_machines ORDER BY sort, code")); } catch (e) { fail(res, e); } });
 router.post("/machines", admin, async (req, res) => {
   try {
     const b = req.body || {}; const code = text(b.code, 40); if (!code || !text(b.dept)) throw bad("A code and a department are required.");
-    await query("INSERT INTO ax_machines (code, name, dept, grp, kind, make, heads, notes, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT coalesce(max(sort),0)+1 FROM ax_machines))", [code, text(b.name, 120) || code, text(b.dept, 30), text(b.grp, 30), text(b.kind, 20) || "production", text(b.make, 80), Math.max(1, int(b.heads, 1)), text(b.notes, 300)]);
+    await query("INSERT INTO ax_machines (code, name, dept, grp, kind, make, heads, notes, sort, in_rate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT coalesce(max(sort),0)+1 FROM ax_machines),$9)", [code, text(b.name, 120) || code, text(b.dept, 30), text(b.grp, 30), text(b.kind, 20) || "production", text(b.make, 80), Math.max(1, int(b.heads, 1)), text(b.notes, 300), bool(b.inRate)]);
     res.status(201).json({ code });
   } catch (e) { fail(res, e); }
 });
@@ -146,6 +146,7 @@ router.put("/machines/:code", admin, async (req, res) => {
     const put = (col: string, val: unknown) => { v.push(val); sets.push(col + " = $" + v.length); };
     if ("name" in b) put("name", text(b.name, 120)); if ("dept" in b) put("dept", text(b.dept, 30)); if ("grp" in b) put("grp", text(b.grp, 30)); if ("kind" in b) put("kind", text(b.kind, 20)); if ("make" in b) put("make", text(b.make, 80));
     if ("heads" in b) put("heads", Math.max(1, int(b.heads, 1))); if ("active" in b) put("active", bool(b.active)); if ("status" in b) put("status", text(b.status, 10) === "down" ? "down" : "ok"); if ("notes" in b) put("notes", text(b.notes, 300));
+    if ("inRate" in b) put("in_rate", bool(b.inRate));
     if ("sort" in b) put("sort", int(b.sort, 0)); if ("est" in b) put("est", bool(b.est)); // est: false once someone has confirmed the head count on site
     if (!sets.length) throw bad("Nothing to change.");
     const r = await query("UPDATE ax_machines SET " + sets.join(", ") + " WHERE code = $1 RETURNING code", v);
@@ -207,10 +208,13 @@ router.put("/departments/:key", admin, async (req, res) => {
     if ("lanes" in b) put("lanes", bool(b.lanes)); if ("minutesPerDay" in b) put("minutes_per_day", Math.max(60, int(b.minutesPerDay, 552))); if ("workDays" in b) put("work_days", Math.min(7, Math.max(1, int(b.workDays, 5))));
     if ("dayStart" in b && /^\d{1,2}:\d{2}$/.test(text(b.dayStart))) put("day_start", text(b.dayStart)); if ("targetEff" in b) put("target_eff", num(b.targetEff) || 85); if ("changeoverMin" in b) put("changeover_min", num(b.changeoverMin) || 0); if ("defaultRate" in b) put("default_rate", num(b.defaultRate) || 1);
     if ("shifts" in b) put("shifts", cleanShifts(b.shifts));
-    if (!sets.length) throw bad("Nothing to change.");
-    const r = await query("UPDATE ax_departments SET " + sets.join(", ") + " WHERE key = $1 RETURNING key", v);
+    if ("yearlyCost" in b) put("yearly_cost", b.yearlyCost === null || b.yearlyCost === "" ? null : (num(b.yearlyCost) ?? 0) > 0 ? num(b.yearlyCost) : (() => { throw bad("A yearly cost is more than zero, or left empty."); })());
+    const ticks = "inRate" in b; // tick or untick all the department's machines for the minute rate
+    if (!sets.length && !ticks) throw bad("Nothing to change.");
+    const r = sets.length ? await query("UPDATE ax_departments SET " + sets.join(", ") + " WHERE key = $1 RETURNING key", v) : await query("SELECT key FROM ax_departments WHERE key = $1", [req.params.key]);
     if (!r.length) throw missing("Department");
-    await replan();
+    if (ticks) await query("UPDATE ax_machines SET in_rate = $2 WHERE dept = $1 AND kind = 'production' AND active", [req.params.key, bool(b.inRate)]);
+    if (sets.length) await replan();
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

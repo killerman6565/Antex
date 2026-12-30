@@ -106,6 +106,8 @@ Done (30 December): head figures are stored one row a head; more than 1.5 times 
 **Trap:** Do not halve anybody's rand figure quietly. **DECIDE** question 2 settles the rate. Until then keep R3.342 marked est. and charge it only on the machines it was worked out for. The proposal's R187,735 a point must still come out.
 **Proven when:** F10 and F11 say GONE. Point value a week x weeks = point value a year. Knitting reject % on the test data is the same as a sum by hand.
 
+Done (30 December): the rate is worked out from the yearly cost, the machines ticked "counts in the rate", their working time, weeks and efficiency (R3.342 on 47 knitting machines, R187,735 a point). A machine that is not ticked has lost minutes and no rand, and a department with no rate has no machine cost ("Cannot say"). A department can have its own yearly cost, and all its machines can be ticked at once. Reject % is running kg over kg made, with set-up and rework apart and coverage shown; the weekly cap is Monday to Sunday. F10, F11, F29, F30 say GONE. Not proved: question 2 (whether R15.96m is knitting only), so the knitting ticks are an assumption.
+
 ### A10. One weight, one cost, and "cannot say" (S)
 **Why:** F32, F35.
 **Do:** `weightFor(job, line, product)` in one place: this run's sample, then the order line, then the product. Costs, reject %, packing, labels and yarn use it. A job with a recipe and no issue uses the recipe's yarn cost, marked est. With no recipe the margin reads "Cannot say: no recipe".

@@ -33,9 +33,6 @@ export async function setSetting(key: string, value: unknown) {
   cache = null;
 }
 export const settingNum = (s: Record<string, any>, key: string, d: number): number => { const v = s[key]; const n = Number(v && typeof v === "object" && "value" in v ? v.value : v); return Number.isFinite(n) ? n : d; };
-/** The factory minute rate in rand. The setting is { rand, basis, source } (or a plain number). One reader, so costing, lost time and the value of a point always agree. */
-export const minuteRateOf = (st: Record<string, any>): number => { const v = st.minuteRate; const n = Number(v && typeof v === "object" ? v.rand : v); return Number.isFinite(n) && n > 0 ? n : Number((SETTINGS.minuteRate as { rand: number }).rand); };
-
 /** Checks a value sent for a setting against the shape of its default (a number stays a number, a rate keeps its rand, a list stays a list), so a typo cannot turn every cost into NaN. Returns the value to store. */
 export function checkSetting(key: string, def: unknown, v: unknown): unknown {
   const pos = (x: unknown, what: string) => { const n = typeof x === "string" && x.trim() !== "" ? Number(x.replace(",", ".")) : x; if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e9) throw bad(what + " must be a number that is not negative."); return n; };
@@ -45,7 +42,6 @@ export function checkSetting(key: string, def: unknown, v: unknown): unknown {
   if (def && typeof def === "object") {
     if (Array.isArray(v)) throw bad("This setting has the wrong shape.");
     const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null; // a bare number is accepted too, as before
-    if ("rand" in def) { const rand = pos(o ? o.rand : v, "The minute rate"); if (!(rand > 0)) throw bad("The minute rate must be more than zero."); const d = def as Record<string, unknown>; const str = (x: unknown, fallback: unknown, n: number) => (typeof x === "string" && x.trim() ? x.trim().slice(0, n) : fallback); return { rand, basis: str(o && o.basis, d.basis, 300), source: str(o && o.source, d.source, 40), ...(o && typeof o.est === "boolean" ? { est: o.est } : {}) }; }
     if ("value" in def) return { value: pos(o ? o.value : v, "This setting"), ...(o && typeof o.est === "boolean" ? { est: o.est } : {}) };
   }
   return v;

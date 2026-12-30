@@ -1,8 +1,10 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, pointValue, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
-import { text, fail, int, dayStr, settings, settingNum, r1, r2, minuteRateOf, missing, actor, event } from "./util";
+import { workingMinutesBetween, runMinutes, chooseRate, speedSuspect, uptimePct, lostCost, rejectPct, planStatus, saDay, saToday, addDays, daysBetween, type Cal } from "@workspace/production-calc/antex";
+import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, event } from "./util";
+import { ratesOf, countedLabel } from "./rates";
+import { mondayOf } from "./hr";
 import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
 import { tiles } from "./floor";
@@ -52,45 +54,59 @@ router.get("/uptime", view, async (req, res) => { try { res.json(await uptimeRep
 
 // Lost time by reason (the Pareto), costed at the minute rate. A head stop counts as its share of the machine (one head of eight is an eighth).
 export async function lostReport(ctx: Ctx, w: { lo: number; hi: number; from: string; to: string; days: number }, dept = "") {
-  const rate = minuteRateOf(ctx.st);
+  const rates = ratesOf(ctx);
   const rows = await query("SELECT s.machine, s.dept, s.scope, s.reason, s.off_standard, m.heads, extract(epoch FROM s.started_at)*1000 AS s, extract(epoch FROM coalesce(s.ended_at, now()))*1000 AS e FROM ax_stops s JOIN ax_machines m ON m.code = s.machine WHERE s.started_at < to_timestamp($2/1000.0) AND coalesce(s.ended_at, now()) > to_timestamp($1/1000.0) AND ($3::text = '' OR s.dept = $3)", [w.lo, w.hi, dept]);
-  const by = new Map<string, any>(), byM = new Map<string, number>(), byD = new Map<string, number>();
+  const by = new Map<string, any>(), byM = new Map<string, number>(), byD = new Map<string, { m: number; cost: number; costed: number }>();
+  let uncostedMin = 0; const uncosted = new Set<string>();
   for (const r of rows) {
     const [a, b] = clamp(Number(r.s), Number(r.e), w.lo, w.hi); if (b <= a) continue;
     const share = r.scope === "head" ? 1 / Math.max(1, Number(r.heads)) : 1; const mins = workingMinutesBetween(new Date(a), new Date(b), ctx.cal(r.dept)) * share;
     if (mins <= 0) continue;
-    const g = by.get(r.reason) || { reason: r.reason, minutes: 0, count: 0, offStandard: r.off_standard }; g.minutes += mins; g.count += 1; by.set(r.reason, g);
-    byM.set(r.machine, (byM.get(r.machine) || 0) + mins); byD.set(r.dept, (byD.get(r.dept) || 0) + mins);
+    // a machine that is not ticked "counts in the rate" has no rate: its minutes are shown, its rand is not made up
+    const rate = rates.machine(r.machine); const cost = rate === null ? 0 : mins * rate; if (rate === null) { uncostedMin += mins; uncosted.add(r.machine); }
+    const g = by.get(r.reason) || { reason: r.reason, minutes: 0, count: 0, cost: 0, offStandard: r.off_standard }; g.minutes += mins; g.count += 1; g.cost += cost; by.set(r.reason, g);
+    byM.set(r.machine, (byM.get(r.machine) || 0) + mins); const d = byD.get(r.dept) || { m: 0, cost: 0, costed: 0 }; d.m += mins; d.cost += cost; if (rate !== null) d.costed += mins; byD.set(r.dept, d);
   }
   const list = [...by.values()].sort((x, y) => y.minutes - x.minutes); const total = list.reduce((s, x) => s + x.minutes, 0); let cum = 0;
-  const pareto = list.map((x) => { cum += x.minutes; return { reason: x.reason, minutes: Math.round(x.minutes), count: x.count, offStandard: x.offStandard, cost: lostCost(x.minutes, rate), pct: total ? r1((x.minutes / total) * 100) : 0, cumPct: total ? r1((cum / total) * 100) : 0 }; });
-  const cost = lostCost(total, rate);
-  return { from: w.from, to: w.to, minuteRate: rate, totalMin: Math.round(total), totalCost: cost, annualCost: Math.round((cost * 365) / w.days), pareto,
-    byMachine: [...byM.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([machine, m]) => ({ machine, minutes: Math.round(m), cost: lostCost(m, rate) })),
-    byDept: [...byD.entries()].map(([k, m]) => ({ dept: k, name: (ctx.depts.get(k) as any)?.name || k, minutes: Math.round(m), cost: lostCost(m, rate) })), note: "Annual cost is this period's cost scaled to a year. It is an estimate and gets better with more weeks of data." };
+  const pareto = list.map((x) => { cum += x.minutes; return { reason: x.reason, minutes: Math.round(x.minutes), count: x.count, offStandard: x.offStandard, cost: Math.round(x.cost), pct: total ? r1((x.minutes / total) * 100) : 0, cumPct: total ? r1((cum / total) * 100) : 0 }; });
+  const cost = Math.round(list.reduce((s, x) => s + x.cost, 0)); const counted = countedLabel(ctx);
+  const money = (m: number, machine: string) => { const r = rates.machine(machine); return r === null ? null : lostCost(m, r); };
+  return { from: w.from, to: w.to, minuteRate: rates.shared ? Math.round(rates.shared.rate * 1000) / 1000 : null, counted, totalMin: Math.round(total), totalCost: cost, annualCost: Math.round((cost * 365) / w.days), uncostedMin: Math.round(uncostedMin), uncostedMachines: uncosted.size, pareto,
+    byMachine: [...byM.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([machine, m]) => ({ machine, minutes: Math.round(m), cost: money(m, machine) })),
+    byDept: [...byD.entries()].map(([k, d]) => ({ dept: k, name: (ctx.depts.get(k) as any)?.name || k, minutes: Math.round(d.m), cost: d.costed ? Math.round(d.cost) : null })),
+    note: "Rand is worked out over " + counted + " only" + (uncostedMin ? "; " + Math.round(uncostedMin) + " minutes on " + uncosted.size + " other machines have no minute rate" : "") + ". The yearly figure is this period's cost scaled to a year, an estimate that gets better with more weeks of data." };
 }
 router.get("/lost-time", view, async (req, res) => { try { res.json(await lostReport(await loadCtx(), span(req.query), text(req.query.dept, 30))); } catch (e) { fail(res, e); } });
 
 // Rejects and rework: by day, department, machine, reason and stage, against the weekly cap and the knitting target.
+// Reject % = running reject kg / kg made. Set-up rejects (before the job's set-up was signed off or it was started) and rework are shown apart.
+// Products with no weight a metre are left out of both sides, and the figure says how much of the metres it covers; under 60% it is not given.
 router.get("/rejects", view, async (req, res) => {
   try {
     const w = span(req.query); const st = await settings(); const dept = text(req.query.dept, 30);
     const base = "FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3)"; const p = [w.lo, w.hi, dept];
-    const [daily, byDept, byReason, byMachine, byStage, good, week] = await Promise.all([
+    const monday = mondayOf(w.to), weekLo = new Date(monday + "T00:00:00+02:00").getTime(), weekHi = weekLo + 7 * 86400000;
+    const weighed = "coalesce(nullif(j.piece_weight_gpm, 0), nullif(pr.piece_weight_gpm, 0))";
+    const [daily, byDept, byReason, byMachine, byStage, made, split, noWeight, week] = await Promise.all([
       query("SELECT to_char(r.at AT TIME ZONE 'Africa/Johannesburg', 'YYYY-MM-DD') AS day, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 1", p),
       query("SELECT r.dept, sum(kg)::float AS kg, sum(metres)::float AS metres, count(*)::int AS n, sum(kg) FILTER (WHERE rework)::float AS \"reworkKg\" " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.reason, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1 ORDER BY 2 DESC", p),
       query("SELECT r.machine, sum(kg)::float AS kg, count(*)::int AS n " + base + " AND r.machine <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 15", p),
       query("SELECT r.stage, sum(kg)::float AS kg, count(*)::int AS n " + base + " GROUP BY 1", p),
-      query("SELECT p.dept, sum(coalesce(u.net_g, u.metres * coalesce(u.piece_weight_gpm, 0)))::float / 1000 AS kg FROM ax_units u JOIN ax_products p ON p.code = u.product_code WHERE u.kind = 'unit' AND u.status <> 'void' AND u.packed_at >= to_timestamp($1/1000.0) AND u.packed_at <= to_timestamp($2/1000.0) GROUP BY 1", [w.lo, w.hi]),
-      query("SELECT r.machine, r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at > now() - interval '7 days' AND r.machine <> '' GROUP BY 1, 2 ORDER BY 3 DESC"),
+      query("SELECT m.dept, sum(o.metres)::float AS metres, coalesce(sum(o.metres) FILTER (WHERE " + weighed + " IS NOT NULL), 0)::float AS weighed, coalesce(sum(o.metres * " + weighed + "), 0)::float / 1000 AS kg FROM ax_output o JOIN ax_machines m ON m.code = o.machine LEFT JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) GROUP BY 1", p),
+      query("SELECT r.dept, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND NOT x.setup AND NOT x.noweight), 0)::float AS running, coalesce(sum(r.kg) FILTER (WHERE NOT r.rework AND x.setup), 0)::float AS setup FROM ax_rejects r LEFT JOIN ax_jobs j ON j.id = r.job_id LEFT JOIN ax_products pr ON pr.code = r.product_code CROSS JOIN LATERAL (SELECT (j.id IS NOT NULL AND (greatest(j.setup_at, j.actual_start) IS NULL OR r.at < greatest(j.setup_at, j.actual_start))) AS setup, (r.product_code <> '' AND " + weighed + " IS NULL) AS noweight) x WHERE r.at >= to_timestamp($1/1000.0) AND r.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR r.dept = $3) GROUP BY 1", p),
+      query("SELECT DISTINCT j.product_code AS code FROM ax_output o JOIN ax_machines m ON m.code = o.machine JOIN ax_jobs j ON j.id = o.job_id LEFT JOIN ax_products pr ON pr.code = j.product_code WHERE o.kind = 'metres' AND " + weighed + " IS NULL AND o.at >= to_timestamp($1/1000.0) AND o.at <= to_timestamp($2/1000.0) AND ($3::text = '' OR m.dept = $3) ORDER BY 1 LIMIT 100", p),
+      query("SELECT r.machine, r.dept, sum(kg)::float AS kg FROM ax_rejects r WHERE r.at >= to_timestamp($1/1000.0) AND r.at < to_timestamp($2/1000.0) AND r.machine <> '' AND ($3::text = '' OR r.dept = $3) GROUP BY 1, 2 ORDER BY 3 DESC", [weekLo, weekHi, dept]),
     ]);
-    const goodBy = new Map(good.map((g: any) => [g.dept, Number(g.kg)]));
     const cap = settingNum(st, "rejectCapKgWeek", 10), knit = settingNum(st, "knitRejectTargetPct", 0.5);
-    res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage,
-      byDept: byDept.map((d: any) => ({ ...d, kg: r2(d.kg), goodKg: r1(goodBy.get(d.dept) || 0), pct: rejectPct(d.kg, goodBy.get(d.dept) || 0), target: d.dept === "knitting" ? knit : null })),
-      // the weekly cap (setting rejectCapKgWeek) is checked for each machine; a department is over when any of its machines is
-      weekly: { capKg: cap, basis: "machine", byMachine: week.map((x: any) => ({ machine: x.machine, dept: x.dept, kg: r2(x.kg), over: x.kg > cap })), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > cap).length, over: ms.some((x: any) => x.kg > cap) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + d.kg, 0)) });
+    const depts = [...new Set([...byDept.map((d: any) => d.dept), ...made.map((m: any) => m.dept)])].map((k) => {
+      const d: any = byDept.find((x: any) => x.dept === k) || { kg: 0, metres: 0, n: 0, reworkKg: 0 }, m: any = made.find((x: any) => x.dept === k) || { metres: 0, weighed: 0, kg: 0 }, sp: any = split.find((x: any) => x.dept === k) || { running: 0, setup: 0 };
+      const coverage = m.metres > 0 ? Math.round((m.weighed / m.metres) * 100) : 0;
+      return { dept: k, kg: r2(d.kg), n: d.n, reworkKg: r2(d.reworkKg || 0), runningKg: r2(sp.running), setupKg: r2(sp.setup), madeKg: r1(m.kg), madeM: r1(m.metres), coveragePct: coverage, pct: coverage >= 60 && m.kg > 0 ? rejectPct(sp.running, m.kg) : null, target: k === "knitting" ? knit : null };
+    }).sort((a, b) => b.kg - a.kg);
+    res.json({ from: w.from, to: w.to, daily, byReason, byMachine, byStage, byDept: depts, noWeight: noWeight.map((x: any) => x.code),
+      // the weekly cap (setting rejectCapKgWeek) is checked for each machine over Monday to Sunday; a department is over when any of its machines is
+      weekly: { capKg: cap, basis: "machine", from: monday, byMachine: week.map((x: any) => ({ machine: x.machine, dept: x.dept, kg: r2(x.kg), over: x.kg > cap })), byDept: [...new Set(week.map((x: any) => x.dept))].map((d) => { const ms = week.filter((x: any) => x.dept === d); return { dept: d, kg: r2(ms.reduce((s: number, x: any) => s + x.kg, 0)), machinesOver: ms.filter((x: any) => x.kg > cap).length, over: ms.some((x: any) => x.kg > cap) }; }) }, totalKg: r2(byDept.reduce((s: number, d: any) => s + Number(d.kg), 0)) });
   } catch (e) { fail(res, e); }
 });
 
@@ -186,15 +202,24 @@ router.post("/rates/:code/accept", edit, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-// The value of an efficiency point, and what stops cost, on the same minute rate used in the proposal.
+// The value of an efficiency point, and what stops cost. The same machines, minutes, weeks and rate everywhere (ax/rates.ts).
 router.get("/value", view, async (req, res) => {
   try {
     const ctx = await loadCtx(); const w = span({ from: addDays(saToday(), -27), to: saToday() }); const st = ctx.st;
-    const rate = minuteRateOf(st);
-    const machines = settingNum(st, "machinesCounted", 47), perWeek = settingNum(st, "minPerMachineWeek", 2490), weeks = settingNum(st, "weeksPerYear", 48);
-    const one = pointValue(machines, perWeek, weeks, rate); const lost = await lostReport(ctx, w); const up = await uptimeReport(ctx, w);
-    res.json({ minuteRate: rate, basis: st.minuteRate && st.minuteRate.basis, machines, minPerMachineWeek: perWeek, weeks, pointValue: Math.round(one * 100) / 100, points: [1, 2, 3, 5].map((n) => ({ points: n, value: Math.round(one * n * 100) / 100 })),
-      last28: { uptimePct: up.total.uptimePct, lostMin: lost.totalMin, lostCost: lost.totalCost, annualised: lost.annualCost }, note: "Point value = machines x minutes a week x weeks x 1% x minute rate. The same working as the proposal (47 x 2,490 x 48 x 1% x R3.342)." });
+    const rates = ratesOf(ctx); const counted = countedLabel(ctx); const weeks = settingNum(st, "weeksPerYear", 48), effPct = settingNum(st, "rateEfficiencyPct", 85);
+    const lost = await lostReport(ctx, w); const up = await uptimeReport(ctx, w);
+    // uptime and target of the counted machines only, so "what the gap costs" is priced on the same machines as "what a point is worth"
+    const mine = up.machines.filter((m: any) => (ctx.machines.get(m.machine) as any)?.in_rate);
+    const planned = mine.reduce((s: number, m: any) => s + m.plannedMin, 0), run = mine.reduce((s: number, m: any) => s + m.runMin, 0), off = mine.reduce((s: number, m: any) => s + m.offStdMin, 0);
+    const uptime = planned ? uptimePct(run, planned, off) : null, target = planned ? r1(mine.reduce((s: number, m: any) => s + m.target * m.plannedMin, 0) / planned) : null;
+    const gap = uptime === null || target === null ? null : Math.max(0, r1(target - uptime));
+    const sh = rates.shared; const rand = (n: number) => Math.round(n).toLocaleString("en-ZA");
+    res.json({ minuteRate: sh ? Math.round(sh.rate * 1000) / 1000 : null, counted, machines: rates.counted, weeks, effPct, yearlyCost: sh ? sh.yearlyCost : null, weekMinutes: sh ? sh.weekMinutes : 0, sharedMachines: sh ? sh.machines : 0,
+      basis: sh ? "R " + rand(sh.yearlyCost) + " a year over " + rand(sh.weekMinutes) + " machine minutes a week (" + sh.machines + " machines) x " + weeks + " weeks at " + effPct + "%" : "",
+      departments: [...rates.byDept.entries()].filter(([, r]) => r && r.own).map(([dept, r]) => ({ dept, name: (ctx.depts.get(dept) as any)?.name || dept, rate: Math.round(r!.rate * 1000) / 1000, machines: r!.machines, yearlyCost: r!.yearlyCost })),
+      pointWeek: Math.round(rates.pointWeek * 100) / 100, pointValue: Math.round(rates.pointYear * 100) / 100, points: [1, 2, 3, 5].map((n) => ({ points: n, value: Math.round(rates.pointYear * n * 100) / 100 })),
+      uptimePct: uptime, target, gap, gapCostWeek: gap === null ? null : Math.round(gap * rates.pointWeek), gapCostYear: gap === null ? null : Math.round(gap * rates.pointYear),
+      last28: { uptimePct: up.total.uptimePct, lostMin: lost.totalMin, lostCost: lost.totalCost, annualised: lost.annualCost }, note: "One efficiency point is 1% of the machine minutes of " + counted + " at the minute rate. A week is the year divided by " + weeks + " weeks." });
   } catch (e) { fail(res, e); }
 });
 

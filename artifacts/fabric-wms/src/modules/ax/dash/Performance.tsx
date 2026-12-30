@@ -3,7 +3,7 @@ import { Columns, HBars } from "../reports/kit";
 import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, toneVs, type InsightItem } from "./kit";
 
 // Performance view: what an hour of machine time is worth, where uptime is lost, what it costs, and which jobs earn or lose money.
-// Value of 1 point of uptime = 1% of planned minutes x minute rate (the same rule as /reports/value and the proposals).
+// What a point of uptime is worth comes from /reports/value, the one place that works it out.
 async function load() {
   const [up, lost, val, waste, over, out, margin, jobs, lk, home] = await Promise.all([
     get<any>("/reports/uptime"), get<any>("/reports/lost-time"), get<any>("/reports/value"), get<any>("/reports/waste"), get<any>("/reports/overproduction"),
@@ -19,10 +19,9 @@ export default function Performance() {
     <DashPage title="Performance dashboard" sub="Uptime, the cost of stops and waste, output and job margins. Uptime and stops cover the last 7 days." load={load}>
       {(d) => {
         const target = d.home?.uptime?.target ?? d.lk?.settings?.planEfficiencyPct ?? 85;
-        const rate: number | null = d.val?.minuteRate ?? d.lost?.minuteRate ?? d.lk?.settings?.minuteRate?.rand ?? null; const tot = d.up?.total;
-        const pointWeek = tot?.plannedMin && rate ? tot.plannedMin * 0.01 * rate : null; const pointYear = d.val?.pointValue ?? null;
+        const rate: number | null = d.val?.minuteRate ?? d.lost?.minuteRate ?? null; const tot = d.up?.total;
+        const pointYear = d.val?.pointValue ?? null; const counted: string = d.val?.counted ?? "";
         const depts: any[] = (d.up?.depts || []).filter((x: any) => x.plannedMin > 0).sort((a: any, b: any) => a.uptimePct - b.uptimePct); const worst = depts[0];
-        const gapToTarget = tot ? target - tot.uptimePct : null;
         const top = d.lost?.pareto?.[0]; const topDept = [...(d.lost?.byDept || [])].sort((a: any, b: any) => b.cost - a.cost)[0]; const topMachine = d.lost?.byMachine?.[0];
         const wasteKg = d.waste?.totalKg; const topWaste = d.waste?.byCategory?.[0]; const overCost = d.over?.totalCost; const overM = d.over?.totalOverM;
         // output by day, summed over departments, newest 7 days
@@ -34,7 +33,7 @@ export default function Performance() {
         const overQuote = jrows.filter((j) => j.variance > 0).sort((a, b) => b.variance - a.variance);
 
         const insights: InsightItem[] = [];
-        if (tot) insights.push({ tone: toneVs(tot.uptimePct, target), text: `Factory uptime is ${pct(tot.uptimePct, 1)} against ${target}%.` + (pointWeek && gapToTarget && gapToTarget > 0 ? ` Closing the ${fmtNum(gapToTarget, 1)} point gap is worth about ${fmtRand(pointWeek * gapToTarget)} a week.` : ""), href: "/reports/uptime" });
+        if (tot) insights.push({ tone: toneVs(tot.uptimePct, target), text: `Factory uptime is ${pct(tot.uptimePct, 1)} against ${target}%.` + (d.val?.gapCostWeek ? ` On the ${counted}, closing the ${fmtNum(d.val.gap, 1)} point gap is worth about ${fmtRand(d.val.gapCostWeek)} a week.` : ""), href: "/reports/uptime" });
         if (worst && worst.uptimePct < target) insights.push({ tone: toneVs(worst.uptimePct, target), text: `${worst.name} is the weakest department at ${pct(worst.uptimePct, 1)} uptime, ${fmtNum(target - worst.uptimePct, 1)} points short.`, href: "/reports/uptime" });
         if (d.lost?.totalMin) insights.push({ tone: "warn", text: `Stops cost ${fmtRand(d.lost.totalCost)} this week (${fmtNum(d.lost.totalMin, 0)} minutes), about ${fmtRand(d.lost.annualCost)} a year at this pace.`, href: "/reports/lost-time" });
         if (top && d.lost?.totalMin) insights.push({ tone: "warn", text: `${top.reason} is the biggest cause of lost time: ${fmtNum(top.minutes, 0)} minutes, ${pct(top.pct, 0)} of all stops, costing ${fmtRand(top.cost)}.`, href: "/reports/lost-time" });
@@ -44,13 +43,13 @@ export default function Performance() {
         if (wasteKg && topWaste) insights.push({ tone: "info", text: `${fmtNum(wasteKg, 1)} kg of yarn waste logged this week. ${topWaste.category} leads with ${fmtNum(topWaste.kg, 1)} kg.`, href: "/reports/waste" });
         if (overQuote.length) insights.push({ tone: "warn", text: `${plural(overQuote.length, "job")} ran over the quoted cost. ${overQuote[0].no} for ${overQuote[0].customer} is ${fmtRand(overQuote[0].variance)} over (${pct(overQuote[0].variancePct, 0)}).`, href: "/costing" });
         if (lowMargin && lowMargin.marginPct < 15) insights.push({ tone: lowMargin.marginPct < 0 ? "bad" : "warn", text: `${lowMargin.customer} has the thinnest margin at ${pct(lowMargin.marginPct, 1)} over ${plural(lowMargin.jobs, "job")}.`, href: "/costing" });
-        if (topDept && topDept.cost && pointYear) insights.push({ tone: "info", text: `The biggest lever is ${topDept.name}: it lost ${fmtRand(topDept.cost)} to stops this week. Each uptime point factory-wide is worth about ${fmtRand(pointYear)} a year.`, href: "/reports/lost-time" });
+        if (topDept && topDept.cost && pointYear) insights.push({ tone: "info", text: `The biggest lever is ${topDept.name}: it lost ${fmtRand(topDept.cost)} to stops this week. Each uptime point on the ${counted} is worth about ${fmtRand(pointYear)} a year.`, href: "/reports/lost-time" });
 
         return (
           <>
             <KpiGrid cols={6}>
               {tot && <Kpi label="Uptime" value={pct(tot.uptimePct, 1)} tone={toneVs(tot.uptimePct, target)} target={target + "%"} href="/reports/uptime" />}
-              {rate !== null && <Kpi label="Minute rate" value={"R " + fmtNum(rate, 2)} sub={pointYear ? "1 uptime point = " + fmtRand(pointYear) + " a year" : undefined} href="/costing" />}
+              {rate !== null && <Kpi label="Minute rate" value={"R " + fmtNum(rate, 2)} sub={pointYear ? "1 point on " + counted + " = " + fmtRand(pointYear) + " a year" : undefined} href="/reports/value" />}
               {d.lost && <Kpi label="Lost time cost" value={fmtRand(d.lost.totalCost)} sub={fmtNum(d.lost.totalMin, 0) + " min, " + fmtRand(d.lost.annualCost) + " a year"} tone={d.lost.totalCost ? "warn" : "good"} href="/reports/lost-time" />}
               {d.waste && <Kpi label="Yarn waste" value={fmtNum(wasteKg || 0, 1) + " kg"} sub={d.over ? "Overproduction " + fmtRand(overCost || 0) : undefined} tone={wasteKg ? "warn" : "good"} href="/reports/waste" />}
               {days.length > 0 && <Kpi label="Output, 7 days" value={fmtM(outTotal)} sub={fmtM(outTotal / days.length) + " a day"} href="/reports/output" />}

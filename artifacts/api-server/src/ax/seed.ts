@@ -24,7 +24,7 @@ export async function seedMasters(): Promise<Record<string, number>> {
   out.departments = n;
 
   n = 0; i = 0;
-  for (const m of MACHINES) n += await run("INSERT INTO ax_machines (code, name, dept, grp, kind, heads, notes, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING", [m.code, m.name, m.dept, m.grp, m.kind, m.heads || 1, m.notes || "", i++]);
+  for (const m of MACHINES) n += await run("INSERT INTO ax_machines (code, name, dept, grp, kind, heads, notes, sort, in_rate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING", [m.code, m.name, m.dept, m.grp, m.kind, m.heads || 1, m.notes || "", i++, m.dept === "knitting" && m.kind === "production"]);
   out.machines = n;
 
   n = 0;

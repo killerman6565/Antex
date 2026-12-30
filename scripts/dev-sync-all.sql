@@ -3611,3 +3611,11 @@ INSERT INTO schema_migrations (id) VALUES ('0050_antex_undo') ON CONFLICT (id) D
 ALTER TABLE ax_products ADD COLUMN IF NOT EXISTS tapes_across INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE ax_jobs     ADD COLUMN IF NOT EXISTS tapes_across INTEGER NOT NULL DEFAULT 1;
 INSERT INTO schema_migrations (id) VALUES ('0051_antex_tablet') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0052_antex_minute_rate =====
+-- The minute rate is worked out: yearly cost / (machine minutes of the machines ticked for it x weeks x efficiency).
+ALTER TABLE ax_machines ADD COLUMN IF NOT EXISTS in_rate BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE ax_departments ADD COLUMN IF NOT EXISTS yearly_cost NUMERIC;
+-- The rate was worked out over 47 machines of 2,490 minutes a week, which is the knitting machines. To be confirmed by Antex.
+UPDATE ax_machines SET in_rate = TRUE WHERE dept = 'knitting' AND kind = 'production' AND active;
+INSERT INTO schema_migrations (id) VALUES ('0052_antex_minute_rate') ON CONFLICT (id) DO NOTHING;

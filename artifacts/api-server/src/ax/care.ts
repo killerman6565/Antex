@@ -2,8 +2,9 @@ import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { runningHours, serviceState, saDay } from "@workspace/production-calc/antex";
-import { text, num, fail, bad, missing, int, bool, isDay, actor, event, settings, assertDept, r1, r2, type Q, when } from "./util";
-import { recalcDept } from "./engine";
+import { text, num, fail, bad, missing, int, bool, isDay, actor, event, assertDept, r1, r2, type Q, when } from "./util";
+import { recalcDept, loadCtx } from "./engine";
+import { ratesOf } from "./rates";
 
 // Machine care: breakdowns, planned services, spares, planned stops on the board, repeat offenders, planned against unplanned downtime, and who runs which machine each shift.
 // Mounted at /api/ax/care. A breakdown raised from the tablet also marks the machine down for the planner; closing it marks the machine working again.
@@ -323,15 +324,18 @@ router.get("/downtime", view, async (req, res) => {
   try {
     const to = ts(req.query.to, "To") || new Date(), from = ts(req.query.from, "From") || new Date(to.getTime() - 30 * 86400000), dept = text(req.query.dept, 30);
     if (from >= to) throw bad("The start must be before the end.");
-    const rate = Number(((await settings()).minuteRate || {}).rand) || 0;
-    const rows = await query(`SELECT s.reason, s.dept, coalesce(r.planned, false) AS planned, count(*)::int AS n,
+    const rates = ratesOf(await loadCtx()); // a machine that is not ticked for the rate has minutes and no rand
+    const rows = await query(`SELECT s.machine, s.reason, s.dept, coalesce(r.planned, false) AS planned, count(*)::int AS n,
         round(sum(extract(epoch FROM (least(coalesce(s.ended_at, now()), $2::timestamptz) - greatest(s.started_at, $1::timestamptz))) / 60))::int AS minutes
       FROM ax_stops s LEFT JOIN ax_reasons r ON r.id = s.reason_id
-      WHERE s.started_at < $2 AND coalesce(s.ended_at, now()) > $1 AND ($3::text = '' OR s.dept = $3) GROUP BY 1, 2, 3 ORDER BY 5 DESC`, [from, to, dept]);
+      WHERE s.started_at < $2 AND coalesce(s.ended_at, now()) > $1 AND ($3::text = '' OR s.dept = $3) GROUP BY 1, 2, 3, 4 ORDER BY 6 DESC`, [from, to, dept]);
     const sum = (f: (r: any) => boolean) => rows.filter(f).reduce((a: number, r: any) => a + r.minutes, 0);
     const bd = await query("SELECT count(*)::int AS n, coalesce(round(sum(extract(epoch FROM (coalesce(ended_at, now()) - started_at)) / 60)),0)::int AS minutes FROM ax_breakdowns WHERE started_at < $2 AND coalesce(ended_at, now()) > $1 AND ($3::text = '' OR dept = $3)", [from, to, dept]);
     const planned = sum((r) => r.planned), unplanned = sum((r) => !r.planned);
-    res.json({ from, to, plannedMin: planned, unplannedMin: unplanned, plannedPct: planned + unplanned ? Math.round((planned / (planned + unplanned)) * 100) : 0, plannedCost: Math.round(planned * rate), unplannedCost: Math.round(unplanned * rate), breakdowns: bd[0], byReason: rows.map((r: any) => ({ ...r, cost: Math.round(r.minutes * rate) })) });
+    const cost = (f: (r: any) => boolean) => Math.round(rows.filter(f).reduce((a: number, r: any) => a + r.minutes * (rates.machine(r.machine) || 0), 0));
+    const by = new Map<string, any>();
+    for (const r of rows) { const k = r.reason + "|" + r.dept + "|" + r.planned; const g = by.get(k) || { reason: r.reason, dept: r.dept, planned: r.planned, n: 0, minutes: 0, cost: 0 }; g.n += r.n; g.minutes += r.minutes; g.cost += r.minutes * (rates.machine(r.machine) || 0); by.set(k, g); }
+    res.json({ from, to, plannedMin: planned, unplannedMin: unplanned, plannedPct: planned + unplanned ? Math.round((planned / (planned + unplanned)) * 100) : 0, plannedCost: cost((r) => r.planned), unplannedCost: cost((r) => !r.planned), breakdowns: bd[0], byReason: [...by.values()].sort((a, b) => b.minutes - a.minutes).map((g) => ({ ...g, cost: Math.round(g.cost) })) });
   } catch (e) { fail(res, e); }
 });
 

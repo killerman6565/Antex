@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck } from "../src/antex";
+import { targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -48,7 +48,7 @@ test("figures", () => {
   assert.equal(uptimePct(420, 552), 76.1);
   assert.equal(uptimePct(420, 600, 48), 76.1);                    // management stop minutes leave the base
   assert.deepEqual(overproduction(1000, 1080), { overM: 80, overPct: 8 });
-  assert.equal(rejectPct(5, 995), 0.5);
+  assert.equal(rejectPct(5, 1000), 0.5);                        // 5 kg rejected out of 1,000 kg made
   // Antex: R15,957,470 a year over 47 machines x 2,490 min x 48 weeks at 85% is R3.342 a minute; one point is about R187,735
   const rate = minuteRate(15957470, 47, 2490, 48, 85);
   assert.equal(Math.round(rate * 1000) / 1000, 3.342);
@@ -166,4 +166,28 @@ test("an impossible booking is asked about, then refused", () => {
   assert.equal(bookingCheck(9600, 60, 4, 1).verdict, "refuse");       // 40 hours of work in one hour
   assert.equal(bookingCheck(9600, 60, 4, 1).hours, 40);
   assert.equal(bookingCheck(1000, 60, 4, 1).verdict, "ask");
+});
+
+test("the minute rate is worked out from the yearly cost and the machines ticked for it", () => {
+  const knit = Array.from({ length: 47 }, (_, i) => ({ code: "K" + i, dept: "knitting", counted: true, weekMinutes: 2490 }));
+  const r = minuteRates({ yearlyCost: 15957470, weeks: 48, effPct: 85, machines: [...knit, { code: "W1", dept: "weaving", counted: false, weekMinutes: 2760 }] });
+  assert.equal(Math.round(r.machine("K0")! * 1000) / 1000, 3.342);
+  assert.equal(Math.round(r.pointYear), 187735);                  // the proposal's figure
+  assert.equal(Math.round(r.pointWeek * 48), 187735);             // a week x weeks is a year
+  assert.equal(r.machine("W1"), null);                            // not ticked: no rate, not a borrowed one
+  assert.equal(r.dept("weaving"), null);
+  assert.equal(r.counted, 47);
+});
+
+test("a department with its own yearly cost has its own rate", () => {
+  const ms = [{ code: "K1", dept: "knitting", counted: true, weekMinutes: 1000 }, { code: "W1", dept: "weaving", counted: true, weekMinutes: 2000 }];
+  const r = minuteRates({ yearlyCost: 100000, weeks: 50, effPct: 100, ownCost: { weaving: 300000 }, machines: ms });
+  assert.equal(r.machine("K1"), 2);                               // 100,000 / (1,000 x 50)
+  assert.equal(r.machine("W1"), 3);                               // 300,000 / (2,000 x 50)
+  assert.equal(r.pointYear, 4000);                                // 1% of each cost
+  assert.equal(minuteRates({ yearlyCost: 100000, weeks: 50, effPct: 100, machines: [] }).shared, null);
+});
+
+test("minutes in an ordinary week", () => {
+  assert.equal(weekMinutes({ minutesPerDay: 498, workDays: 5, dayStart: "07:00", special: { "2026-01-07": { kind: "closed" } } }), 2490);
 });

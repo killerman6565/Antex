@@ -72,7 +72,7 @@ export function LostView(p: ViewProps) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Lost time" value={minutesText(d.totalMin)} />
-            <Stat label="Cost of lost time" value={fmtRand(d.totalCost)} sub={"At R " + d.minuteRate + " a minute"} tone={d.totalCost > 0 ? "warn" : undefined} />
+            <Stat label="Cost of lost time" value={fmtRand(d.totalCost)} sub={"On " + d.counted + (d.uncostedMin ? "; " + fmtNum(d.uncostedMin) + " other minutes have no rate" : "")} tone={d.totalCost > 0 ? "warn" : undefined} />
             <Stat label="Cost over a year" value={fmtRand(d.annualCost)} sub="This range scaled to 365 days (an estimate)" />
             <Stat label="Biggest reason" value={d.pareto[0]?.reason || "None"} sub={d.pareto[0] ? d.pareto[0].pct + "% of lost time" : undefined} />
           </div>
@@ -83,8 +83,8 @@ export function LostView(p: ViewProps) {
           )}
           {d.pareto.length > 0 && (
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
-              <Card title="By department"><Table head={["Department", "Minutes", "Cost"]}>{d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{x.name}</td><td className={tdn}>{fmtNum(x.minutes)}</td><td className={tdn}>{fmtRand(x.cost)}</td></tr>)}</Table></Card>
-              <Card title="Machines losing the most"><Table head={["Machine", "Minutes", "Cost"]}>{d.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={tdn}>{fmtNum(x.minutes)}</td><td className={tdn}>{fmtRand(x.cost)}</td></tr>)}</Table></Card>
+              <Card title="By department"><Table head={["Department", "Minutes", "Cost"]}>{d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{x.name}</td><td className={tdn}>{fmtNum(x.minutes)}</td><td className={tdn}>{x.cost === null ? "No rate" : fmtRand(x.cost)}</td></tr>)}</Table></Card>
+              <Card title="Machines losing the most"><Table head={["Machine", "Minutes", "Cost"]}>{d.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={tdn}>{fmtNum(x.minutes)}</td><td className={tdn}>{x.cost === null ? "No rate" : fmtRand(x.cost)}</td></tr>)}</Table></Card>
             </div>
           )}
           <p className="mt-3 text-xs text-gray-500">{d.note}</p>
@@ -97,9 +97,10 @@ export function LostView(p: ViewProps) {
 // ---------------------------------------------------------------- rejects
 export function RejectsView(p: ViewProps) {
   const rep = useReport<any>("/reports/rejects?" + qs(p)); const d = rep.data;
-  const csv: CsvSpec | null = d ? { name: "antex-rejects", head: ["Section", "Name", "Kg", "Entries", "Reject rate %", "Target %"], rows: [
-    ...d.byDept.map((x: any) => ["Department", p.deptName(x.dept), x.kg, x.n, x.pct, x.target ?? ""]), ...d.byReason.map((x: any) => ["Reason", x.reason, x.kg, x.n, "", ""]),
+  const csv: CsvSpec | null = d ? { name: "antex-rejects", head: ["Section", "Name", "Kg", "Entries", "Reject rate %", "Target %", "Running reject kg", "Set-up kg", "Made kg", "Metres covered %"], rows: [
+    ...d.byDept.map((x: any) => ["Department", p.deptName(x.dept), x.kg, x.n, x.pct ?? "", x.target ?? "", x.runningKg, x.setupKg, x.madeKg, x.coveragePct]), ...d.byReason.map((x: any) => ["Reason", x.reason, x.kg, x.n, "", ""]),
     ...d.byMachine.map((x: any) => ["Machine", x.machine, x.kg, x.n, "", ""]), ...d.daily.map((x: any) => ["Day", x.day, x.kg, x.n, "", ""])] } : null;
+  const knit = d?.byDept.find((x: any) => x.dept === "knitting");
   const over = d ? d.weekly.byMachine.filter((x: any) => x.over) : []; // the weekly cap is checked for each machine
   return (
     <Frame rep={rep} csv={csv}>
@@ -107,8 +108,8 @@ export function RejectsView(p: ViewProps) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Rejected" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
-            <Stat label="Knitting reject rate" value={(d.byDept.find((x: any) => x.dept === "knitting")?.pct ?? 0) + "%"} sub={"Target " + (d.byDept.find((x: any) => x.target)?.target ?? 0.5) + "%"} tone={(d.byDept.find((x: any) => x.dept === "knitting")?.pct ?? 0) > 0.5 ? "bad" : "good"} />
-            <Stat label="Weekly cap per machine" value={d.weekly.capKg + " kg"} sub="Last 7 days" />
+            <Stat label="Knitting reject rate" value={knit?.pct === null || knit?.pct === undefined ? "Cannot say yet" : knit.pct + "%"} sub={knit ? "Target " + knit.target + "%, on " + knit.coveragePct + "% of metres" : "Nothing made in this range"} tone={knit?.pct === null || knit?.pct === undefined ? undefined : knit.pct > knit.target ? "bad" : "good"} />
+            <Stat label="Weekly cap per machine" value={d.weekly.capKg + " kg"} sub={"Week from " + d.weekly.from} />
             <Stat label="Machines over the weekly cap" value={over.length ? over.map((x: any) => x.machine).join(", ") : "None"} tone={over.length ? "bad" : "good"} />
           </div>
           {!d.byDept.length ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No rejects were recorded in this range.</p> : p.view === "chart" ? (
@@ -116,14 +117,15 @@ export function RejectsView(p: ViewProps) {
               <div><Sub>Kilograms rejected each day</Sub><Columns rows={d.daily.map((x: any) => ({ label: x.day.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
               <div><Sub>By type of reject (kg)</Sub><HBars rows={d.byReason.map((x: any) => ({ label: x.reason, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
               <div className="lg:col-span-2"><Sub>Reject rate by department</Sub>
-                <HBars rows={d.byDept.map((x: any) => ({ label: p.deptName(x.dept), value: x.pct, text: x.pct + "%", sub: x.target ? "target " + x.target + "%" : undefined }))} max={Math.max(5, ...d.byDept.map((x: any) => x.pct))} marker={d.byDept.find((x: any) => x.target)?.target} markerLabel="Knitting reject target" /></div>
+                <HBars rows={d.byDept.filter((x: any) => x.pct !== null).map((x: any) => ({ label: p.deptName(x.dept), value: x.pct, text: x.pct + "%", sub: x.target ? "target " + x.target + "%" : undefined }))} max={Math.max(5, ...d.byDept.map((x: any) => x.pct || 0))} marker={d.byDept.find((x: any) => x.target)?.target} markerLabel="Knitting reject target" /></div>
             </div>
           ) : (
             <>
               <Sub>By department</Sub>
-              <Table head={["Department", "Rejected kg", "Rework kg", "Good kg packed", "Reject rate", "Target", "Entries"]}>
-                {d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.reworkKg || 0, 1)}</td><td className={tdn}>{fmtNum(x.goodKg, 1)}</td><td className={tdn}>{x.pct}%</td><td className={tdn}>{x.target ? x.target + "%" : "None set"}</td><td className={tdn}>{x.n}</td></tr>)}
+              <Table head={["Department", "Rejected kg", "Running kg", "Set-up kg", "Rework kg", "Made kg", "Reject rate", "Target", "Entries"]}>
+                {d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.runningKg, 1)}</td><td className={tdn}>{fmtNum(x.setupKg, 1)}</td><td className={tdn}>{fmtNum(x.reworkKg || 0, 1)}</td><td className={tdn}>{fmtNum(x.madeKg, 1)}</td><td className={tdn}>{x.pct === null ? "Cannot say yet" : x.pct + "%"}<div className="text-xs text-gray-500">on {x.coveragePct}% of metres</div></td><td className={tdn}>{x.target ? x.target + "%" : "None set"}</td><td className={tdn}>{x.n}</td></tr>)}
               </Table>
+              <p className="mt-2 text-xs text-gray-500">Reject rate = running reject kg / kg made. Set-up rejects (before the job was set up or started) and rework are shown apart. Metres of products with no weight a metre are left out of both sides.{d.noWeight.length ? " No weight yet: " + d.noWeight.slice(0, 8).join(", ") + (d.noWeight.length > 8 ? " and " + (d.noWeight.length - 8) + " more" : "") + "." : ""}</p>
               <Sub>By type</Sub>
               <Table head={["Reason", "Kg", "Entries"]}>{d.byReason.map((x: any) => <tr key={x.reason} className="border-t border-gray-100"><td className={td}>{x.reason}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{x.n}</td></tr>)}</Table>
               <Sub>By day</Sub>
@@ -132,8 +134,7 @@ export function RejectsView(p: ViewProps) {
               <Table head={["Machine", "Kg", "Entries"]}>{d.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{x.n}</td></tr>)}</Table>
             </>
           )}
-          {d.weekly.byMachine.length > 0 && <><Sub>Last 7 days by machine, against the {d.weekly.capKg} kg weekly cap</Sub><Table head={["Machine", "Department", "Kg this week", "Against the cap"]}>{d.weekly.byMachine.map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={td}>{x.over ? <span className="font-medium" style={{ color: RISK_COLOUR.late }}>Over the cap</span> : "Within the cap"}</td></tr>)}</Table></>}
-          <p className="mt-3 text-xs text-gray-500">Reject rate is rejected kg as a share of rejected plus good kg packed in the same range. Early in a run, or on a short range, the rate swings widely.</p>
+          {d.weekly.byMachine.length > 0 && <><Sub>Week from {d.weekly.from} by machine, against the {d.weekly.capKg} kg weekly cap</Sub><Table head={["Machine", "Department", "Kg this week", "Against the cap"]}>{d.weekly.byMachine.filter((x: any, i: number) => x.over || i < 15).map((x: any) => <tr key={x.machine} className="border-t border-gray-100"><td className={td}>{x.machine}</td><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={td}>{x.over ? <span className="font-medium" style={{ color: RISK_COLOUR.late }}>Over the cap</span> : "Within the cap"}</td></tr>)}</Table>{d.weekly.byMachine.length > Math.max(15, over.length) && <p className="mt-1 text-xs text-gray-500">The {Math.max(15, over.length)} worst of {d.weekly.byMachine.length} machines with rejects this week. The CSV has every entry.</p>}</>}
         </>
       )}
     </Frame>
@@ -261,14 +262,18 @@ export function ValueView(_p: ViewProps) {
       {d && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="One efficiency point is worth" value={fmtRand(d.pointValue) + " a year"} tone="good" />
-            <Stat label="Minute rate" value={"R " + d.minuteRate} sub="Cost of one machine minute" />
-            <Stat label="Uptime, last 28 days" value={d.last28.uptimePct + "%"} sub="Target 85%" />
-            <Stat label="Lost time, last 28 days" value={fmtRand(d.last28.lostCost)} sub={minutesText(d.last28.lostMin) + ", about " + fmtRand(d.last28.annualised) + " a year"} />
+            <Stat label="One efficiency point is worth" value={fmtRand(d.pointValue) + " a year"} sub={fmtRand(d.pointWeek) + " a week, on " + d.counted} tone="good" />
+            <Stat label="Minute rate" value={d.minuteRate === null ? "Cannot say" : "R " + d.minuteRate} sub="Cost of one machine minute" />
+            <Stat label="Uptime of those machines, 28 days" value={d.uptimePct === null ? "Cannot say" : d.uptimePct + "%"} sub={d.target === null ? undefined : "Target " + d.target + "%"} />
+            <Stat label="What the gap to target costs" value={d.gapCostWeek === null ? "Cannot say" : fmtRand(d.gapCostWeek) + " a week"} sub={d.gap === null ? undefined : d.gap + " points, " + fmtRand(d.gapCostYear) + " a year"} tone={d.gapCostWeek ? "warn" : "good"} />
           </div>
           <Card title="The working">
-            <p className="text-sm">{d.machines} machines x {fmtNum(d.minPerMachineWeek)} minutes a week x {d.weeks} weeks x 1% x R {d.minuteRate} a minute = <strong>{fmtRand(d.pointValue)}</strong> a year for each point of efficiency.</p>
-            <p className="mt-2 text-xs text-gray-500">The figures come from Settings, General: machines counted, minutes per machine a week, weeks a year and the minute rate. {d.basis ? "The minute rate is " + d.basis + "." : ""}</p>
+            {d.minuteRate === null ? <p className="text-sm">No machine is ticked "counts in the minute rate". Tick the machines the yearly cost covers, under Settings, Machines.</p> : <>
+              <p className="text-sm">Minute rate: R {fmtNum(d.yearlyCost)} a year / ({fmtNum(d.weekMinutes)} machine minutes a week on {d.sharedMachines} machines x {d.weeks} weeks x {d.effPct}%) = <strong>R {d.minuteRate}</strong>.</p>
+              <p className="mt-1 text-sm">One point: 1% of those minutes at that rate = <strong>{fmtRand(d.pointWeek)}</strong> a week, x {d.weeks} weeks = <strong>{fmtRand(d.pointValue)}</strong> a year.</p>
+              {d.departments.map((x: any) => <p key={x.dept} className="mt-1 text-sm">{x.name} has its own rate: R {fmtNum(x.yearlyCost)} a year over {x.machines} machines = R {x.rate} a minute.</p>)}
+            </>}
+            <p className="mt-2 text-xs text-gray-500">Change the yearly cost, weeks and efficiency under Settings, General. Tick the machines it covers under Settings, Machines.</p>
           </Card>
           <Sub>What more points are worth</Sub>
           <Table head={["Points gained", "Worth a year"]}>{d.points.map((x: any) => <tr key={x.points} className="border-t border-gray-100"><td className={td}>{x.points}</td><td className={tdn}>{fmtRand(x.value)}</td></tr>)}</Table>

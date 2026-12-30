@@ -140,8 +140,10 @@ export const CHECKLIST_RULES: Record<string, { dept: string; scope: "job" | "mac
 
 /** Settings kept in ax_settings. Values marked est. are guesses until Antex confirms them. */
 export const SETTINGS: Record<string, unknown> = {
-  // From the financial benchmark Antex submitted: running costs less materials over the machine minutes at 85% (see docs/ANTEX_APP.md).
-  minuteRate: { rand: 3.342, basis: "R15,957,470 a year over 47 machines x 2,490 min x 48 weeks at 85%", source: "benchmark" },
+  // From the financial benchmark Antex submitted: running costs less materials. The minute rate is worked out from this, the machines
+  // ticked "counts in the rate", their working time, the weeks and the efficiency (ax/rates.ts). To be confirmed: does it cover knitting only?
+  yearlyRunningCost: { value: 15957470, est: true },
+  rateEfficiencyPct: 85,
   weightTolerancePct: 1.5,
   closeShortPct: { value: 2, est: true }, // how far short a line may go out and still count as sent in full
   yarnAllowancePct: 5,
@@ -159,8 +161,6 @@ export const SETTINGS: Record<string, unknown> = {
   overrunWarnPct: 25,
   slowDays: 60,                // finished stock that has not moved for this many days is called slow moving
   weeksPerYear: 48,
-  machinesCounted: 47,
-  minPerMachineWeek: 2490,
   coverWindowDays: 28,                          // days of yarn use that days of cover looks back over
   yarnWasteTargetPct: { value: 3, est: true },   // yarn waste as a percent of yarn issued: a starting target, Antex to confirm
   callEscalateMin1: 5,                          // an unanswered call for help turns red and goes to the next person after this many minutes

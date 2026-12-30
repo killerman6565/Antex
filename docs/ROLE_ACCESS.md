@@ -15,6 +15,8 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | GET /admin/export | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /admin/export-all.json | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /admin/export/:table.csv | admin | x | x |  |  |  |  |  |  |  |  |
+| GET /admin/health | admin | x | x |  |  |  |  |  |  |  |  |
+| POST /admin/health | admin | x | x |  |  |  |  |  |  |  |  |
 | POST /admin/sample/clear | admin | x | x |  |  |  |  |  |  |  |  |
 | POST /admin/sample/load | admin | x | x |  |  |  |  |  |  |  |  |
 | GET /admin/sample/status | admin | x | x |  |  |  |  |  |  |  |  |

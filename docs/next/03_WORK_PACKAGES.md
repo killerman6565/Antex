@@ -303,6 +303,8 @@ Done (30 December): measured on every screen against two years of made-up work, 
 **Do:** after the backup, check: packed is not more than made by more than the tolerance. Metres on each order line = the sum of its jobs. Sent = the delivery lines. Yarn on hand = its ledger. Cape Town balance = its moves. No run is open on a finished job. No machine is over 100% uptime. The last backup is under 26 hours old. Settings, Health shows the list with links. The manual download gives all tables, not 19.
 **Proven when:** break each one by hand in a throwaway copy, and it is named by the morning.
 
+Done (30 December): eight sums, run nightly after the backup and on a button (Settings, Health), with a line on Home for administrators. `scripts/antex/check-health.mjs` breaks each one and sees it named. The full download now has every table. Uptime cannot pass 100% from data alone (overlaps are merged), so that check also looks for one head running two jobs at once. The check found two faults in the sample data (yarn issued but not taken off its lot; history laid over real runs), both fixed. Not proved: the 02:00 run on the hosted server.
+
 ### D6. One year on (S)
 **Do:** archive nothing. Confirm that all Antex pages stay under 0.5 s on two years of data and keep it that way: add a speed check to `check-all` using `volume.sql`.
 **Proven when:** removing an index turns it red.

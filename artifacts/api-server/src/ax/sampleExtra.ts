@@ -105,6 +105,10 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
       await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, at, note) VALUES ($1,$2,'issue',$3,$4,$5,'',$6,$7,$6)", [b.material_code, lot ? lot.id : null, -Math.round(Number(j.metres) * Number(b.kg_per_100m) * 1.04) / 100, j.id, j.order_id, MARK, j.actual_end || new Date()]);
     }
   }
+  // what was issued comes off the lot, as it does in real use; a lot that would run out was simply received bigger
+  await q("UPDATE ax_mat_lots l SET qty_in = l.qty_in + greatest(0, 50 - (l.qty_in + x.used)) FROM (SELECT lot_id, sum(qty) AS used FROM ax_mat_txns WHERE kind = 'issue' AND by = $1 GROUP BY lot_id) x WHERE x.lot_id = l.id", [MARK]);
+  await q("UPDATE ax_mat_txns t SET qty = l.qty_in FROM ax_mat_lots l WHERE t.lot_id = l.id AND t.kind = 'receive' AND l.id IN (SELECT lot_id FROM ax_mat_txns WHERE kind = 'issue' AND by = $1)", [MARK]);
+  await q("UPDATE ax_mat_lots l SET qty = l.qty_in + x.used FROM (SELECT lot_id, sum(qty) AS used FROM ax_mat_txns WHERE kind = 'issue' AND by = $1 GROUP BY lot_id) x WHERE x.lot_id = l.id", [MARK]);
   const defs: any[] = await q("SELECT code, dept, parameters FROM ax_checklist_defs ORDER BY code");
   for (let i = 0; i < 24 && defs.length; i++) {
     const d = pick(defs); const ms = machines.filter((m) => !d.dept || m.dept === d.dept); const m = pick(ms.length ? ms : machines);
@@ -151,6 +155,8 @@ export async function loadExtra(q: Q, R: Rng): Promise<Record<string, number>> {
       const day = addDays(today, -d); const dow = new Date(day + "T12:00:00Z").getUTCDay(); if (dow === 0 || dow === 6) continue;
       const day0 = new Date(day + "T00:00:00+02:00").getTime(); const start = new Date(day0 + 7 * 3600e3);
       const f = Math.max(0.5, Math.min(1, base + between(-0.1, 0.06))); const end = new Date(Math.min(start.getTime() + f * 8.6 * 3600e3, Date.now() - 300e3)); if (end.getTime() <= start.getTime() + 600e3) continue;
+      // a day the machine was already on a sample job gets no history: one head cannot run two jobs at once
+      if ((await q("SELECT 1 FROM ax_runs WHERE machine = $1 AND started_at < $3 AND coalesce(ended_at, now()) > $2 LIMIT 1", [m.code, start, end])).length) continue;
       await q("INSERT INTO ax_runs (job_id, machine, lane, heads, operator, started_at, ended_at, metres, end_kind) VALUES ($1,$2,1,1,$3,$4,$5,0,'finished')", [own, m.code, "history", start, end]); histRuns++;
       for (let k = Math.floor(R() * 3); k > 0; k--) { const s0 = new Date(start.getTime() + between(30, 400) * 60e3); const len = Math.round(between(5, 40)); await q("INSERT INTO ax_stops (machine, job_id, scope, dept, reason, off_standard, operator, started_at, ended_at) VALUES ($1,$2,'machine',$3,$4,false,$5,$6,$7)", [m.code, job.id, m.dept, pick(bag), MARK, s0, new Date(s0.getTime() + len * 60e3)]); }
       // what that run made, and a few rejects in proportion to it, so the reject rate on the sample is a believable one

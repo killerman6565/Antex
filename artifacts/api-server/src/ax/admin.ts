@@ -6,6 +6,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { fail, bad, text, int, actor, event, missing } from "./util";
 import { saToday } from "@workspace/production-calc/antex";
+import { runHealth, saveHealth, lastHealth } from "./health";
 
 // Admin: the data belongs to Antex, so every table can be downloaded as a CSV file at any time. Mounted at /api/ax/admin.
 const router: IRouter = Router();
@@ -34,7 +35,13 @@ router.get("/export/:table.csv", admin, async (req, res) => {
 });
 // All of it in one JSON file, for a weekly copy kept on Antex's own computer.
 router.get("/export-all.json", admin, async (_req, res) => {
-  try { res.setHeader("Cache-Control", "no-store"); const out: Record<string, unknown> = { exportedAt: new Date().toISOString() }; for (const k of Object.keys(TABLES)) out[k] = await query(TABLES[k]); res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out); } catch (e) { fail(res, e); }
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const out: Record<string, unknown> = { exportedAt: new Date().toISOString() };
+    // every table of the app, named without its ax_ start; PIN and link hashes are of no use to anybody and are left out
+    for (const t of await allTables()) out[t.slice(3)] = (await query('SELECT * FROM "' + t + '"')).map(({ pin_hash: _pin, token_hash: _token, ...row }: any) => row);
+    res.setHeader("Content-Disposition", "attachment; filename=antex-all-" + saToday() + ".json"); res.json(out);
+  } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- server backups
@@ -42,10 +49,11 @@ router.get("/export-all.json", admin, async (_req, res) => {
 // On Replit the disk may not survive a republish: keep a second copy somewhere else (the Friday browser download, or copy the folder out). scripts/antex/restore-backup.mjs loads a file into an empty database.
 const KEEP = 14;
 const backupDir = () => path.resolve(process.env.AX_BACKUP_DIR || "./backups");
+const allTables = async (): Promise<string[]> => (await query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'ax\\_%' ORDER BY 1")).map((r: any) => r.tablename as string);
 const FILE = /^antex-backup-\d{4}-\d{2}-\d{2}-\d{4}-(nightly|manual)\.json\.gz$/;
 export async function runBackup(kind: "nightly" | "manual") {
   const dir = backupDir(); await fsp.mkdir(dir, { recursive: true });
-  const names = (await query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'ax\\_%' ORDER BY 1")).map((r: any) => r.tablename as string);
+  const names = await allTables();
   const tables: Record<string, unknown[]> = {}; let rows = 0;
   for (const t of names) { tables[t] = await query('SELECT * FROM "' + t + '"'); rows += tables[t].length; }
   const sa = new Date(Date.now() + 2 * 3600e3).toISOString(); // South African clock
@@ -67,6 +75,11 @@ router.get("/backups", admin, async (_req, res) => {
 router.post("/backups/run", admin, async (req, res) => {
   try { const r = await runBackup("manual"); await event("backup", actor(req), "Backup made: " + r.name); res.status(201).json(r); } catch (e) { fail(res, e); }
 });
+// "Does it all add up": the result of the last run, and a button to run it now. It also runs each night after the backup.
+const latestBackup = async () => (await listBackups())[0]?.at ?? null;
+export const healthNow = async () => saveHealth(await runHealth(await latestBackup()));
+router.get("/health", admin, async (_req, res) => { try { res.json((await lastHealth()) ?? (await healthNow())); } catch (e) { fail(res, e); } });
+router.post("/health", admin, async (_req, res) => { try { res.json(await healthNow()); } catch (e) { fail(res, e); } });
 router.get("/backups/:name", admin, async (req, res) => {
   try {
     const n = String(req.params.name); if (!FILE.test(n)) throw bad("That is not a backup file name.");
@@ -81,8 +94,10 @@ export function startAxBackupSchedule() {
     try {
       const sa = new Date(Date.now() + 2 * 3600e3); if (sa.getUTCHours() < 2) return;
       const today = "antex-backup-" + sa.toISOString().slice(0, 10);
-      if ((await listBackups()).some((b) => b.kind === "nightly" && b.name.startsWith(today))) return;
-      await runBackup("nightly");
+      if (!(await listBackups()).some((b) => b.kind === "nightly" && b.name.startsWith(today))) await runBackup("nightly");
+      // once a day, after the backup: the check runs even if the backup made earlier today was not followed by one
+      const last = await lastHealth();
+      if (!last || new Date(last.at.getTime() + 2 * 3600e3).toISOString().slice(0, 10) !== sa.toISOString().slice(0, 10)) await healthNow();
     } catch (e) { console.error("[ax backup] nightly backup failed:", (e as Error).message); }
   };
   nightlyTimer = setInterval(tick, 15 * 60e3); nightlyTimer.unref(); setTimeout(tick, 60e3).unref();

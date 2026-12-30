@@ -14,6 +14,9 @@ import { tiles } from "./floor";
 import { jobOut } from "./plan";
 import { changeoverReport } from "./changeovers";
 import { readiness } from "./readiness";
+import { lastHealth } from "./health";
+import { DEMO_MODE } from "../lib/demo";
+import { hasPerm } from "../lib/permissionMap";
 
 // Reports and the numbers behind the dashboards and the factory-floor screens. Everything is worked out from what the tablets recorded.
 // Time is working time: only the hours a department works count (see departments), so a job left open overnight does not look like a night of production. Mounted at /api/ax/reports, /api/ax/tv and /api/ax/home.
@@ -292,7 +295,7 @@ router.get("/tv", view, async (req, res) => {
 });
 
 // The home page: what needs attention today, in a handful of numbers.
-router.get("/home", view, async (_req, res) => {
+router.get("/home", view, async (req, res) => {
   try {
     await freshen();
     const ctx = await loadCtx(); const pack = settingNum(ctx.st, "packLeadDays", 1), buf = settingNum(ctx.st, "bufferDays", 1);
@@ -312,7 +315,9 @@ router.get("/home", view, async (_req, res) => {
     ]);
     const out = jobs.map((j: any) => jobOut(j, pack, buf));
     const late = out.filter((j) => j.risk === "late"), risky = out.filter((j) => j.risk === "at_risk");
-    res.json({ today: saToday(),
+    // what last night's check found, for the people who can look into it
+    const found = DEMO_MODE || hasPerm((res.locals.perms as string[] | undefined) ?? [], "ax.admin") ? (await lastHealth())?.problems ?? 0 : 0;
+    res.json({ today: saToday(), health: found,
       orders: { total: orders[0].total, jobsOpen: out.length, unplanned: out.filter((j) => j.status === "queued").length, late: late.length, atRisk: risky.length },
       machines: { total: t.length, running: t.filter((m: any) => m.state === "running").length, stopped: t.filter((m: any) => m.state === "stopped").length, paused: t.filter((m: any) => m.state === "paused").length, down: t.filter((m: any) => m.state === "down").length, idle: t.filter((m: any) => m.state === "idle").length },
       uptime: { pct: up.total.uptimePct, target: up.total.target, warn: up.total.warn, depts: up.depts.map((d) => ({ dept: d.dept, name: d.name, pct: d.uptimePct, target: d.target })) },

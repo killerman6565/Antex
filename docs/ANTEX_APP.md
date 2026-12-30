@@ -147,6 +147,10 @@ A page asks for its reads in one request and is sent only what changed. Every pa
 - Run rates, job costs and overproduction are shown a page at a time. Their CSV downloads fetch every row.
 - Job costs are worked out over the 300 most recent jobs, and the screen says so.
 
+### Does it all add up (30 December)
+
+Settings, Health. Each night after the backup, and whenever "Check now" is pressed: packed against made, order lines against jobs, delivery notes against scanned packs, yarn lots against their history, stock places against their notes, open runs on finished jobs, one head running two jobs at once, and a backup less than 26 hours old. It changes nothing: each line links to the record to look at. Administrators see a line on Home when something does not add up.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

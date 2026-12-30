@@ -1,0 +1,307 @@
+# Work packages
+
+One package is one session. Read `00_START_HERE.md` first for the rules and gates. F numbers point at `01_FINDINGS.md`. "Design n" points at `02_DESIGNS.md`. Server files are under `artifacts/api-server/src/ax/`, web files under `artifacts/fabric-wms/src/modules/ax/`.
+
+Each one says **Why**, **Do**, **Trap** and **Proven when**. Next free migration number on 30 December: `0046`.
+
+---
+
+## Wave A. Right figures
+
+### A1. Orders: nothing drops off, late means late, orders can close (M)
+**Why:** F02, F03, F04, and the 11 second list.
+**Do:**
+1. Migration: the six indexes listed under "Speed" in `01_FINDINGS.md`. Add `ax_orders.closed_at` and `close_reason`, with an index on `due` for rows that are not closed and not cancelled.
+2. Set `closed_at` when every live line is sent to within the tolerance (new target `close_short_pct`, 2%, est.). Do it in the same transaction as the despatch. Clear it if a note is cancelled or a line is added. Fill it for old orders in the migration.
+3. The list filters open or closed **in SQL**, then by status, department and late, with a page size and a total. The 600 limit goes.
+4. "Close short" on the order page, for each line or the whole order, with a reason. The order page and the customer's note both say what was not sent.
+5. Risk: past the due date and not fully sent is **Late**, whatever the stage. Packed and late reads "Late, packed, waiting to go".
+6. Home, Orders and the dashboards all take their late count from one function.
+
+**Trap:** `status=open` is used by Home, Dispatch, the dashboards and OTIF. Search for every `/orders?` call. Drafts of this change that keep a JavaScript filter after the limit have not fixed it.
+**Proven when:** F02, F03 and F04 say GONE. On a copy loaded with `volume.sql` the open list answers in under 0.3 s. The late count is the same on Home, Orders, Management and Stock.
+
+### A2. One measured speed, on working time (M, bigger model)
+**Why:** F05, F19, F32, and the 2 second tablet refresh. Design 6.
+**Do:** Write `runMinutes(run, stops, cal)` once, in `production-calc`, with tests for a night, a weekend, a stop across the end of shift and a head stop. Add `ax_speeds` and update it when a job finishes. `loadCtx`, `masters.ts:61`, `/reports/rates`, `/reports/heads` and `costing.ts:122` all use it. Backfill once at start-up if the table is empty. Remove the `operator IS DISTINCT FROM 'history'` special case from costing.
+**Trap:** Keep the 30 head-minute floor for short test runs. If A5 is not done yet, use today's `Cal`; A5 will improve the answer without touching this code.
+**Proven when:** F05 and F19 say GONE. `/floor/machines` answers in under 0.05 s on a `volume.sql` copy. Search finds one place that works out run time.
+
+### A3. A split job never loses metres (S)
+**Why:** F01. This one silently loses customer orders.
+**Do:** Before drafting again, join parts that a draft made back into their **first** parent, not the nearest one. Do it in one function used by both `draftPlan` and `discardDrafts`. Mark parts made by a draft, so a split the planner made by hand is left alone. Add a guard at the end of both: total metres for each order line before and after must match, or the transaction rolls back with a clear message.
+**Trap:** Parts that have started are not drafts any more. Leave them.
+**Proven when:** F01 says GONE. Drafting five times gives the same number of jobs as drafting once. A hand-made split survives a discard.
+
+### A4. A job keeps the product's own speed when it is placed by hand (S)
+**Why:** F06. Drag a job on the board and its finish date changes for no reason.
+**Do:** `plan.ts` assign passes the product's own speed to `rateFor`, not `null`. Look next door: split, move, quote and the machine suggestions.
+**Proven when:** F06 says GONE. Drafting and placing the same job by hand give the same minutes.
+
+### A5. Working time that matches the factory (L, bigger model)
+**Why:** F07, F23, F33, and the failing `check-care`. Design 5.
+**Do, one session each:**
+1. `Cal` takes shifts and special days. Update `workStart`, `addWorkingMinutes`, `workingMinutesBetween` and `placeAroundBlocks`, with tests for a closed Monday, a two-shift day, a shift over midnight, and a shutdown.
+2. Settings, Working time: shifts for each department, a year view of closed days, 2027 public holidays loaded, a shutdown as a date range.
+3. The plan refreshes itself: when a page asks and the last working-out is over 10 minutes old, work it out again for that department, once, under a lock. Show "Plan worked out 3 min ago".
+4. Fix the care check to compare to within a minute, not exactly.
+
+**Trap:** Knitting's 498 minutes and the others' 552 were derived from a cost sheet, not from a shift. Keep them as the starting pattern, marked est. **DECIDE** question 3 for nights.
+**Proven when:** F07 says GONE. A job placed on 15 December with a shutdown to 11 January finishes in January. `check-care` is fully green.
+
+### A6. Yarn already issued is not needed again (S)
+**Why:** F08. Shortages appear that are not real.
+**Do:** Need = recipe need for the metres left, less what has been issued to that job and not used yet, never below zero. One SQL piece used by the list, shortages, capacity and cover.
+**Trap:** Used so far = recipe x metres made. A job that got too much yarn must not make another job's need smaller.
+**Proven when:** F08 says GONE. Issue all of it: need for that job is 0. Issue half: need is half.
+
+### A7. Undoing things properly (M)
+**Why:** F09, F14, F15, F16, F22.
+**Do:**
+1. Void asks what happened: **wrong label** (the metres are ready to pack again), **scrapped** (books a packing reject with its weight and reason) or **unpacked** (ready again).
+2. Cancelling an order or a line with a running job says so and asks: stop the job, or keep it going for stock. It never leaves a run open.
+3. Giving a pack to an order line checks the product. A substitute needs a supervisor and a reason.
+4. **Cancel a delivery note** with a reason: number kept, packs back where they were, order open again.
+5. **Goods returned**: scan or choose from the delivery note. They come back on quality hold.
+6. The server answers 409 on a repeated customer PO unless told to go ahead.
+
+**Trap:** `packing/ready` already takes packing rejects off. If you book a reject **and** keep the void out of the packed total, check the sum once by hand.
+**Proven when:** F09, F14, F15 and F16 say GONE. Send, cancel, send again: stock and order are right each time.
+
+### A8. The tablet books what really happened (M)
+**Why:** F12, F13, F20, and finding 2 (tapes across).
+**Do:**
+1. Send `heads: [{ lane, metres }]` and store one row for each head. The reports for heads read it.
+2. A booking is checked against what is possible: minutes since the last booking x speed x heads x 1.5. Over that, ask "That is 40 hours of work in one hour. Is it right?" Over 10 times, refuse. Same for the counter.
+3. Every queued action sends when it was pressed and what the tablet's clock said at sending. The server works out the real time from the two, accepts up to 24 hours back, and refuses the future. Let the set-up sheet queue too.
+4. Add **tapes across** to the product and the run. Speed is metres of machine a minute. Metres made = machine metres x tapes. Ask for machine metres on the tablet and show both.
+
+**Trap:** Step 4 is **DECIDE** question 1. Build steps 1 to 3 first. Until answered, tapes across is 1 and nothing changes.
+**Proven when:** F12, F13 and F20 say GONE. Stop, wait, restart with no signal, then reconnect: the stop is as long as it really was. With 8 tapes across, 100 m on the counter is 800 m made, and the yarn need and reject % follow.
+
+### A9. One minute rate, one machine count, one reject % (M)
+**Why:** F10, F11, F29, F30.
+**Do:**
+1. The rate is **worked out**, not typed: yearly cost / (machines that count x minutes a week x weeks x efficiency). A tick on each machine says "counts in the rate". Show the sum on the page. Allow one rate for each department.
+2. "What a point is worth" and "what the gap costs" use the same sum, shown for the same period.
+3. One function gives the number of machines, and each page says what it is counting: "47 knitting machines", "8 running now".
+4. Reject % = running reject kg / kg **made** (design 2), with coverage.
+
+**Trap:** Do not halve anybody's rand figure quietly. **DECIDE** question 2 settles the rate. Until then keep R3.342 marked est. and charge it only on the machines it was worked out for. The proposal's R187,735 a point must still come out.
+**Proven when:** F10 and F11 say GONE. Point value a week x weeks = point value a year. Knitting reject % on the test data is the same as a sum by hand.
+
+### A10. One weight, one cost, and "cannot say" (S)
+**Why:** F32, F35.
+**Do:** `weightFor(job, line, product)` in one place: this run's sample, then the order line, then the product. Costs, reject %, packing, labels and yarn use it. A job with a recipe and no issue uses the recipe's yarn cost, marked est. With no recipe the margin reads "Cannot say: no recipe".
+**Proven when:** the same roll shows the same weight a metre on the tablet, packing, label and report. No screen shows a margin without a yarn cost.
+
+### A11. The shift report counts its own shift (S)
+**Why:** F17, F18.
+**Do:** Use the shift's own start and end from A5. Read `raised_at`. Remove the empty catch, and show "Could not be read" if a part fails. Search for other `catch { ... = null }` in `ax/`.
+**Proven when:** F17 and F18 say GONE. Day + night = the whole day.
+
+### A12. A dry run with sign-in on (M)
+**Why:** F42, and nobody has ever run this with `DEMO_MODE=0`.
+**Do:** Run it with Clerk test keys. Walk each role. Move the customer status page outside the sign-in wrapper. Check that a supervisor for knitting cannot plan weaving, that a packer cannot see prices or costs, and that a signed-out call to every `/api/ax` route is refused. Write a script that lists every route and its permission.
+**Trap:** The older garment routes are still mounted. Test that they refuse too, until D2 removes them.
+**Proven when:** a table of route by role is in `docs/`, checked by script, with no surprises.
+
+---
+
+## Wave B. What the client asked for
+
+### B1. Targets in Settings (M)
+**Why:** the client's email, F27, F31. Design 2.
+**Do:** `ax_targets`, `pickTarget` with tests, the Targets page with "what you really did", and the check that two targets agree. Replace every typed-in target (search the web module for 85, 90, 75, 95, and `reports.ts` for the wall screen's 10 and 30 minutes). Move the old settings into the table, all marked est. Put yarn waste in Basic mode.
+**Trap:** last month's report must keep last month's target.
+**Proven when:** change knitting's reject target once, and the tablet, report, dashboard and Home all show it. A search finds no target typed into a page.
+
+### B2. Yarn balance (M)
+**Why:** F26, F28. The proposal promises "issued less used" at the end of a run. Design 2.
+**Do:** At finish, the tablet asks the setter to weigh what is left and return it. Reports, Yarn waste shows the balance by department, job and material, in kg and rand, with "not explained" first. `reports.ts` waste and `materials.ts` waste become one.
+**Trap:** count only finished jobs. Never show a negative %.
+**Proven when:** 100 kg issued, 10 returned, 85 packed, 2 rejected, 1 of waste weighed gives 5.6% waste with 2 kg not explained.
+
+### B3. Warehouses and sending stock to Cape Town (M, bigger model)
+**Why:** the client's email. Design 3.
+**Do:** The migration, the `ax_line_sent` view, and replace every `'dispatched'` sum with it. Settings, Stock places. "Send to Cape Town" on Dispatch with a transfer note. Stock shows Total, Durban, Cape Town.
+**Trap:** do the view first, with no change in behaviour, and get every check green before adding warehouses.
+**Proven when:** scan 3 boxes to Cape Town: Durban down, Cape Town up, total the same, value the same. A held box is refused.
+
+### B4. The agent's despatch note, by quantity (M)
+**Why:** the client's email. Design 3.
+**Do:** Dispatch, "Agent note": customer, their note number, day it left, lines, optional order. Tab and Enter are enough. Prints an internal note. Cancel works as in A7.
+**Trap:** pieces and metres (C3) in one table. Always store the unit.
+**Proven when:** five lines typed in under a minute. Stock is down by exactly that. The linked order closes. The same note number again is refused with a link to the first.
+
+### B5. The agent's count (S)
+**Do:** Type the count beside the balance, see the difference in metres and rand, give a reason, a supervisor posts it. The first count is the opening stock. Print a blank count sheet to email to the agent.
+**Proven when:** the balance equals the count, and the history shows who posted it and why.
+
+### B6. Changeover times (L)
+**Why:** the client's email, F21. Design 4.
+**Do, one session each:**
+1. `ax_changeovers`, filled by finish, set-up and first output. Pure function for waiting, setting up and size, with tests.
+2. The tablet: a timer from "Job finished" to "First good metre", "Start set-up" and a reason when it runs over.
+3. Reports, Changeovers tab, and a hatched block on the board. (bigger model)
+
+**Trap:** no next job is not a changeover. Take nights and breakdowns out. A "Changeover" stop becomes the changeover and is not counted twice in lost time.
+**Proven when:** F21 says GONE. Finish at 14:00, set-up at 14:20, first metre at 15:05 gives 20 + 45 = 65. The same over a night gives working minutes only. Lost time does not go up when the operator also pressed Stop.
+
+### B7. The plan learns from real changeovers (S)
+**Why:** 60 and 90 minutes are guesses, on every job in the plan.
+**Do:** `changeoverFor(from, to, dept)`: middle of the last 10 of that size once there are 3, else the target. The job panel says "Changeover 45 min, from the last 8".
+**Proven when:** after three 40 minute changeovers the next similar job is planned with 40.
+
+### B8. Antex's own words (S) DECIDE question 8
+**Do:** `words.ts` and Settings, Words (design 9). Change "Dispatch" to "Despatch" on screen now. The rest waits for the meeting.
+**Trap:** four tablet languages. A changed word needs all four, and a first-language reader.
+**Proven when:** change "Reject" to "Scrap" once, and the menu, tablet, report and print all follow.
+
+---
+
+## Wave C. Real data in
+
+### C1. "The app knows 62% of what it needs" (M)
+**Why:** finding 1. Design 8. The most valuable page before a pilot.
+**Do:** the score, the busiest-first list for each missing fact with the box to type it in right there, and one line on Home until 90%.
+**Proven when:** on Antex's real lists with no sample data it reads close to 0% and lists the right products. Fill one in and it moves.
+
+### C2. Paste it in from Excel (M)
+**Do:** one paste box for weight, speed, tapes across, price, packaging, piece length and recipe. Shows what it understood, what changes from what, and which lines it could not match, before saving. Accept the weight learnt from packs with one tap. Undo the last import.
+**Trap:** decimal commas, "2,5" and "1 000". BMA's `lib/production-calc/src/show.ts` `readNumber` already handles them. `POST /products/bulk` reports the number asked for, not the number changed. Fix that.
+**Proven when:** 200 lines paste in, 3 bad ones are named, undo puts everything back.
+
+### C3. Products sold by the piece (M) DECIDE question 4
+**Why:** F24. 308 tipped products. Orders, labels, stock and Sage would all be wrong.
+**Do:** `unit` is `m` or `each` (the column allows it already). Add `piece_len_cm`, read from the code ("145CM") as a suggestion for a person to accept. Order, pack, stock and price in pieces. Work out cord metres as pieces x length. Weight check in grams a piece.
+**Trap:** every sum that adds metres across products. Show pieces and metres apart. Never add them.
+**Proven when:** order 1,000 laces of 145 cm: the label says pieces, the cord need says 1,450 m plus allowance.
+
+### C4. Made from another product (M)
+**Why:** F25.
+**Do:** a "made from" line on the product (cord, and how much). Ordering laces makes the cord job in braiding too, linked and due first. The order's steps show both.
+**Proven when:** late cord turns the lace order amber, and says why.
+
+### C5. One home for each fact (M)
+**Why:** the owner's main request. Design 1.
+**Do:** close the second editor for recipes, prices and reasons. Turn the old place into a link. Every setting change goes to the history. Delete settings that nothing reads.
+**Proven when:** a script lists each fact and the routes that write it, and every fact has one.
+
+### C6. Checks that record a number (S)
+**Why:** F34. Stretch is the measure of elastic.
+**Do:** a check can ask for a number with a low and a high limit, by product where it differs (stretch %, recovery %, width in mm, grams a metre). Out of limits asks for a second reading, then offers a hold. Remove the header row that was loaded as a check. The drawcord check does not belong on a knitting machine.
+**Proven when:** a stretch of 60% against 80 to 100 turns red on the tablet and shows in Quality with its trend.
+
+### C7. Labels as promised (M)
+**Why:** F37.
+**Do:** 100 x 150 mm is the default. **Run label**: product, job, machine, grams a metre and a QR code, printed at set-up sign-off. Packing scans it and the weight and target fill in. Machine labels with a QR code. A yarn lot can be received by scanning.
+**Trap:** Zebra ZD230 printers dropped off the network under Fusion for three months. Print through the browser first, test on the real printer, and keep a "print again" list.
+**Proven when:** scan a run label at packing and nothing needs typing except the scale reading. **Not proved until a real Zebra has printed it.**
+
+### C8. Sage codes (S)
+**Do:** `sage_code` on customers and products. Load Sage's lists by CSV, suggest matches by name, a person accepts.
+**Proven when:** 453 customers match in one sitting, and the unmatched are listed.
+
+### C9. The Sage file (M) DECIDE question 6
+**Design 7.** Do not start without their template and one real example.
+**Proven when:** Antex imports one real delivery note into a test company in their Sage. Nothing less counts.
+
+---
+
+## Wave D. Smaller and quicker
+
+### D1. Gates that tell the truth (S)
+**Why:** `tc-diff` fails on nothing, so people learn to ignore it.
+**Do:** sort the members of printed types before comparing. One command, `node scripts/antex/check-all.mjs`, that makes a throwaway database, starts the API, runs every Antex check at once and stops it all. Look at BMA `scripts/ci/run-server-checks.mjs`.
+**Proven when:** green on a clean tree, red when one plus becomes a minus.
+
+### D2. Take the garment system out (L, bigger model)
+**Why:** F39. 85,000 lines, 195 tables and a 5.3 MB server file that Antex does not use, but that can still break and still answers calls.
+**Do, one session each:**
+1. Tag the repo. Unmount every route that is not Antex's or shared. Walk the app.
+2. Move what `ax` borrows into its own folders. Server: `authorization`, `demo`, `docNumbers`, `logger`, `pg`, `tabletPin`, `purchasing/util`. Web: `components/erp`, `confirm`, `orderForms`, `permissions`, `printKit`, `code128`, `qr`, `help-tip`, `error-boundary`, `skeleton-rows`, `page-suspense`, `lazyRetry`, `erpApi`, `brand`. Delete the rest.
+3. One new starting migration for new databases with only the tables in use. Databases that exist keep theirs.
+4. Delete docs that describe the garment system.
+
+**Trap:** user accounts, roles, idempotency and backups are shared. Keep them. Never drop a table on a database that holds real work.
+**Proven when:** every check is green on a new **and** on an old database, and the server file is under 2 MB.
+
+### D3. Fewer calls (M)
+**Why:** F38.
+**Do:** Home gets one call. The order page's department counts come with the list, not from five more lists. Lists, settings and permissions are fetched once at sign-in, kept, and checked with an ETag. The tablet asks "what changed since" rather than the whole floor.
+**Proven when:** Home is 3 calls or fewer. The orders page is 2 or fewer. An idle tablet moves less than 1 kB a refresh.
+
+### D4. Lists send only what the screen shows (S)
+**Do:** paging and named columns for orders, products, job costs (156 kB on two years) and speeds (439 kB).
+**Proven when:** no list call is over 40 kB on a `volume.sql` copy.
+
+### D5. A nightly "does it all add up" (M)
+**Why:** the best protection against another list like `01_FINDINGS.md`.
+**Do:** after the backup, check: packed is not more than made by more than the tolerance. Metres on each order line = the sum of its jobs. Sent = the delivery lines. Yarn on hand = its ledger. Cape Town balance = its moves. No run is open on a finished job. No machine is over 100% uptime. The last backup is under 26 hours old. Settings, Health shows the list with links. The manual download gives all tables, not 19.
+**Proven when:** break each one by hand in a throwaway copy, and it is named by the morning.
+
+### D6. One year on (S)
+**Do:** archive nothing. Confirm that all Antex pages stay under 0.5 s on two years of data and keep it that way: add a speed check to `check-all` using `volume.sql`.
+**Proven when:** removing an index turns it red.
+
+---
+
+## Wave E. Look and feel
+
+Use BMA's `docs/UI_RULES.md` and `docs/next-level/02_LOOK_AND_FEEL.md`. The rules that matter here: every page opens with its answer in a sentence. One main button. Colour only means status, and brand green never means "fine". Four text sizes, nothing under 12 px. Touch controls of 48 px on the floor. The first row of data shows without scrolling.
+
+### E1. Demo data that adds up (M) before the January meeting
+**Why:** F40. The client will do the sums in their head.
+**Do:** rebuild the sample from the machines up: shift minutes x uptime x speed = metres, metres x weight = kg, rejects and waste as a believable share. Four weeks ending on the **last working day**, so it is right the day after a shutdown. Include Cape Town stock, two agent notes, a dozen changeovers, one late order with a clear reason, and one yarn shortage.
+**Trap:** sample rows stay labelled, and clearing them still works.
+**Proven when:** D5's checks pass on it. Uptime, metres and rand agree on Home, Management, Reports and the wall screen.
+
+### E2. The tablet, from the operator's side (M)
+**Do:** my machine first, then running, then the rest. "Job", not "order". One "Stopped" button. Choosing "Breakdown" there also calls the workshop, so nobody presses two. No "per head" on a one-head machine. Badge scan to sign in, PIN as the spare way. The last three reasons used on this machine come first. Big number pad everywhere. "Saved" stays on screen long enough to be seen.
+**Proven when:** the operator script below takes 25 taps or fewer, and works with gloves on.
+
+### E3. The supervisor's morning (M)
+**Do:** the department page answers five questions in this order: what is late and why, which machines have nothing next, who is not here, what broke or is on hold, what must change over today. Each line has one button that fixes it. "Draft the plan" shows what would change before it changes anything.
+**Proven when:** the supervisor script takes under three minutes.
+
+### E4. The owner's page (M)
+**Do:** Management becomes one page: **Are we delivering on time? Are we losing money, and where? What needs me today?** Each figure opens "How this was worked out" with the sum, the period, the target and the coverage. Last week against the four weeks before.
+**Proven when:** every figure on it can be redone by hand from its panel.
+
+### E5. Every page opens with its answer (M)
+**Do:** the shared page head on orders, planning, stock, materials, quality and reports. Chart text of 12 px or more (40 are smaller today). On a phone, tables become cards and stop at 20 rows with "Show more" (the rejects page is 13,000 px tall today). Order steps carry department names and the **Set-up** step the proposal showed, not "Main". "PO PO89648" loses one PO.
+**Proven when:** walked at 1400, 1024 and 390 px, with no sideways scroll and no control under 40 px.
+
+### E6. Wall screen and prints (S)
+**Do:** the wall screen shows changeovers running over, and its limits come from Targets. The weekly report prints on one page, the way Antex's own Friday sheet looks, so it can replace it on day one.
+**Proven when:** the printed page sits next to their sheet and nothing they use is missing.
+
+---
+
+## Wave F. Worth talking about
+
+Pick these after the pilot has two weeks of real data. None needs a new module.
+
+| No. | What | Why it fits an elastics factory |
+|---|---|---|
+| F1 | **Better order on a machine.** Suggest a swap: "Run white before black and save 95 minutes of changeover." | Uses B6. BMA `sequence.ts` has the search |
+| F2 | **Can we take this order?** A date with its reason, from stock in both warehouses, yarn, the queue and changeovers | Antex called a delivery date quote non-negotiable |
+| F3 | **Counter drift.** "KM12's counter reads 4% high", from metres by weight against metres by counter | Their counters are out of calibration, and elastic is measured under tension |
+| F4 | **Several colours, one set-up.** Run them as one group with one changeover | Antex asked for it (R18) |
+| F5 | **Beams as items.** Metres left on a beam, and which jobs share it | Today one guess of 20,000 m covers every product |
+| F6 | **Dye lot and age warnings.** One lot to a job, oldest rubber and spandex first | Shade complaints. Rubber ages on the shelf |
+| F7 | **Who runs which machines today** | Asked for (R19). Makes "my machine first" exact |
+| F8 | **Over and under for each customer.** Some take 10% over, some take none | Turns overproduction from a report into a stop at the right metre |
+
+---
+
+## Three scripts to walk after every wave
+
+Do them on a throwaway copy with the demo data. Write down the taps and the time.
+
+**Operator, 1024 x 768, touch.** Sign in. Open my machine. Start the next job. Fill in the set-up, weigh the sample, time 10 m. Book metres. Stop with a reason, restart. Weigh a reject. Turn Wi-Fi off, book metres, stop, wait two minutes, restart, turn Wi-Fi on. Finish. *Every time and metre must match what you did.*
+
+**Supervisor, 1024 x 768 and 1400.** What is late and why? Which machine has nothing next? Draft the plan, look at what changes, approve. Move one job by hand. Close a day. Split a job, draft again. Re-code an "Other" stop. Put a pack on hold and try to send it. *No order line may gain or lose a metre.*
+
+**Owner, 1400 and phone.** Are we on time? What did last week's stops cost? Which department wastes most yarn, in rand? What is in Cape Town, and what is it worth? Change the reject target and find it on three other pages. Send an agent note from the phone. *Redo three figures by hand from "How this was worked out".*

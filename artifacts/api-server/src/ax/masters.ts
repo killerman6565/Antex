@@ -4,7 +4,7 @@ import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { hashPin, isValidPin } from "../lib/tabletPin";
 import { text, num, fail, bad, missing, int, bool, dayStr, settings, setSetting, checkSetting, scopeOf, actor, event } from "./util";
-import { shiftOf, daysBetween, saToday, pieceLenFromText } from "@workspace/production-calc/antex";
+import { shiftOf, daysBetween, saToday, pieceLenFromText, cordCodeFromLace } from "@workspace/production-calc/antex";
 import { freshen } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS, SETTINGS } from "./defaults";
 
@@ -36,7 +36,7 @@ router.get("/lookups", view, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- products
-const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, pieceLenCm: p.piece_len_cm === null || p.piece_len_cm === undefined ? null : Number(p.piece_len_cm), packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
+const productOut = (p: any) => ({ code: p.code, name: p.name, dept: p.dept, route: p.route, family: p.family, widthMm: p.width_mm, unit: p.unit, pieceLenCm: p.piece_len_cm === null || p.piece_len_cm === undefined ? null : Number(p.piece_len_cm), madeFrom: p.made_from || "", madeFromPerM: Number(p.made_from_per_m ?? 1), packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, tapesAcross: p.tapes_across, runRateMpm: p.run_rate_mpm, rateSource: p.rate_source, boxQty: p.box_qty, minStockM: p.min_stock_m, maxStockM: p.max_stock_m, pricePerM: p.price_per_m, setup: p.setup || {}, parentCode: p.parent_code, makeToStock: p.make_to_stock, live: p.live, notes: p.notes });
 
 // Search by code, name, width and colour words. Each word must appear in the code or the name. A customer's remembered codes are found too.
 router.get("/products", view, async (req, res) => {
@@ -75,24 +75,46 @@ async function checkUnit(codes: string[], b: any) {
     if (unit === "each" && !(len && len > 0)) throw bad(code + " is sold by the piece, so it needs the length of one piece.");
   }
 }
+/** Laces whose code is a cut length of a cord we already have: offered for a person to accept. */
+router.get("/products/made-from-suggestions", view, async (_req, res) => {
+  try {
+    const rows = await query("SELECT code FROM ax_products WHERE live AND made_from = '' AND code ~* '[0-9]{2,3} ?cm$' ORDER BY code");
+    const cords = new Map((await query("SELECT code FROM ax_products WHERE made_from = '' AND upper(code) = ANY($1::text[])", [rows.map((r: any) => cordCodeFromLace(r.code).toUpperCase()).filter(Boolean)])).map((r: any) => [r.code.toUpperCase(), r.code]));
+    res.json(rows.map((r: any) => ({ code: r.code, from: cords.get(cordCodeFromLace(r.code).toUpperCase()) })).filter((x: any) => x.from && x.from !== x.code));
+  } catch (e) { fail(res, e); }
+});
+/** "Made from" goes one step back only, to a product that exists, so an order can never raise a chain of jobs or go round in a circle. Returns the cord's code as it is on the list. */
+export async function checkMadeFrom(code: string, typed: string): Promise<string> {
+  if (!typed.trim()) return "";
+  const cord = (await query("SELECT code, made_from FROM ax_products WHERE upper(code) = upper($1)", [typed.trim()]))[0];
+  if (!cord) throw bad(typed.trim() + " is not on the product list.");
+  if (cord.code === code) throw bad(code + " cannot be made from itself.");
+  if (cord.made_from) throw bad(cord.code + " is itself made from " + cord.made_from + ". One step back only.");
+  const used = (await query("SELECT code FROM ax_products WHERE made_from = $1 LIMIT 1", [code]))[0];
+  if (used) throw bad(code + " is used to make " + used.code + ", so it cannot itself be made from something.");
+  return cord.code;
+}
 router.get("/products/:code", view, async (req, res) => {
   try {
     const r = (await query("SELECT * FROM ax_products WHERE code = $1", [req.params.code]))[0];
     if (!r) throw missing("Product");
     const bom = await query("SELECT b.material_code AS code, m.name, b.kg_per_100m AS \"kgPer100m\" FROM ax_bom b LEFT JOIN ax_materials m ON m.code = b.material_code WHERE b.product_code = $1 ORDER BY 1", [req.params.code]);
     const meas = (await query("SELECT runs, metres::float AS m, m_per_min::float AS rate FROM ax_speeds WHERE product_code = $1", [req.params.code]))[0];
-    res.json({ ...productOut(r), bom, measured: { runs: meas ? meas.runs : 0, metres: meas ? meas.m : 0, ratePerHead: meas && meas.rate ? Math.round(meas.rate * 100) / 100 : null } });
+    const guess = r.made_from ? "" : cordCodeFromLace(r.code);
+    const likely = guess && guess !== r.code ? (await query("SELECT code FROM ax_products WHERE upper(code) = upper($1) AND made_from = ''", [guess]))[0]?.code || "" : "";
+    res.json({ ...productOut(r), madeFromSuggestion: likely, bom, measured: { runs: meas ? meas.runs : 0, metres: meas ? meas.m : 0, ratePerHead: meas && meas.rate ? Math.round(meas.rate * 100) / 100 : null } });
   } catch (e) { fail(res, e); }
 });
 
-const PRODUCT_COLS: Record<string, string> = { name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", pieceLenCm: "piece_len_cm", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
-const NUMERIC = new Set(["widthMm", "pieceLenCm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
+const PRODUCT_COLS: Record<string, string> = { madeFrom: "made_from", madeFromPerM: "made_from_per_m", name: "name", dept: "dept", route: "route", family: "family", widthMm: "width_mm", unit: "unit", pieceLenCm: "piece_len_cm", packaging: "packaging", pieceWeightGpm: "piece_weight_gpm", tapesAcross: "tapes_across", runRateMpm: "run_rate_mpm", rateSource: "rate_source", boxQty: "box_qty", minStockM: "min_stock_m", maxStockM: "max_stock_m", pricePerM: "price_per_m", parentCode: "parent_code", makeToStock: "make_to_stock", live: "live", notes: "notes" };
+const NUMERIC = new Set(["madeFromPerM", "widthMm", "pieceLenCm", "pieceWeightGpm", "runRateMpm", "boxQty", "minStockM", "maxStockM", "pricePerM"]);
 function productSets(b: any, v: unknown[]) {
   const sets: string[] = [];
   for (const [k, col] of Object.entries(PRODUCT_COLS)) {
     if (!(k in b)) continue;
     let val: unknown = b[k];
-    if (k === "tapesAcross") val = Math.min(64, Math.max(1, int(val, 1))); else if (NUMERIC.has(k)) val = num(val); else if (k === "makeToStock" || k === "live") val = bool(val); else val = text(val, 300);
+    if (k === "madeFromPerM") { const n = num(val) ?? 1; if (!(n > 0 && n <= 10)) throw bad("Cord for each metre must be above 0 and at most 10."); val = n; }
+    else if (k === "tapesAcross") val = Math.min(64, Math.max(1, int(val, 1))); else if (NUMERIC.has(k)) val = num(val); else if (k === "makeToStock" || k === "live") val = bool(val); else val = text(val, 300);
     v.push(val); sets.push(col + " = $" + v.length);
     // a figure somebody changed is theirs, no longer our estimate (the editor sends every field, so only a change counts)
     if (k === "tapesAcross") sets.push("tapes_checked = tapes_checked OR tapes_across IS DISTINCT FROM $" + v.length + "::int");
@@ -110,6 +132,7 @@ router.post("/products", edit, async (req, res) => {
     if (!text(b.route)) throw bad("Choose a route.");
     const route = (await query("SELECT key FROM ax_routes WHERE key = $1", [text(b.route, 30)]))[0]; if (!route) throw bad("That route does not exist.");
     await checkUnit([code], b);
+    if ("madeFrom" in b) b.madeFrom = await checkMadeFrom(code, text(b.madeFrom, 60));
     await query("INSERT INTO ax_products (code, name, route, dept) VALUES ($1,$2,$3,$4)", [code, text(b.name, 300), text(b.route, 30), text(b.dept, 30)]);
     const v: unknown[] = [code]; const sets = productSets(b, v);
     if (sets.length) await query("UPDATE ax_products SET " + sets.join(", ") + ", updated_at = now() WHERE code = $1", v);
@@ -119,6 +142,7 @@ router.post("/products", edit, async (req, res) => {
 });
 router.put("/products/:code", edit, async (req, res) => {
   try {
+    if (req.body && "madeFrom" in req.body) req.body.madeFrom = await checkMadeFrom(String(req.params.code), text(req.body.madeFrom, 60));
     const v: unknown[] = [req.params.code]; const sets = productSets(req.body || {}, v);
     if (!sets.length) throw bad("Nothing to change.");
     await checkUnit([String(req.params.code)], req.body || {});
@@ -151,6 +175,7 @@ router.post("/products/bulk", edit, async (req, res) => {
     const codes: string[] = (Array.isArray(req.body && req.body.codes) ? req.body.codes : []).map((c: unknown) => text(c, 60)).filter(Boolean).slice(0, 2000);
     const field = text(req.body && req.body.field, 30); const col = PRODUCT_COLS[field];
     if (!codes.length || !col || field === "name") throw bad("Choose products and a field.");
+    if (field === "madeFrom" || field === "madeFromPerM") throw bad("Set what a product is made from one at a time, or paste a list.");
     const val = NUMERIC.has(field) ? num(req.body.value) : field === "makeToStock" || field === "live" ? bool(req.body.value) : text(req.body.value, 300);
     if (field === "unit" || field === "pieceLenCm") await checkUnit(codes, { [field]: req.body.value });
     const theirs = field === "runRateMpm" ? ", rate_source = 'confirmed'" : field === "tapesAcross" ? ", tapes_checked = TRUE" : "";

@@ -229,6 +229,8 @@ Done (30 December): Settings, Products, "Sold by the piece" and the length of a 
 **Do:** a "made from" line on the product (cord, and how much). Ordering laces makes the cord job in braiding too, linked and due first. The order's steps show both.
 **Proven when:** late cord turns the lace order amber, and says why.
 
+Done (30 December): a product can be "made from" a cord (Settings, Products; 267 laces whose code matches a cord are offered to look at and accept). Ordering one raises the cord job, due a packing lead and a day earlier, and the plan starts the lace after it. Changing quantity or date, cancelling and closing short carry the cord job along. The order shows a Cord step; a late cord turns the order amber and names the job. Checked: all of the above on sample data. Not proved: how much cord one lace really takes (starts at the piece length), and that cord is never taken from stock instead of braided (if it is, cancel the cord job). Factory output counts cord and lace as two operations, so both appear in braiding's metres.
+
 ### C5. One home for each fact (M)
 **Why:** the owner's main request. Design 1.
 **Do:** close the second editor for recipes, prices and reasons. Turn the old place into a link. Every setting change goes to the history. Delete settings that nothing reads.

@@ -5,7 +5,7 @@ import { axApi, fmtM, send } from "../shared";
 import { PasteModal } from "./paste";
 
 // How much the app knows about what it is making now. Each gap lists its busiest products, with the box to type the figure in right there.
-type Item = { code: string; name: string; dept: string; busyM: number; packaging: string; packs?: { gpm: number; packs: number; agree: boolean } | null };
+type Item = { code: string; name: string; dept: string; unit?: string; busyM: number; packaging: string; packs?: { gpm: number; packs: number; agree: boolean } | null };
 type Fact = { key: string; label: string; help: string; have: number; of: number; missing: Item[] };
 type Ready = { pct: number | null; products: number; facts: Fact[]; materials: { code: string; name: string; products: number }[]; kinds: { key: string; name: string; tareG: number; products: number }[] };
 const number = (s: string) => Number(s.replace(/\s/g, "").replace(",", "."));
@@ -66,7 +66,7 @@ export default function ReadyTab() {
         extra={i.packs ? <Btn type="button" className="min-h-[40px]" onClick={() => product(i.code, { pieceWeightGpm: i.packs!.gpm })}>{"Accept " + i.packs.gpm + (i.packs.agree ? "" : " (packs differ)")}</Btn> : null} />;
       if (f.key === "speed") return <Row key={i.code} title={i.name || i.code} sub={sub(i)} unit="m a minute" onSave={(n) => product(i.code, { runRateMpm: n })} />;
       if (f.key === "tapes") return <Row key={i.code} title={i.name || i.code} sub={sub(i)} unit="tapes" onSave={(n) => product(i.code, { tapesAcross: n })} extra={<Btn type="button" kind="plain" className="min-h-[40px]" onClick={() => product(i.code, { tapesChecked: true })}>1 is right</Btn>} />;
-      if (f.key === "sellPrice") return <Row key={i.code} title={i.name || i.code} sub={sub(i)} unit="R a metre" onSave={(n) => product(i.code, { pricePerM: n })} />;
+      if (f.key === "sellPrice") return <Row key={i.code} title={i.name || i.code} sub={sub(i)} unit={i.unit === "each" ? "R a piece" : "R a metre"} onSave={(n) => product(i.code, { pricePerM: n })} />;
       if (f.key === "recipe") return <Row key={i.code} title={i.name || i.code} sub={sub(i)} extra={<CopyRecipe code={i.code} onDone={done} />} />;
       return <Row key={i.code} title={i.name || i.code} sub={sub(i) + (i.packaging ? " · weigh an empty one, above" : " · no packaging chosen")} extra={<Link href={"/masters/products?q=" + enc(i.code)} className="text-sm text-primary underline">Open the product</Link>} />;
     });

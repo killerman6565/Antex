@@ -167,7 +167,7 @@ router.post("/jobs/:id/split", plan, async (req, res) => {
     if (!keep || keep <= 0 || keep >= Number(j.metres)) throw bad("Give the metres to keep on this job, more than 0 and less than " + Number(j.metres) + ".");
     const out = await withTx(async (q: Q) => {
       const no = await nextDocNo("JC", q, 4);
-      const n = (await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, colour, created_by) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, j.dept, Number(j.metres) - keep, Number(j.seq) + 0.5, j.due, j.parent_job || j.id, j.piece_weight_gpm, j.colour, actor(req)]))[0];
+      const n = (await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, colour, created_by, feeds_job) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, j.dept, Number(j.metres) - keep, Number(j.seq) + 0.5, j.due, j.parent_job || j.id, j.piece_weight_gpm, j.colour, actor(req), j.feeds_job]))[0];
       await q("UPDATE ax_jobs SET metres = $2, updated_at = now() WHERE id = $1", [j.id, keep]);
       await recalcDept(j.dept, undefined, q);
       await event("plan", actor(req), "Job " + j.no + " split: " + keep + " m stays, " + (Number(j.metres) - keep) + " m is job " + no, { orderId: j.order_id, jobId: j.id }, q);
@@ -203,7 +203,7 @@ router.post("/jobs/:id/cancel", plan, async (req, res) => {
     await assertDept(req, j.dept);
     if (["running", "done"].includes(j.status)) throw bad("A job that is running or finished cannot be cancelled. Finish it on the tablet.");
     await withTx(async (q: Q) => {
-      await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE id = $1 OR feeds_job = $1", [j.id]);
+      await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE id = $1 OR feeds_job = $1 OR feeds_job IN (SELECT id FROM ax_jobs WHERE feeds_job = $1)", [j.id]);
       await recalcDept(j.dept, undefined, q);
       await event("plan", actor(req), "Job " + j.no + " cancelled", { orderId: j.order_id, jobId: j.id }, q);
     });
@@ -216,21 +216,24 @@ router.get("/jobs/:id/card", view, async (req, res) => {
   try {
     const st = await settings(); const pack = settingNum(st, "packLeadDays", 1), buf = settingNum(st, "bufferDays", 1);
     const j = (await query(JOB_SQL + " WHERE j.id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
-    const [prod, runs, stops, output, rejects, checklists, prep, events] = await Promise.all([
+    const [prod, runs, stops, output, rejects, checklists, prep, events, cord, cordFor] = await Promise.all([
       query("SELECT * FROM ax_products WHERE code = $1", [j.product_code]),
       query("SELECT id, machine, lane, heads, operator, started_at AS \"startedAt\", ended_at AS \"endedAt\", metres, end_kind AS \"endKind\" FROM ax_runs WHERE job_id = $1 ORDER BY started_at", [j.id]),
       query("SELECT id, machine, scope, lane, reason, off_standard AS \"offStandard\", operator, started_at AS \"startedAt\", ended_at AS \"endedAt\" FROM ax_stops WHERE job_id = $1 ORDER BY started_at", [j.id]),
       query("SELECT id, metres, units, kind, operator, at FROM ax_output WHERE job_id = $1 ORDER BY at", [j.id]),
       query("SELECT id, kg, metres, reason, rework, stage, operator, at FROM ax_rejects WHERE job_id = $1 ORDER BY at", [j.id]),
       query("SELECT code, text, scope, trigger, times, parameters FROM ax_checklist_defs WHERE (dept = '' OR dept = $1) AND trigger IN ('setup','end') ORDER BY code", [j.dept]),
-      query("SELECT id, no, prep_type AS \"prepType\", machine, status, planned_start AS \"plannedStart\", planned_end AS \"plannedEnd\", beams FROM ax_jobs WHERE feeds_job = $1 AND status <> 'cancelled'", [j.id]),
+      query("SELECT id, no, prep_type AS \"prepType\", machine, status, planned_start AS \"plannedStart\", planned_end AS \"plannedEnd\", beams FROM ax_jobs WHERE feeds_job = $1 AND kind = 'prep' AND status <> 'cancelled'", [j.id]),
       query("SELECT at, kind, who, text FROM ax_events WHERE job_id = $1 ORDER BY at DESC LIMIT 50", [j.id]),
+      // cord for this job (a lace made from it), and the job this one is cord for
+      query("SELECT id, no, product_code AS \"productCode\", metres::float AS metres, produced_m::float AS \"producedM\", status, to_char(due, 'YYYY-MM-DD') AS due FROM ax_jobs WHERE feeds_job = $1 AND kind = 'main' AND status <> 'cancelled' ORDER BY id LIMIT 1", [j.id]),
+      query("SELECT t.id, t.no, t.product_code AS \"productCode\" FROM ax_jobs t WHERE $1::text = 'main' AND t.id = $2::int", [j.kind, j.feeds_job]),
     ]);
     const p = prod[0] || {};
     const lineGpm = j.line_id ? (await query("SELECT piece_weight_gpm FROM ax_order_lines WHERE id = $1", [j.line_id]))[0]?.piece_weight_gpm : null;
     res.json({ job: jobOut(j, pack, buf), product: p.code ? { code: p.code, name: p.name, route: p.route, widthMm: p.width_mm, packaging: p.packaging, pieceWeightGpm: p.piece_weight_gpm, runRateMpm: p.run_rate_mpm, boxQty: p.box_qty, setup: p.setup || {}, unit: p.unit, pieceLenCm: p.piece_len_cm === null ? null : Number(p.piece_len_cm) } : null,
       setup: { fields: SETUP_FIELDS[j.dept] || [], resultFields: SETUP_RESULT_FIELDS, values: { ...(p.setup || {}), ...(j.setup || {}) }, by: j.setup_by, at: j.setup_at },
-      runs, stops, output, rejects, checklists, prep, events, pieceWeightGpm: weightFor(j.piece_weight_gpm, lineGpm, p.piece_weight_gpm) });
+      runs, stops, output, rejects, checklists, prep, events, cord: cord[0] || null, cordFor: cordFor[0] || null, pieceWeightGpm: weightFor(j.piece_weight_gpm, lineGpm, p.piece_weight_gpm) });
   } catch (e) { fail(res, e); }
 });
 

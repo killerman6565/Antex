@@ -4,10 +4,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { query, withTx } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
-import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf } from "@workspace/production-calc/antex";
+import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget, metresOfPieces, piecesOf, cordLate, cordMetres, saDay } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
 import { allPlaces, balances } from "./places";
+import { CORD_JOBS, makeCordJob, followCord, cordFollowsDue, cancelCords, spread } from "./cords";
 import { freshen } from "./engine";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, r1, type Q } from "./util";
 
@@ -28,7 +29,9 @@ SELECT ol.*, o.no AS order_no, o.customer, o.due AS order_due, o.stock_order,
   (SELECT count(*)::int FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.machine <> '' AND j.status IN ('planned','ready','stopped','draft')) AS planned_jobs,
   (SELECT count(*)::int FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.status = 'done') AS done_jobs,
   (SELECT count(*)::int FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.status <> 'cancelled') AS jobs,
-  (SELECT max(j.planned_end) FROM ax_jobs j WHERE j.line_id = ol.id AND j.status IN ('planned','ready','running','stopped','draft')) AS predicted_end
+  (SELECT max(j.planned_end) FROM ax_jobs j WHERE j.line_id = ol.id AND j.status IN ('planned','ready','running','stopped','draft')) AS predicted_end,
+  (SELECT json_build_object('id', f.id, 'no', f.no, 'code', f.product_code, 'metres', f.metres, 'made', f.produced_m, 'status', f.status, 'due', f.due, 'end', f.planned_end)
+     FROM ax_jobs f WHERE f.kind = 'main' AND f.status <> 'cancelled' AND f.feeds_job IN (SELECT j.id FROM ax_jobs j WHERE j.line_id = ol.id) ORDER BY (f.status = 'done'), f.due, f.id LIMIT 1) AS cord
 FROM ax_order_lines ol JOIN ax_orders o ON o.id = ol.order_id`;
 
 // The settings the line figures are worked out against, read once for a request.
@@ -46,11 +49,16 @@ export function lineOut(l: any, r: LineRules) {
   const stage = l.cancelled ? "cancelled" : settled ? "dispatched" : done ? "packed" : produced > 0 && l.running_jobs === 0 && Number(l.done_jobs) === Number(l.jobs) && Number(l.jobs) > 0 ? "made" : l.running_jobs > 0 ? "running" : l.planned_jobs > 0 ? "planned" : "waiting";
   const due = l.due ? String(l.due).slice(0, 10) : l.order_due ? String(l.order_due).slice(0, 10) : null;
   const finish = l.predicted_end ? new Date(l.predicted_end) : null;
-  const risk = l.cancelled ? "on_track" : lineRisk({ settled, packed: stage === "packed", due, today: r.today, finish }, r.pack, r.buffer);
+  let risk = l.cancelled ? "on_track" : lineRisk({ settled, packed: stage === "packed", due, today: r.today, finish }, r.pack, r.buffer);
+  // a lace cannot be made before its cord: a late cord turns the line amber while its own date still looks fine, and says why
+  const cord = l.cord ? { id: l.cord.id, no: l.cord.no, productCode: l.cord.code, metres: Number(l.cord.metres), madeM: r1(Number(l.cord.made)), status: l.cord.status, due: l.cord.due ? String(l.cord.due).slice(0, 10) : null, end: l.cord.end ? saDay(new Date(l.cord.end)) : null } : null;
+  const cordBehind = !!cord && !l.cancelled && !settled && stage !== "packed" && cordLate({ done: cord.status === "done", due: cord.due, end: cord.end, today: r.today });
+  const cordWhy = !cordBehind ? "" : "Cord " + cord!.no + " (" + cord!.productCode + ") was needed by " + cord!.due + (cord!.end && cord!.end > cord!.due! ? " and is only planned to finish " + cord!.end : " and is not finished") + ".";
+  if (cordBehind && risk !== "late") risk = "at_risk";
   const over = overproduction(ordered, Math.max(packed, produced));
   return { id: l.id, orderId: l.order_id, orderNo: l.order_no, lineNo: l.line_no, suffix: l.order_no + "-" + l.line_no + "-1", customer: l.customer, productCode: l.product_code, productName: l.product_name, dept: l.dept, qty: ordered, unit: l.unit, pieceLenCm: l.piece_len_cm === null || l.piece_len_cm === undefined ? null : Number(l.piece_len_cm), due, notes: l.notes, packaging: l.packaging, pieceWeightGpm: l.piece_weight_gpm === null ? null : Number(l.piece_weight_gpm), cancelled: l.cancelled,
     producedM: r1(produced), packedM: r1(packed), dispatchedM: r1(dispatched), rejectedM: r1(Number(l.rejected)), groupTag: l.group_tag || "", customerCode: l.customer_code || "", stage, risk, predictedEnd: finish ? finish.toISOString() : null, overM: over.overM, overPct: over.overPct, stockOrder: l.stock_order,
-    closedShort: short, closedReason: l.closed_short_reason || "", notSentM: settled && !l.cancelled ? r1(Math.max(0, ordered - dispatched)) : 0 };
+    closedShort: short, closedReason: l.closed_short_reason || "", cord, cordWhy, notSentM: settled && !l.cancelled ? r1(Math.max(0, ordered - dispatched)) : 0 };
 }
 const STAGE_RANK: Record<string, number> = { waiting: 0, planned: 1, running: 2, made: 3, packed: 4, dispatched: 5, cancelled: 6 };
 export function orderStage(lines: LineView[]): string {
@@ -80,14 +88,14 @@ async function loadLines(orderIds: number[]): Promise<any[]> {
 // ---------------------------------------------------------------- the step tracker
 // Every order goes through prep, main, finishing, packing and dispatch. Each step gets a state, planned and actual dates, and a late mark, so back office sees where an order is stuck.
 // Prep and main come from the jobs; packing and dispatch from the packed and dispatched units. Finishing is not a job of its own: it shows only for products whose route has a finishing step, and counts as done once packing starts.
-export type Step = { key: "prep" | "main" | "finishing" | "packing" | "dispatch"; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
-const STEP_NAME: Record<string, string> = { prep: "Prep", main: "Main run", finishing: "Finishing", packing: "Packing", dispatch: "Despatch" };
+export type Step = { key: "cord" | "prep" | "main" | "finishing" | "packing" | "dispatch"; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
+const STEP_NAME: Record<string, string> = { cord: "Cord", prep: "Prep", main: "Main run", finishing: "Finishing", packing: "Packing", dispatch: "Despatch" };
 const iso = (v: any): string | null => (v ? new Date(v).toISOString() : null);
 
 export async function stepsFor(orders: { id: number; due: string | null }[], ordered: Map<number, number>, packLead: number, finished: Set<number>): Promise<Map<number, Step[]>> {
   const ids = orders.map((o) => o.id); const out = new Map<number, Step[]>(); if (!ids.length) return out;
   const [jobs, units, gone, post] = await Promise.all([
-    query("SELECT order_id, kind, count(*)::int AS n, count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status IN ('running','stopped'))::int AS going, min(planned_start) AS ps, max(planned_end) AS pe, min(actual_start) AS a0, max(actual_end) AS a1 FROM ax_jobs WHERE order_id = ANY($1::int[]) AND status <> 'cancelled' GROUP BY order_id, kind", [ids]),
+    query("SELECT order_id, CASE WHEN kind = 'main' AND feeds_job IS NOT NULL THEN 'cord' ELSE kind END AS kind, min(due) AS due, count(*)::int AS n, count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status IN ('running','stopped'))::int AS going, min(planned_start) AS ps, max(planned_end) AS pe, min(actual_start) AS a0, max(actual_end) AS a1 FROM ax_jobs WHERE order_id = ANY($1::int[]) AND status <> 'cancelled' GROUP BY 1, 2", [ids]),
     query("SELECT order_id, min(packed_at) AS p0, max(packed_at) AS p1, coalesce(sum(metres) FILTER (WHERE kind = 'unit'), 0)::float AS packed FROM ax_units WHERE order_id = ANY($1::int[]) AND status <> 'void' GROUP BY order_id", [ids]),
     query("SELECT order_id, sum(qty)::float AS sent, min(first_at) AS d0, max(last_at) AS d1 FROM ax_line_sent WHERE order_id = ANY($1::int[]) GROUP BY order_id", [ids]),
     query("SELECT DISTINCT ol.order_id FROM ax_order_lines ol JOIN ax_products p ON p.code = ol.product_code JOIN ax_routes r ON r.key = p.route WHERE ol.order_id = ANY($1::int[]) AND NOT ol.cancelled AND r.steps @> '[{\"kind\":\"post\"}]'::jsonb", [ids]),
@@ -106,6 +114,9 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
       return { key, name: STEP_NAME[key], state, plannedStart: r ? iso(r.ps) : null, plannedEnd: pe, actualStart: r ? iso(r.a0) : null, actualEnd: state === "done" && r ? iso(r.a1) : null, late: late || lateDone, why: late ? (pe ? "Planned to finish " + pe.slice(0, 10) + " and has not" : "No finish date planned and the order is past due") : lateDone ? "Finished after its planned end" : "" };
     };
     const prep = mk("prep", J.get(o.id + ":prep")), main = mk("main", J.get(o.id + ":main"));
+    // the cord has its own date: it is late once that has passed, or when it is only planned to finish after it
+    const c: any = J.get(o.id + ":cord"); let cord: Step | null = null;
+    if (c) { cord = mk("cord", c); const needed = c.due ? String(c.due).slice(0, 10) : null; cord.late = cordLate({ done: cord.state === "done", due: needed, end: cord.plannedEnd ? saDay(new Date(cord.plannedEnd)) : null, today }); cord.why = cord.late ? "Needed by " + needed + " for the next step" : ""; }
     const mainEnd = main.plannedEnd || (o.due ? day(o.due, -packLead) : null);
     const fin: Step = { key: "finishing", name: STEP_NAME.finishing, state: !P.has(o.id) ? "na" : packed > 0 ? "done" : main.state === "done" ? "running" : "waiting", plannedStart: null, plannedEnd: mainEnd, actualStart: null, actualEnd: null, late: false, why: "" };
     const over = finished.has(o.id); // sent within the tolerance, or closed short: nothing is still owed
@@ -119,7 +130,7 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
     const disp: Step = { key: "dispatch", name: STEP_NAME.dispatch, state: sentDone ? "done" : sent > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: dispPe, actualStart: g ? iso(g.d0) : null, actualEnd: lastSent, late: false, why: "" };
     disp.late = sentDone ? !!(o.due && lastSent && new Date(lastSent).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }) > o.due) : !!(o.due && o.due < today);
     if (disp.late) disp.why = sentDone ? "Left after the due date" : "Due " + o.due + " and not fully despatched";
-    out.set(o.id, [prep, main, fin, pack, disp]);
+    out.set(o.id, cord ? [cord, prep, main, fin, pack, disp] : [prep, main, fin, pack, disp]);
   }
   return out;
 }
@@ -238,13 +249,14 @@ function sold(p: { unit: string; piece_len_cm?: unknown; code: string }, typed: 
   return { metres: metresOfPieces(typed, len), lenCm: len };
 }
 
-async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string) {
+async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: string, cordNeed?: number) {
   const no = await nextDocNo("JC", q, 4);
   const seq = Number((await q("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE dept = $1", [line.dept]))[0].s);
   // the job holds only what this run weighs (the set-up sample). Until then the order line's weight, then the product's, is read where needed (weightFor).
   const j = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, created_by, group_tag) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12) RETURNING id",
     [no, orderId, line.id, line.product_code, line.product_name, order.customer, line.dept, line.qty, seq, line.due || order.due, who, line.group_tag || ""]);
-  return { id: j[0].id, no };
+  const cord = await makeCordJob(q, j[0], { ...line, order_id: orderId }, order, who, cordNeed);
+  return { id: j[0].id, no, cord };
 }
 
 /**
@@ -252,7 +264,7 @@ async function makeQueueJob(q: Q, orderId: number, line: any, order: any, who: s
  * nothing); "keep" moves it, with its warping or winding job, onto a stock order so what it makes can still be packed.
  */
 async function running(q: Q, where: "order_id" | "line_id", id: number) {
-  return q("SELECT * FROM ax_jobs WHERE " + where + " = $1 AND status IN ('running','stopped') ORDER BY (kind = 'main') DESC, id", [id]);
+  return q("SELECT * FROM ax_jobs WHERE (" + where + " = $1 OR (kind = 'main' AND feeds_job IN (SELECT id FROM ax_jobs WHERE " + where + " = $1))) AND status IN ('running','stopped') ORDER BY (kind = 'main') DESC, id", [id]);
 }
 const askRunning = (rows: any[]) => Object.assign(new Error("Job " + rows.map((r) => r.no + " on " + r.machine).join(", ") + (rows.length === 1 ? " is" : " are") + " still on the machine. Stop it, or keep it running for stock?"), { status: 409, needsRunning: true });
 async function settleRunning(q: Q, rows: any[], how: "stop" | "keep", who: string) {
@@ -270,7 +282,9 @@ async function settleRunning(q: Q, rows: any[], how: "stop" | "keep", who: strin
     const no = await nextDocNo("ORD", q, 5);
     const o = (await q("INSERT INTO ax_orders (no, customer_id, customer, source, stock_order, notes, created_by) VALUES ($1,$2,$3,'back_office',TRUE,$4,$5) RETURNING id", [no, cust.id, customer, "Job " + j.no + " kept running for stock after its order was cancelled", who]))[0];
     const l = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, piece_weight_gpm, piece_len_cm) VALUES ($1,1,$2,$3,$4,$5,'m',$6,(SELECT CASE WHEN unit = 'each' THEN piece_len_cm END FROM ax_products WHERE code = $2)) RETURNING id", [o.id, j.product_code, j.product_name, j.dept, j.metres, j.piece_weight_gpm]))[0];
-    await q("UPDATE ax_jobs SET order_id = $2, line_id = $3, customer = $4, due = NULL, updated_at = now() WHERE id = $1 OR feeds_job = $1", [j.id, o.id, l.id, customer]);
+    await q("UPDATE ax_jobs SET order_id = $2, line_id = $3, customer = $4, due = NULL, feeds_job = CASE WHEN id = $1 THEN NULL ELSE feeds_job END, updated_at = now() WHERE id = $1 OR (kind = 'prep' AND feeds_job = $1)", [j.id, o.id, l.id, customer]);
+    // cord still being made for a job that is kept goes with it, so it is not cancelled with the old order
+    await q("UPDATE ax_jobs SET order_id = $2, customer = $3, due = NULL, updated_at = now() WHERE status NOT IN ('done','cancelled') AND ((kind = 'main' AND feeds_job = $1) OR feeds_job IN (SELECT id FROM ax_jobs WHERE kind = 'main' AND feeds_job = $1))", [j.id, o.id, customer]);
     await event("order", who, j.no + " kept running for stock on " + no, { orderId: o.id, jobId: j.id }, q);
   }
 }
@@ -305,7 +319,7 @@ router.post("/", edit, async (req, res) => {
         const ld = dayStr(l.due);
         const s = sold(p, num(l.qty)!);
         const row = (await q("INSERT INTO ax_order_lines (order_id, line_no, product_code, product_name, dept, qty, unit, due, notes, group_tag, customer_code, piece_len_cm) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *", [o.id, n++, p.code, p.name, p.dept, s.metres, "m", ld, text(l.notes, 300), text(l.groupTag, 30), await aliasFor(q, customer, p.code, text(l.customerCode, 60)), s.lenCm]))[0];
-        const j = await makeQueueJob(q, o.id, row, o, who); jobs.push(j.no);
+        const j = await makeQueueJob(q, o.id, row, o, who); jobs.push(j.no); if (j.cord) jobs.push(j.cord);
       }
       await event("order", who, "Order " + no + " entered with " + inLines.length + " line" + (inLines.length === 1 ? "" : "s") + " for " + customer, { orderId: o.id }, q);
       return { id: o.id, no, jobs };
@@ -508,7 +522,7 @@ router.put("/:id", edit, async (req, res) => {
         await q("UPDATE ax_order_lines SET cancelled = TRUE WHERE order_id = $1", [o.id]);
       }
       await q("UPDATE ax_orders SET " + sets.join(", ") + ", updated_at = now() WHERE id = $1", v);
-      if ("due" in b) await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE order_id = $1 AND status NOT IN ('done','cancelled') AND line_id IN (SELECT id FROM ax_order_lines WHERE order_id = $1 AND due IS NULL)", [o.id, dayStr(b.due)]);
+      if ("due" in b) { await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE order_id = $1 AND status NOT IN ('done','cancelled') AND line_id IN (SELECT id FROM ax_order_lines WHERE order_id = $1 AND due IS NULL)", [o.id, dayStr(b.due)]); await cordFollowsDue(q, (await q("SELECT id FROM ax_order_lines WHERE order_id = $1 AND due IS NULL", [o.id])).map((x: any) => x.id)); }
       await event("order", who, said.join(". "), { orderId: o.id }, q);
     });
     res.json({ ok: true });
@@ -562,16 +576,16 @@ router.put("/lines/:id", edit, async (req, res) => {
       if (b.cancelled === true) {
         const on = await running(q, "line_id", l.id);
         if (on.length) { if (!how) throw askRunning(on); await settleRunning(q, on, how, who); }
+        await cancelCords(q, [l.id]);
         await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = $1 AND status NOT IN ('running','stopped','done')", [l.id]);
       }
       await q("UPDATE ax_order_lines SET " + sets.join(", ") + " WHERE id = $1", v);
       if (newQty !== null && newQty !== Number(l.qty)) {
-        const moved = await q("UPDATE ax_jobs SET metres = $2, updated_at = now() WHERE line_id = $1 AND kind = 'main' AND status IN ('queued','planned','ready','draft') RETURNING id", [l.id, newQty]);
-        const started = Number((await q("SELECT count(*)::int AS n FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status IN ('running','stopped','done')", [l.id]))[0].n);
-        if (started) said.push("A job on this line has already started, so its metres were not changed: the department decides");
-        else if (moved.length) said.push("Not started yet, so the job followed");
+        const jobs = await q("SELECT id, status, metres::float AS metres FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status <> 'cancelled' ORDER BY id", [l.id]);
+        if (jobs.some((j: any) => ["running", "stopped", "done"].includes(j.status))) said.push("A job on this line has already started, so its metres were not changed: the department decides");
+        else if (jobs.length) { await spread(q, jobs, newQty); said.push("Not started yet, so the job followed"); if (await followCord(q, l.id, l.product_code, newQty)) said.push("So did its cord job"); }
       }
-      if ("due" in b) await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE line_id = $1 AND status NOT IN ('done','cancelled')", [l.id, dayStr(b.due)]);
+      if ("due" in b) { await q("UPDATE ax_jobs SET due = $2, updated_at = now() WHERE line_id = $1 AND status NOT IN ('done','cancelled')", [l.id, dayStr(b.due)]); await cordFollowsDue(q, [l.id]); }
       await refreshClosed(q, [l.order_id]);
       await event("order", who, "Line " + l.line_no + " (" + l.product_code + "): " + said.join(". "), { orderId: l.order_id }, q);
     });
@@ -589,11 +603,12 @@ router.post("/:id/close-short", edit, async (req, res) => {
     const open = (await loadLines([o.id])).map((l) => lineOut(l, r)).filter((l) => !l.cancelled && l.stage !== "dispatched" && (!only || l.id === only));
     if (!open.length) throw bad(only ? "That line is already finished." : "Everything on this order has been sent already.");
     for (const l of open) await assertDept(req, l.dept);
-    const running = await query("SELECT no, machine FROM ax_jobs WHERE line_id = ANY($1::int[]) AND status = 'running'", [open.map((l) => l.id)]);
+    const running = await query("SELECT no, machine FROM ax_jobs WHERE (line_id = ANY($1::int[]) OR (" + CORD_JOBS + ")) AND status = 'running'", [open.map((l) => l.id)]);
     if (running.length) throw bad("Job " + running[0].no + " is still running on " + running[0].machine + ". Finish or stop it on the tablet first.");
     await withTx(async (q: Q) => {
       const ids = open.map((l) => l.id);
-      await q("UPDATE ax_jobs SET status = 'done', actual_end = coalesce(actual_end, now()), updated_at = now() WHERE line_id = ANY($1::int[]) AND status NOT IN ('done','cancelled') AND produced_m > 0", [ids]);
+      await q("UPDATE ax_jobs SET status = 'done', actual_end = coalesce(actual_end, now()), updated_at = now() WHERE (line_id = ANY($1::int[]) OR (" + CORD_JOBS + ")) AND status NOT IN ('done','cancelled') AND produced_m > 0", [ids]);
+      await cancelCords(q, ids);
       await q("UPDATE ax_jobs SET status = 'cancelled', updated_at = now() WHERE line_id = ANY($1::int[]) AND status NOT IN ('done','cancelled')", [ids]);
       await q("UPDATE ax_order_lines SET closed_short_at = now(), closed_short_reason = $2 WHERE id = ANY($1::int[])", [ids, why]);
       await refreshSpeeds(open.map((l) => l.productCode), q);
@@ -618,7 +633,13 @@ router.post("/lines/:id/reopen", edit, async (req, res) => {
       const made = Number((await q("SELECT coalesce(sum(produced_m), 0)::float AS m FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status <> 'cancelled'", [l.id]))[0].m);
       const going = (await q("SELECT 1 FROM ax_jobs WHERE line_id = $1 AND kind = 'main' AND status NOT IN ('done','cancelled')", [l.id])).length;
       const left = Number(l.qty) - made;
-      if (!going && left > 0.5) await makeQueueJob(q, l.order_id, { ...l, qty: left }, o, who);
+      if (!going && left > 0.5) {
+        // cord made for the first run and not yet used is used first
+        const cordMade = Number((await q("SELECT coalesce(sum(produced_m), 0)::float AS m FROM ax_jobs WHERE " + CORD_JOBS + " AND status <> 'cancelled'", [[l.id]]))[0].m);
+        const per = Number((await q("SELECT made_from_per_m::float AS per FROM ax_products WHERE code = $1", [l.product_code]))[0]?.per) || 1;
+        const spare = Math.max(0, cordMade - cordMetres(made, per));
+        await makeQueueJob(q, l.order_id, { ...l, qty: left }, o, who, Math.max(0, cordMetres(left, per) - spare));
+      }
       await refreshClosed(q, [l.order_id]);
       await event("order", who, "Line " + l.line_no + " (" + l.product_code + ") reopened", { orderId: l.order_id }, q);
     });

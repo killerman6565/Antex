@@ -4,7 +4,7 @@ import { useConfirm } from "@/components/confirm";
 import { Link, useLocation } from "wouter";
 import { PageHead, Btn, Card, Notice, Field, Table, useLoad, inputCls, fmtDate } from "@/components/erp";
 import { openAndPrint } from "@/lib/orderForms";
-import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago, fmtQty, pieceLen, fmtNum } from "../shared";
+import { axApi, send, useLookups, RiskPill, RISK_COLOUR, fmtM, fmtDateTime, ago, fmtQty, pieceLen, fmtNum, fmtDay } from "../shared";
 import { ProductBox, type Product } from "../orders/ProductBox";
 import type { Risk } from "../types";
 import { isoDue, daysFromToday } from "../orders/dates";
@@ -12,7 +12,7 @@ import { StepTracker, type Step } from "../orders/StepTracker";
 import { FilesCard, StatusLinkCard } from "../orders/OrderExtras";
 import { Advanced } from "../mode";
 
-type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; pieceLenCm?: number | null; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string; closedShort?: boolean; closedReason?: string; notSentM?: number };
+type LineV = { id: number; lineNo: number; productCode: string; productName: string; dept: string; qty: number; unit: string; pieceLenCm?: number | null; due: string | null; notes: string; cancelled: boolean; producedM: number; packedM: number; dispatchedM: number; rejectedM: number; stage: string; risk: Risk; predictedEnd: string | null; overM: number; groupTag?: string; customerCode?: string; closedShort?: boolean; closedReason?: string; notSentM?: number; cord?: { id: number; no: string; productCode: string; metres: number; madeM: number; status: string; due: string | null } | null; cordWhy?: string };
 type JobV = { id: number; no: string; kind: "main" | "prep"; prepType: string; lineId: number | null; dept: string; machine: string; status: string; metres: number; producedM: number; plannedStart: string | null; plannedEnd: string | null };
 type Detail = { id: number; no: string; customer: string; po: string; due: string | null; stockOrder: boolean; notes: string; createdBy: string; createdAt: string; status: string; stage: string; risk: Risk; lines: LineV[]; jobs: JobV[]; units: { id: number }[]; rejects: { stage: string; reason: string; kg: number; metres: number }[]; events: { at: string; kind: string; who: string; text: string }[]; daysToDue: number | null; steps?: Step[] };
 
@@ -115,7 +115,7 @@ export default function OrderDetail({ id }: { id: string }) {
     return [anyM || !anyPc ? fmtM(m) : "", anyPc ? fmtNum(pc) + " pieces" : ""].filter(Boolean).join(" and ");
   };
   const cancelled = o.status === "cancelled"; const daysToDue = daysFromToday(isoDue(o.due));
-  const jobsOf = (l: LineV) => o.jobs.filter((j) => j.lineId === l.id);
+  const jobsOf = (l: LineV) => o.jobs.filter((j) => j.lineId === l.id || j.id === l.cord?.id); // the cord job is shown with the line it is for
 
   return (
     <div className="p-4">
@@ -178,6 +178,7 @@ export default function OrderDetail({ id }: { id: string }) {
                 <div className="text-xs text-gray-500">Made</div><Bar value={l.producedM} total={l.qty} len={l.pieceLenCm} label={"Line " + l.lineNo + " made"} />
                 <div className="text-xs text-gray-500">Packed</div><Bar value={l.packedM} total={l.qty} len={l.pieceLenCm} label={"Line " + l.lineNo + " packed"} />
                 <div className="text-xs text-gray-500">Despatched {fmtQty(l.dispatchedM, l.pieceLenCm)}{l.overM > 0 ? ", over made " + fmtQty(l.overM, l.pieceLenCm) : ""}{l.rejectedM > 0 ? ", rejected " + fmtQty(l.rejectedM, l.pieceLenCm) : ""}</div>
+                {l.cord ? <div className={"rounded-lg border p-2 text-xs " + (l.cordWhy ? "border-amber-400 bg-amber-50 text-amber-900" : "border-gray-200 bg-gray-50 text-gray-700")}>Made from <b>{l.cord.productCode}</b>: {fmtM(l.cord.metres)} on {l.cord.no}{l.cord.status === "done" ? ", ready" : l.cord.due ? ", needed by " + fmtDay(l.cord.due) : ""}{l.cordWhy ? <div className="mt-1 font-semibold">{l.cordWhy}</div> : null}</div> : null}
                 {l.closedShort ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">Not being sent: <b>{fmtQty(l.notSentM || 0, l.pieceLenCm)}</b>. {l.closedReason}<div className="mt-1"><Btn kind="plain" disabled={busy} onClick={() => reopenLine(l)}>Reopen line</Btn></div></div> : null}
                 {!l.cancelled && !cancelled && !l.closedShort && qtyEdit?.id !== l.id && <div className="flex flex-wrap gap-2 pt-1"><Btn kind="plain" onClick={() => setQtyEdit({ id: l.id, qty: String(l.pieceLenCm ? Math.round((l.qty * 100) / l.pieceLenCm) : l.qty) })}>Change quantity</Btn>{l.stage !== "dispatched" ? <Btn kind="plain" disabled={busy} onClick={() => setClosing({ lineId: l.id, reason: "" })}>Close short</Btn> : null}<Btn kind="danger" disabled={busy} onClick={() => cancelLine(l)}>Cancel line</Btn></div>}
                 {closing && closing.lineId === l.id ? closeForm : null}
@@ -187,7 +188,7 @@ export default function OrderDetail({ id }: { id: string }) {
                   {jobsOf(l).map((j) => (
                     <tr key={j.id} className="border-t border-gray-100">
                       <td className="p-2"><Link href={"/planning/job/" + j.id} className="text-primary underline">{j.no}</Link></td>
-                      <td className="p-2">{j.kind === "prep" ? "Prep" + (j.prepType ? " (" + j.prepType + ")" : "") : "Main"}</td>
+                      <td className="p-2">{j.kind === "prep" ? "Prep" + (j.prepType ? " (" + j.prepType + ")" : "") : j.id === l.cord?.id ? "Cord" : "Main"}</td>
                       <td className="p-2">{deptName(j.dept)}</td>
                       <td className="p-2">{j.machine || "Not booked"}</td>
                       <td className="p-2 whitespace-nowrap">{fmtDateTime(j.plannedStart) || "-"}</td>

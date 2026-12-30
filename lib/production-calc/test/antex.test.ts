@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, readinessPct, learnedGpm, readNumber, readPaste, pieceLenFromText, metresOfPieces, piecesOf, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge, cordCodeFromLace, cordMetres, cordLate } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -323,3 +323,21 @@ test("pieces and cord metres", () => {
   assert.equal(piecesOf(metresOfPieces(999, 127), 127), 999);
 });
 
+
+test("the cord code behind a lace", () => {
+  assert.equal(cordCodeFromLace("BCTFL32010PEACH - 145CM"), "BCTFL32010PEACH");
+  assert.equal(cordCodeFromLace("BCCAC32008CBLKBMBT120 -120CM"), "BCCAC32008CBLKBMBT120");
+  assert.equal(cordCodeFromLace("BCFLA21015BLK-120cm"), "BCFLA21015BLK");
+  assert.equal(cordCodeFromLace("BCTFL32010BLK"), "");
+});
+test("cord needed for laces, and when the cord is late", () => {
+  assert.equal(cordMetres(1450, 1), 1450);
+  assert.equal(cordMetres(1450, 1.02), 1479);
+  assert.equal(cordMetres(100, 0), 100);
+  const today = "2026-12-30";
+  assert.equal(cordLate({ done: false, due: "2026-12-29", end: null, today }), true);
+  assert.equal(cordLate({ done: false, due: "2027-01-05", end: "2027-01-08", today }), true);
+  assert.equal(cordLate({ done: false, due: "2027-01-05", end: "2027-01-04", today }), false);
+  assert.equal(cordLate({ done: false, due: "2027-01-05", end: null, today }), false);
+  assert.equal(cordLate({ done: true, due: "2026-12-01", end: null, today }), false);
+});

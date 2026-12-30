@@ -565,6 +565,7 @@ export const PASTE_HEADS: Record<string, string> = {
   piecelength: "pieceLenCm", piecelengthcm: "pieceLenCm", piecelencm: "pieceLenCm",
   width: "widthMm", widthmm: "widthMm", minstock: "minStockM", minstockm: "minStockM", maxstock: "maxStockM", maxstockm: "maxStockM",
   dept: "dept", department: "dept", route: "route", soldby: "unit", unit: "unit",
+  madefrom: "madeFrom", cord: "madeFrom", cordcode: "madeFrom",
   material: "material", yarn: "material", materialcode: "material", kgper100m: "kgPer100m", priceperkg: "pricePerKg", rkg: "pricePerKg", rakg: "pricePerKg",
 };
 const headKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -608,3 +609,18 @@ export function pieceLenFromText(text: string): number | null {
 export const metresOfPieces = (pieces: number, lenCm: number): number => Math.round(pieces * lenCm) / 100;
 export const piecesOf = (metres: number, lenCm: number): number => Math.round((metres * 100) / lenCm);
 
+
+// ---------------------------------------------------------------- made from another product (laces cut from braided cord)
+
+/** A code such as "BCTFL32010PEACH - 145CM" is a length of the cord "BCTFL32010PEACH". The cord code to suggest, or "" when the code carries no length. */
+export function cordCodeFromLace(code: string): string {
+  const m = /^(.*?)[\s-]*\d{2,3}\s?cm\s*$/i.exec(code);
+  return m ? m[1].trim() : "";
+}
+/** Metres of cord for a quantity of the finished product (both in metres). One metre of cord a metre unless the product says otherwise. */
+export const cordMetres = (productMetres: number, perM: number): number => Math.round(productMetres * (perM > 0 ? perM : 1) * 10) / 10;
+/** Is the cord holding the order back? Past the day it was needed, or planned to finish after it. Dates are YYYY-MM-DD. */
+export function cordLate(c: { done: boolean; due: string | null | undefined; end: string | null | undefined; today: string }): boolean {
+  if (c.done || !c.due) return false;
+  return c.today > c.due || (!!c.end && c.end > c.due);
+}

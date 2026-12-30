@@ -26,7 +26,7 @@ export async function readiness() {
     WITH ordered AS (SELECT l.product_code AS code, sum(l.qty)::float AS m FROM ax_order_lines l JOIN ax_orders o ON o.id = l.order_id WHERE o.status <> 'cancelled' AND o.closed_at IS NULL GROUP BY 1),
     ran AS (SELECT j.product_code AS code, sum(o.metres)::float AS m FROM ax_output o JOIN ax_jobs j ON j.id = o.job_id WHERE o.at > now() - interval '90 days' GROUP BY 1),
     busy AS (SELECT code, coalesce(o.m, 0) + coalesce(r.m, 0) AS busy FROM ordered o FULL JOIN ran r USING (code))
-    SELECT p.code, p.name, p.dept, b.busy, p.piece_weight_gpm > 0 AS weight,
+    SELECT p.code, p.name, p.dept, p.unit, b.busy, p.piece_weight_gpm > 0 AS weight,
       ((p.run_rate_mpm > 0 AND p.rate_source NOT IN ('', 'default')) OR EXISTS (SELECT 1 FROM ax_speeds s WHERE s.product_code = p.code AND s.m_per_min > 0)) AS speed,
       EXISTS (SELECT 1 FROM ax_bom x WHERE x.product_code = p.code) AS recipe, p.tapes_checked AS tapes,
       (EXISTS (SELECT 1 FROM ax_bom x WHERE x.product_code = p.code) AND NOT EXISTS (SELECT 1 FROM ax_bom x JOIN ax_materials m ON m.code = x.material_code WHERE x.product_code = p.code AND ${PRICE_NOW} IS NULL)) AS "yarnPrice",
@@ -38,7 +38,7 @@ export async function readiness() {
     const scope = f.key === "tapes" ? rows.filter((r: any) => TAPE_DEPTS.includes(r.dept)) : rows;
     const missing = scope.filter((r: any) => r[f.key] !== true);
     return { key: f.key, label: f.label, help: f.help, have: scope.length - missing.length, of: scope.length,
-      missing: missing.slice(0, 50).map((r: any) => ({ code: r.code, name: r.name, dept: r.dept, busyM: Math.round(r.busy), packaging: r.pack || "",
+      missing: missing.slice(0, 50).map((r: any) => ({ code: r.code, name: r.name, dept: r.dept, unit: r.unit, busyM: Math.round(r.busy), packaging: r.pack || "",
         ...(f.key === "weight" ? { packs: learnedGpm(packs.filter((p: any) => p.code === r.code).map((p: any) => p.gpm)) } : {}) })) };
   });
   // yarn prices are typed once per material and empty packaging weighed once per kind, so those two are listed that way

@@ -74,7 +74,7 @@ export const productGroupKey = (code: string, name: string, family?: string) => 
 // ---------------------------------------------------------------- the scheduler
 
 type LaneState = { free: Date; last: string };
-export type SimJob = { tapes?: number; id: number; kind: string; machine: string; lane: number; heads: number; seq: number; status: string; metres: number; produced: number; rate: number; product: string; dept: string; actualStart: Date | null; feeds: number | null; fixedMin?: number | null };
+export type SimJob = { tapes?: number; id: number; kind: string; machine: string; lane: number; heads: number; seq: number; status: string; metres: number; produced: number; rate: number; product: string; dept: string; actualStart: Date | null; parent?: number | null; feeds: number | null; fixedMin?: number | null };
 export type SimOut = { start: Date; end: Date; minutes: number };
 
 /** The minutes a job needs on its machine. Prep jobs carry their own fixed minutes; main jobs are metres over rate. */
@@ -85,7 +85,7 @@ export function jobMinutes(ctx: Ctx, j: SimJob): number {
 }
 
 /** Lays out the given jobs (all of one department) in sequence order, per machine lane, prep before main. Returns start and end for each. */
-export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<string, LaneState> = new Map(), endOf: Map<number, Date> = new Map()): Map<number, SimOut> {
+export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<string, LaneState> = new Map(), endOf: Map<number, Date> = new Map(), cordAt: Map<number, Date> = new Map()): Map<number, SimOut> {
   const cal = ctx.cal(dept), out = new Map<number, SimOut>();
   const order = [...jobs].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "prep" ? -1 : 1) || a.machine.localeCompare(b.machine) || a.seq - b.seq);
   const key = (m: string, l: number) => m + "|" + l;
@@ -102,6 +102,8 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
     if (j.status === "running" || j.status === "stopped") { start = j.actualStart || free; const end = place(j.machine, free > ctx.now ? free : start0, mins).end; out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end); for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product }); continue; }
     // a main job waits for its prep jobs
     if (j.kind === "main") for (const [id, e] of endOf) { const p = jobs.find((x) => x.id === id); if (p && p.feeds === j.id && e > start) start = e; }
+    // a lace waits for its cord, wherever the cord is made (a part split off a job waits for the same cord)
+    if (j.kind === "main") { const c = cordAt.get(j.id) || cordAt.get(j.parent || 0); if (c && c > start) start = c; }
     if (last && last !== j.product && j.kind === "main") start = addWorkingMinutes(start, changeoverFor(ctx, last, j.product, dept, j.machine).minutes, cal);
     const placed = place(j.machine, start, mins); start = placed.start; const end = placed.end;
     out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end);
@@ -110,14 +112,26 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
   return out;
 }
 
-const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, tapes: r.actual_start ? Number(r.tapes_across) || 1 : ctx.tapes.get(r.product_code) || 1, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
+const toSim = (r: any, ctx: Ctx): SimJob => ({ id: r.id, kind: r.kind, machine: r.machine, lane: Number(r.lane) || 1, heads: Number(r.heads) || 1, seq: Number(r.seq), status: r.status, metres: Number(r.metres), produced: Number(r.produced_m), rate: Number(r.rate_mpm) || rateFor(ctx, r.product_code, null, r.dept).rate, product: r.product_code, dept: r.dept, actualStart: r.actual_start ? new Date(r.actual_start) : null, feeds: r.feeds_job, parent: r.parent_job, tapes: r.actual_start ? Number(r.tapes_across) || 1 : ctx.tapes.get(r.product_code) || 1, fixedMin: r.kind === "prep" ? Number((r.beams && r.beams.minutes) || 0) || null : null });
+
+/** When the cord for each waiting job is planned to be ready: taken from this working-out where the cord is in the same department, else from its saved plan. */
+async function cordEnds(q: Q, jobs: SimJob[], res: Map<number, SimOut>): Promise<Map<number, Date>> {
+  const ids = jobs.filter((j) => j.kind === "main").flatMap((j) => (j.parent ? [j.id, j.parent] : [j.id]));
+  const out = new Map<number, Date>(); if (!ids.length) return out;
+  for (const f of await q("SELECT id, feeds_job, planned_end FROM ax_jobs WHERE kind = 'main' AND feeds_job = ANY($1::int[]) AND status NOT IN ('done','cancelled')", [ids])) {
+    const end = res.get(f.id)?.end || (f.planned_end ? new Date(f.planned_end) : null);
+    if (end && (!out.get(f.feeds_job) || end > out.get(f.feeds_job)!)) out.set(f.feeds_job, end);
+  }
+  return out;
+}
 
 /** Recomputes planned_start and planned_end for every active job of a department. Cheap enough to run after every change. */
 export async function recalcDept(dept: string, ctx?: Ctx, q: Q = (s, p) => query(s, p as unknown[])): Promise<number> {
   const c = ctx || await loadCtx();
   const rows = await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> ''", [dept, ACTIVE]);
   if (!rows.length) return 0;
-  const sims = rows.map((r: any) => toSim(r, c)), res = simulate(c, sims, dept);
+  const sims = rows.map((r: any) => toSim(r, c)); let res = simulate(c, sims, dept);
+  const cords = await cordEnds(q, sims, res); if (cords.size) res = simulate(c, sims, dept, new Map(), new Map(), cords);
   const ids = [...res.keys()];
   await q("UPDATE ax_jobs j SET planned_start = t.s, planned_end = t.e, updated_at = now() FROM unnest($1::int[], $2::timestamptz[], $3::timestamptz[]) AS t(id, s, e) WHERE j.id = t.id", [ids, ids.map((i) => res.get(i)!.start), ids.map((i) => res.get(i)!.end)]);
   await q("INSERT INTO ax_plan_runs (dept, at) VALUES ($1, now()) ON CONFLICT (dept) DO UPDATE SET at = now()", [dept]);
@@ -164,7 +178,7 @@ function pickMachine(ctx: Ctx, state: Map<string, LaneState>, dept: string, grou
 /** Creates the prep jobs a main job needs (warping, winding, first stage) on the prep machines that are free soonest. Does nothing if it already has them. */
 export async function ensurePrep(ctx: Ctx, mainId: number, state: Map<string, LaneState>, q: Q, status: "draft" | "planned"): Promise<number> {
   const m = (await q("SELECT * FROM ax_jobs WHERE id = $1", [mainId]))[0]; if (!m || m.kind !== "main") return 0;
-  if ((await q("SELECT 1 FROM ax_jobs WHERE feeds_job = $1 AND status <> 'cancelled' LIMIT 1", [mainId])).length) return 0;
+  if ((await q("SELECT 1 FROM ax_jobs WHERE feeds_job = $1 AND kind = 'prep' AND status <> 'cancelled' LIMIT 1", [mainId])).length) return 0;
   const prod = (await q("SELECT route FROM ax_products WHERE code = $1", [m.product_code]))[0]; if (!prod) return 0;
   const steps = (ctx.routes.get(prod.route) || []).filter((s: any) => s.kind === "prep" && !s.optional);
   const beamYield = settingNum(ctx.st, "beamYieldM", 20000), prepMin = settingNum(ctx.st, "prepMinutes", 120);
@@ -251,7 +265,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
       const jobIds: number[] = [j.id];
       for (let k = 1; k < parts; k++) {
         const no = await nextDocNo("JC", q, 4);
-        const r = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, created_by, draft_part) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,TRUE) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, dept, metres[k], Number(j.seq) + k / 100, j.due, j.id, j.piece_weight_gpm, who]);
+        const r = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, created_by, draft_part, feeds_job) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,TRUE,$14) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, dept, metres[k], Number(j.seq) + k / 100, j.due, j.id, j.piece_weight_gpm, who, j.feeds_job]);
         jobIds.push(r[0].id); res.splits++;
       }
       for (let k = 0; k < parts; k++) {

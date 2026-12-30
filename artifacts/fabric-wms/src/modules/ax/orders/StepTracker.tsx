@@ -1,13 +1,13 @@
 import { fmtDay } from "../shared";
 
 export type Step = { key: string; name: string; state: "na" | "waiting" | "running" | "done"; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; late: boolean; why: string };
-export const STEP_KEYS: [string, string][] = [["prep", "Prep"], ["main", "Main run"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Despatch"]];
+export const STEP_KEYS: [string, string][] = [["cord", "Cord"], ["prep", "Prep"], ["main", "Main run"], ["finishing", "Finishing"], ["packing", "Packing"], ["dispatch", "Despatch"]];
 const STATE_WORD = { na: "Not needed", waiting: "Waiting", running: "In progress", done: "Done" } as const;
 
-// The five steps of an order in a row. The late step has a red border and the word LATE, so the stuck step is obvious without reading colour.
+// The steps of an order in a row (five, and the cord first where something is made from another product). The late step has a red border and the word LATE, so the stuck step is obvious without reading colour.
 export function StepTracker({ steps }: { steps: Step[] }) {
   return (
-    <ol className="grid gap-2 sm:grid-cols-5" aria-label="Order steps">
+    <ol className={"grid gap-2 " + (steps.length > 5 ? "sm:grid-cols-6" : "sm:grid-cols-5")} aria-label="Order steps">
       {steps.map((s) => {
         const late = s.late && s.state !== "done";
         return (

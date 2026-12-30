@@ -8,13 +8,14 @@ import { PasteModal } from "./paste";
 import { Est, useSaver } from "./common";
 
 // Products: 2,554 of them. Search, edit one, set the stopwatch speed, and change many at once from a CSV file (round trip: download, edit in Excel, import).
-type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; tapesAcross?: number; unit?: string; pieceLenCm?: number | null; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
+type P = { code: string; name: string; dept: string; route: string; family: string; widthMm: number | null; packaging: string; pieceWeightGpm: number | null; tapesAcross?: number; unit?: string; pieceLenCm?: number | null; madeFrom?: string; madeFromPerM?: number; madeFromSuggestion?: string; runRateMpm: number | null; rateSource: string; boxQty: number | null; minStockM: number | null; maxStockM: number | null; pricePerM: number | null; makeToStock: boolean };
 const PAGE = 40; const td = "p-2"; const tdn = "p-2 text-right tabular-nums";
 const rateEst = (p: { runRateMpm: number | null; rateSource: string }) => p.runRateMpm !== null && (p.rateSource === "" || p.rateSource === "default");
 const SRC: Record<string, string> = { stopwatch: "Stopwatch", measured: "Measured", confirmed: "Confirmed", default: "Default", "": "Default" };
 
 export default function Products({ lk }: { lk: Lookups }) {
   const [seen, setSeen] = useState(0); const suggest = useLoad<{ code: string; lenCm: number }[]>(() => axApi("/products/piece-suggestions"), [seen]);
+  const cords = useLoad<{ code: string; from: string }[]>(() => axApi("/products/made-from-suggestions"), [seen]);
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || ""); const dq = useDebounced(q); const [dept, setDept] = useState(""); const [route, setRoute] = useState(""); const [missing, setMissing] = useState(""); const [page, setPage] = useState(0);
   const [edit, setEdit] = useState<string | null>(null); const [imp, setImp] = useState<boolean | string>(false); const [msg, setMsg] = useState("");
   const path = "/products?limit=" + PAGE + "&offset=" + page * PAGE + "&q=" + encodeURIComponent(dq.trim()) + "&dept=" + dept + "&route=" + route + "&missing=" + missing;
@@ -37,6 +38,8 @@ export default function Products({ lk }: { lk: Lookups }) {
         <label className="block text-xs font-medium text-gray-500">Missing<select className={inputCls + " mt-0.5 !w-44"} value={missing} onChange={(e) => setMissing(e.target.value)}><option value="">Nothing</option><option value="rate">No run speed</option><option value="weight">No weight per metre</option></select></label>
         <div className="ml-auto flex gap-2"><Btn kind="plain" type="button" onClick={exportAll}>Download CSV</Btn><Btn kind="plain" type="button" onClick={() => setImp(true)}>Paste from Excel</Btn></div>
       </div>
+      {cords.data?.length ? <p className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{cords.data.length} {cords.data.length === 1 ? "product looks" : "products look"} like a length of cord on the list (for example {cords.data[0].code} from {cords.data[0].from}). Linked ones raise the cord job when they are ordered.
+        <Btn kind="plain" type="button" className="min-h-[40px]" onClick={() => setImp("code\tmade from\n" + cords.data!.map((p) => p.code + "\t" + p.from).join("\n"))}>Look at them</Btn></p> : null}
       {suggest.data?.length ? <p className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{suggest.data.length} product{suggest.data.length === 1 ? " carries" : "s carry"} a cut length in the code (for example {suggest.data[0].code}) and may be sold by the piece.
         <Btn kind="plain" type="button" className="min-h-[40px]" onClick={() => setImp("code\tpiece length\tsold by\n" + suggest.data!.map((p) => p.code + "\t" + p.lenCm + "\tpiece").join("\n"))}>Look at them</Btn></p> : null}
       <Notice>{err || msg}</Notice>
@@ -47,7 +50,7 @@ export default function Products({ lk }: { lk: Lookups }) {
               <tr key={p.code} className="border-t border-gray-100">
                 <td className={td}><div className="font-medium">{p.code}</div><div className="max-w-md text-xs text-gray-500">{p.name}</div></td>
                 <td className={td}>{lk.departments.find((d) => d.key === p.dept)?.name || p.dept}</td><td className={td}>{lk.routes.find((r) => r.key === p.route)?.name || p.route}</td><td className={td}>{lk.packaging.find((k) => k.key === p.packaging)?.name || p.packaging}</td>
-                <td className={tdn}>{p.pieceWeightGpm ?? ""}</td><td className={tdn}>{p.boxQty ?? ""}</td><td className={tdn}>{p.pricePerM ?? ""}</td>
+                <td className={tdn}>{p.pieceWeightGpm ?? ""}</td><td className={tdn}>{p.boxQty ?? ""}</td><td className={tdn}>{p.pricePerM ?? ""}{p.pricePerM !== null && p.unit === "each" ? " a piece" : ""}</td>
                 <td className={tdn}>{p.runRateMpm ?? ""}{rateEst(p) && <Est />}</td>
                 <td className={td}><Btn kind="plain" type="button" onClick={() => setEdit(p.code)} aria-label={"Edit " + p.code}>Edit</Btn></td>
               </tr>
@@ -69,13 +72,16 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
   const [f, setF] = useState<Record<string, string>>({}); const [sw, setSw] = useState(""); const s = useSaver(); const loaded = useRef(false);
   useEffect(() => {
     if (!data || loaded.current) return; loaded.current = true;
-    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM), unit: data.unit === "each" ? "each" : "m", pieceLenCm: str(data.pieceLenCm) });
+    setF({ name: data.name, dept: data.dept, route: data.route, packaging: data.packaging, widthMm: str(data.widthMm), pieceWeightGpm: str(data.pieceWeightGpm), tapesAcross: str(data.tapesAcross ?? 1), boxQty: str(data.boxQty), pricePerM: str(data.pricePerM), runRateMpm: str(data.runRateMpm), minStockM: str(data.minStockM), maxStockM: str(data.maxStockM), unit: data.unit === "each" ? "each" : "m", pieceLenCm: str(data.pieceLenCm), madeFrom: data.madeFrom || "", cordQty: str(data.unit === "each" && data.pieceLenCm ? Math.round((data.madeFromPerM ?? 1) * data.pieceLenCm * 10) / 10 : data.madeFromPerM ?? 1) });
   }, [data]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const fromCode = pieceLenFromText(code) ?? pieceLenFromText(f.name || "");
   const NUM = ["pieceLenCm", "widthMm", "tapesAcross", "pieceWeightGpm", "boxQty", "pricePerM", "runRateMpm", "minStockM", "maxStockM"];
   const save = () => s.run(async () => {
-    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging, unit: f.unit };
+    const body: Record<string, unknown> = { name: f.name.trim(), dept: f.dept, route: f.route, packaging: f.packaging, unit: f.unit, madeFrom: (f.madeFrom || "").trim() };
+    // cord is typed per piece for something sold by the piece, and kept as metres of cord for each metre
+    const typed = (v: string | undefined) => Number(String(v || "").replace(",", ".")), cordQty = typed(f.cordQty), len = typed(f.pieceLenCm);
+    if ((f.madeFrom || "").trim() && cordQty > 0) body.madeFromPerM = f.unit === "each" && len > 0 ? Math.round((cordQty / len) * 10000) / 10000 : cordQty;
     if (!body.name) throw new Error("The description cannot be empty.");
     for (const k of NUM) { const v = f[k].trim(); if (v === "") { body[k] = null; continue; } const n = Number(v.replace(",", ".")); if (!Number.isFinite(n) || n < 0) throw new Error("Check the number in " + LABEL[k] + "."); body[k] = n; }
     if (Number(f.runRateMpm) !== data!.runRateMpm) body.rateSource = "confirmed";
@@ -99,6 +105,8 @@ function EditProduct({ code, lk, onClose, onSaved }: { code: string; lk: Lookups
             <Field label="Tapes across one machine (leave at 1 if it makes one)"><input className={inputCls} inputMode="numeric" value={f.tapesAcross || ""} onChange={set("tapesAcross")} /></Field>
             <Field label="Sold by"><select className={inputCls} value={f.unit || "m"} onChange={set("unit")}><option value="m">The metre</option><option value="each">The piece</option></select></Field>
             {f.unit === "each" ? <div><Field label="Length of one piece (cm)"><input className={inputCls} inputMode="decimal" value={f.pieceLenCm || ""} onChange={set("pieceLenCm")} /></Field>{!f.pieceLenCm && fromCode ? <button type="button" className="min-h-[36px] text-xs font-semibold text-primary underline" onClick={() => setF({ ...f, pieceLenCm: String(fromCode) })}>The code says {fromCode} cm. Use it</button> : null}</div> : null}
+            <div><Field label="Made from (cord code)"><input className={inputCls} value={f.madeFrom || ""} maxLength={60} onChange={set("madeFrom")} /></Field>{!f.madeFrom && data.madeFromSuggestion ? <button type="button" className="min-h-[36px] break-all text-left text-xs font-semibold text-primary underline" onClick={() => setF({ ...f, madeFrom: data.madeFromSuggestion! })}>{data.madeFromSuggestion} looks like its cord. Use it</button> : null}</div>
+            {f.madeFrom ? <Field label={f.unit === "each" ? "Cord for one piece (cm)" : "Metres of cord for each metre"}><input className={inputCls} inputMode="decimal" value={f.cordQty || ""} onChange={set("cordQty")} /></Field> : null}
             <Field label="Default metres per spool"><input className={inputCls} inputMode="decimal" value={f.boxQty || ""} onChange={set("boxQty")} /></Field>
             <Field label={f.unit === "each" ? "Price per piece (R)" : "Price per metre (R)"}><input className={inputCls} inputMode="decimal" value={f.pricePerM || ""} onChange={set("pricePerM")} /></Field>
             <Field label={"Speed (m/min per head)" + (rateEst(data) ? " est." : "")}><input className={inputCls} inputMode="decimal" value={f.runRateMpm || ""} onChange={set("runRateMpm")} /></Field>

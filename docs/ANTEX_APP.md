@@ -117,6 +117,10 @@ Settings, Products (or What is missing), Paste from Excel. Copy the cells with t
 
 Settings, Products, a product's "Sold by" can be The piece, with the length of one piece in cm. Products whose code carries a length ("140CM") are offered in one list to look at and accept; nothing changes before that. Orders are typed in pieces and kept as metres of cord, so planning, yarn need and output work unchanged. Screens and prints show pieces for these products and keep pieces apart from metres. The price is per piece. Ask Antex whether anything is sold by the pair.
 
+### Made from another product (30 December)
+
+Settings, Products, "Made from" links a lace to its braided cord, with the cord used for one piece. Laces whose code is a cut length of a cord on the list are offered to accept in one go. Ordering a linked product raises a second job for the cord, linked to the first and due earlier; the plan will not start the lace before it, and a cord past its date turns the order amber with the reason. The cord job counts in the department's metres but not in the order's made, packed or sent figures. If cord is already on the shelf, cancel the cord job on the plan.
+
 ## Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

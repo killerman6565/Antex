@@ -7,6 +7,7 @@ import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, lineSettled, overproduction, saToday, daysBetween, pickTarget } from "@workspace/production-calc/antex";
 import { refreshClosed, closeShortPct } from "./close";
 import { refreshSpeeds } from "./speeds";
+import { allPlaces, balances } from "./places";
 import { freshen } from "./engine";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, r1, type Q } from "./util";
 
@@ -21,7 +22,7 @@ const LINE_SQL = `
 SELECT ol.*, o.no AS order_no, o.customer, o.due AS order_due, o.stock_order,
   coalesce((SELECT sum(j.produced_m) FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.status <> 'cancelled'), 0) AS produced,
   coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.line_id = ol.id AND u.kind = 'unit' AND u.status <> 'void'), 0) AS packed,
-  coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.line_id = ol.id AND u.kind = 'unit' AND u.status = 'dispatched'), 0) AS dispatched,
+  coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.line_id = ol.id), 0) AS dispatched,
   coalesce((SELECT sum(rj.metres) FROM ax_rejects rj WHERE rj.line_id = ol.id), 0) AS rejected,
   (SELECT count(*)::int FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.status = 'running') AS running_jobs,
   (SELECT count(*)::int FROM ax_jobs j WHERE j.line_id = ol.id AND j.kind = 'main' AND j.machine <> '' AND j.status IN ('planned','ready','stopped','draft')) AS planned_jobs,
@@ -85,16 +86,17 @@ const iso = (v: any): string | null => (v ? new Date(v).toISOString() : null);
 
 export async function stepsFor(orders: { id: number; due: string | null }[], ordered: Map<number, number>, packLead: number, finished: Set<number>): Promise<Map<number, Step[]>> {
   const ids = orders.map((o) => o.id); const out = new Map<number, Step[]>(); if (!ids.length) return out;
-  const [jobs, units, post] = await Promise.all([
+  const [jobs, units, gone, post] = await Promise.all([
     query("SELECT order_id, kind, count(*)::int AS n, count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status IN ('running','stopped'))::int AS going, min(planned_start) AS ps, max(planned_end) AS pe, min(actual_start) AS a0, max(actual_end) AS a1 FROM ax_jobs WHERE order_id = ANY($1::int[]) AND status <> 'cancelled' GROUP BY order_id, kind", [ids]),
-    query("SELECT u.order_id, min(u.packed_at) AS p0, max(u.packed_at) AS p1, coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status <> 'void'), 0)::float AS packed, coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched'), 0)::float AS sent, min(d.created_at) AS d0, max(d.created_at) AS d1 FROM ax_units u LEFT JOIN ax_dispatches d ON d.id = u.dispatch_id WHERE u.order_id = ANY($1::int[]) AND u.status <> 'void' GROUP BY u.order_id", [ids]),
+    query("SELECT order_id, min(packed_at) AS p0, max(packed_at) AS p1, coalesce(sum(metres) FILTER (WHERE kind = 'unit'), 0)::float AS packed FROM ax_units WHERE order_id = ANY($1::int[]) AND status <> 'void' GROUP BY order_id", [ids]),
+    query("SELECT order_id, sum(qty)::float AS sent, min(first_at) AS d0, max(last_at) AS d1 FROM ax_line_sent WHERE order_id = ANY($1::int[]) GROUP BY order_id", [ids]),
     query("SELECT DISTINCT ol.order_id FROM ax_order_lines ol JOIN ax_products p ON p.code = ol.product_code JOIN ax_routes r ON r.key = p.route WHERE ol.order_id = ANY($1::int[]) AND NOT ol.cancelled AND r.steps @> '[{\"kind\":\"post\"}]'::jsonb", [ids]),
   ]);
   const now = Date.now(); const today = saToday();
-  const J = new Map(jobs.map((r: any) => [r.order_id + ":" + r.kind, r])); const U = new Map(units.map((r: any) => [r.order_id, r])); const P = new Set(post.map((r: any) => r.order_id));
+  const J = new Map(jobs.map((r: any) => [r.order_id + ":" + r.kind, r])); const U = new Map(units.map((r: any) => [r.order_id, r])); const S = new Map(gone.map((r: any) => [r.order_id, r])); const P = new Set(post.map((r: any) => r.order_id));
   const day = (d: string | null, add: number) => (d ? new Date(Date.parse(d + "T12:00:00Z") + add * 86400000).toISOString() : null);
   for (const o of orders) {
-    const ord = ordered.get(o.id) || 0; const u: any = U.get(o.id); const packed = u ? Number(u.packed) : 0, sent = u ? Number(u.sent) : 0;
+    const ord = ordered.get(o.id) || 0; const u: any = U.get(o.id), g: any = S.get(o.id); const packed = u ? Number(u.packed) : 0, sent = g ? Number(g.sent) : 0;
     const mk = (key: Step["key"], r: any): Step => {
       const state: Step["state"] = !r ? "na" : r.done === r.n ? "done" : r.going > 0 || r.done > 0 ? "running" : "waiting";
       const pe = r ? iso(r.pe) : null;
@@ -113,8 +115,8 @@ export async function stepsFor(orders: { id: number; due: string | null }[], ord
     pack.late = packDone ? !!(packPe && lastPack && Date.parse(lastPack) > Date.parse(packPe) + 86400000) : !!(packPe && Date.parse(packPe) + 86400000 < now);
     if (pack.late) pack.why = packDone ? "Packed after its planned date" : "Should have been packed by " + packPe!.slice(0, 10);
     const sentDone = over;
-    const dispPe = o.due ? day(o.due, 0) : null; const lastSent = u && sentDone ? iso(u.d1) : null;
-    const disp: Step = { key: "dispatch", name: STEP_NAME.dispatch, state: sentDone ? "done" : sent > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: dispPe, actualStart: u ? iso(u.d0) : null, actualEnd: lastSent, late: false, why: "" };
+    const dispPe = o.due ? day(o.due, 0) : null; const lastSent = g && sentDone ? iso(g.d1) : null;
+    const disp: Step = { key: "dispatch", name: STEP_NAME.dispatch, state: sentDone ? "done" : sent > 0 ? "running" : "waiting", plannedStart: null, plannedEnd: dispPe, actualStart: g ? iso(g.d0) : null, actualEnd: lastSent, late: false, why: "" };
     disp.late = sentDone ? !!(o.due && lastSent && new Date(lastSent).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }) > o.due) : !!(o.due && o.due < today);
     if (disp.late) disp.why = sentDone ? "Left after the due date" : "Due " + o.due + " and not fully dispatched";
     out.set(o.id, [prep, main, fin, pack, disp]);
@@ -339,7 +341,9 @@ router.get("/stock-check", view, async (req, res) => {
     const code = text(req.query.product, 60), metres = num(req.query.metres); if (!code || !metres || metres <= 0) throw bad("A product and metres are required.");
     const free = Number((await query("SELECT coalesce(sum(metres),0) AS m FROM ax_units WHERE kind = 'unit' AND status = 'stock' AND product_code = $1", [code]))[0].m);
     const net = Math.min(metres, free);
-    res.json({ product: code, metres, freeM: r1(free), fromStockM: r1(net), toMakeM: r1(metres - net) });
+    const away = (await balances()).filter((a) => a.productCode === code && a.unit === "m" && a.qty > 0);
+    const names = new Map((await allPlaces()).map((p) => [p.key, p.name]));
+    res.json({ product: code, metres, freeM: r1(free), fromStockM: r1(net), toMakeM: r1(metres - net), away: away.map((a) => ({ place: names.get(a.warehouse) || a.warehouse, metres: a.qty })) });
   } catch (e) { fail(res, e); }
 });
 router.get("/duplicate", view, async (req, res) => {
@@ -361,8 +365,8 @@ router.get("/otif", view, async (req, res) => {
   try {
     const days = Math.min(730, Math.max(7, int(req.query.days, 180))); const tol = closeShortPct(await settings());
     const rows = await query(`SELECT o.id, o.customer, o.due::text AS due, (SELECT coalesce(sum(l.qty),0) FROM ax_order_lines l WHERE l.order_id = o.id AND NOT l.cancelled)::float AS ordered,
-      coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS sent,
-      (SELECT max(d.created_at) FROM ax_dispatches d JOIN ax_units u ON u.dispatch_id = d.id WHERE u.order_id = o.id) AS last_out
+      coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.order_id = o.id),0)::float AS sent,
+      (SELECT max(s.last_at) FROM ax_line_sent s WHERE s.order_id = o.id) AS last_out
       FROM ax_orders o WHERE o.status <> 'cancelled' AND NOT o.stock_order AND o.due IS NOT NULL AND o.due <= $1::date AND o.due >= $1::date - $2::int`, [saToday(), days]);
     const by = new Map<string, { customer: string; orders: number; onTime: number; inFull: number; otif: number }>();
     for (const r of rows) {

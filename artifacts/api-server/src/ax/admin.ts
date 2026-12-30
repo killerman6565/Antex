@@ -14,7 +14,7 @@ const admin = requirePerm("ax.admin");
 const TABLES: Record<string, string> = {
   orders: "SELECT * FROM ax_orders ORDER BY id", order_lines: "SELECT * FROM ax_order_lines ORDER BY id", jobs: "SELECT * FROM ax_jobs ORDER BY id", runs: "SELECT * FROM ax_runs ORDER BY id",
   stops: "SELECT * FROM ax_stops ORDER BY id", output: "SELECT * FROM ax_output ORDER BY id", rejects: "SELECT * FROM ax_rejects ORDER BY id", waste: "SELECT * FROM ax_waste ORDER BY id",
-  units: "SELECT * FROM ax_units ORDER BY id", dispatches: "SELECT * FROM ax_dispatches ORDER BY id", materials: "SELECT * FROM ax_materials ORDER BY code", material_lots: "SELECT * FROM ax_mat_lots ORDER BY id",
+  units: "SELECT * FROM ax_units ORDER BY id", dispatches: "SELECT * FROM ax_dispatches ORDER BY id", dispatch_lines: "SELECT * FROM ax_dispatch_lines ORDER BY id", stock_places: "SELECT * FROM ax_warehouses ORDER BY sort", stock_moves: "SELECT * FROM ax_stock_moves ORDER BY id", materials: "SELECT * FROM ax_materials ORDER BY code", material_lots: "SELECT * FROM ax_mat_lots ORDER BY id",
   material_ledger: "SELECT * FROM ax_mat_txns ORDER BY id", bom: "SELECT * FROM ax_bom ORDER BY 1, 2", products: "SELECT * FROM ax_products ORDER BY code", customers: "SELECT id, name, active FROM ax_customers ORDER BY name",
   machines: "SELECT * FROM ax_machines ORDER BY sort", people: "SELECT clock, name, dept, shift, role, lang, active FROM ax_people ORDER BY name", events: "SELECT * FROM ax_events ORDER BY id",
 };

@@ -7,7 +7,7 @@ import { axApi, send, useLookups, fmtNum, fmtM, minutesText, todaySA } from "../
 import { Advanced, useMode } from "../mode";
 
 type Line = { key: number; code: string; product: Product | null; qty: string; note: string; group: string; hint?: string; candidates?: Product[] };
-type Net = { freeM: number; fromStockM: number; toMakeM: number };
+type Net = { freeM: number; fromStockM: number; toMakeM: number; away?: { place: string; metres: number }[] };
 type Alias = { id: number; alias: string; productCode: string; productName: string };
 type Quote = { ratePerHead: number; rateSource: string; machines: number; minutesOnOneHead: number };
 type Parsed = { customer: string; po: string; due: string; lines: { raw: string; productCode: string; qty: number | null; confidence: string; candidates: Product[] }[]; note: string };
@@ -42,7 +42,7 @@ function QuoteLine({ line }: { line: Line }) {
   const when = (d: Date) => d.toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short" });
   return (
     <div className="mt-1 rounded bg-gray-50 px-2 py-1 text-xs text-gray-600">
-      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtM(net.fromStockM)} already in stock{net.toMakeM > 0 ? ", so only " + fmtM(net.toMakeM) + " to make" : ", so nothing needs making"}, earliest delivery, if every machine is free, {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.</div> : null}
+      {net ? <div className="mb-1 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900" data-testid="net-quote">{fmtM(net.fromStockM)} already in stock{net.toMakeM > 0 ? ", so only " + fmtM(net.toMakeM) + " to make" : ", so nothing needs making"}, earliest delivery, if every machine is free, {net.toMakeM > 0 ? (finish ? when(new Date(finish.getTime() + 86400000)) + " (est.)" : "being worked out") : "as soon as it is loaded: " + when(new Date())}.{net.away?.length ? " Also " + net.away.map((w) => fmtM(w.metres) + " in " + w.place).join(" and ") + ", which is not counted above." : ""}</div> : null}
       {deptName(p.dept)}, {ms.length} machine{ms.length === 1 ? "" : "s"}{down ? " (" + down + " down)" : ""}{p.packaging ? ", packed in " + p.packaging : ""}.
       {err ? <span className="ml-1 text-red-700">{err}</span> : quote ? <span className="ml-1">Speed {fmtNum(quote.ratePerHead, 2)} m/min a head{quote.rateSource && quote.rateSource !== "measured" ? " (est.)" : ""}. {minutesText(quote.minutesOnOneHead)} on one head{quote.machines > 1 ? ", about " + minutesText(quote.minutesOnOneHead / quote.machines) + " across " + quote.machines + " machines" : ""}.{finish ? " Earliest finish about " + finish.toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " (est.)." : ""}</span> : net && net.toMakeM === 0 ? null : qty > 0 ? <span className="ml-1">Working out the time...</span> : <span className="ml-1">Enter the metres for a time estimate.</span>}
     </div>

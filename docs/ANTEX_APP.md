@@ -98,6 +98,9 @@ Basic and Advanced mode: a switch in the top bar. Basic is the shortest path fro
 | Shift and people | Shift report and morning huddle board (TV mode), skills matrix, attendance, roster, Ctrl K finder, help panels, grouped menu with a phone bottom bar |
 | Platform | Server backups (`AX_BACKUP_DIR`, nightly, keep 14, `scripts/antex/restore-backup.mjs`), audit read-back |
 
+### Stock places (30 December)
+Durban is scanned box by box. A place run by someone else (the agent in Cape Town) is kept by quantity. Boxes leave Durban on a transfer note (Despatch, To Cape Town) and are added to that place's balance for each product. Below nothing is shown in red, not refused: it means a transfer or a count is missing. Places are listed under Settings, Stock places.
+
 ### Known limits (read before go-live)
 
 - Not tested on hardware: Zebra label printing (ZPL), barcode scanners, real tablets, a real TV, and a phone scan of the QR codes (about 1.3% of QR codes failed one software decoder at level M; the Code 128 barcode is the fallback).

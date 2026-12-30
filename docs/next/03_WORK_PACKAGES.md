@@ -156,6 +156,8 @@ Done (30 December): finishing a job on the tablet lists what was issued and book
 **Trap:** do the view first, with no change in behaviour, and get every check green before adding warehouses.
 **Proven when:** scan 3 boxes to Cape Town: Durban down, Cape Town up, total the same, value the same. A held box is refused.
 
+Done (30 December): every note now has lines and the one view `ax_line_sent` is the only place "sent" is worked out (backfilled, old and new sums matched). Settings, Stock places; Despatch, To Cape Town with a transfer note; Stock shows each place and a total that does not change when goods move; cancelling or bringing boxes back reverses the moves. `check-places.mjs` proves the four points above, including a held box being refused. Not proved: the printed transfer note on paper; the sample-data clear with a transfer on it.
+
 ### B4. The agent's despatch note, by quantity (M)
 **Why:** the client's email. Design 3.
 **Do:** Dispatch, "Agent note": customer, their note number, day it left, lines, optional order. Tab and Enter are enough. Prints an internal note. Cancel works as in A7.

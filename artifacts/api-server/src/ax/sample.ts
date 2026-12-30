@@ -1,3 +1,4 @@
+import { writeDispatchLines } from "./sent";
 import { Router, type IRouter } from "express";
 import { query, withTx } from "../lib/pg";
 import { loadQualitySample, clearQualitySample } from "./qualityData";
@@ -91,7 +92,7 @@ export async function loadSample(): Promise<Record<string, number>> {
           const pkg = (p.packaging as string) || "spool"; const per = Math.max(50, Math.round(metres / (3 + Math.floor(R() * 4)) / 10) * 10); let left = metres; const ids: number[] = [];
           while (left > 0.5) { const mm = Math.min(per, left); left -= mm; const label = await nextDocNo("AX", q, 6); unitCount++;
             const u = (await q("INSERT INTO ax_units (label, kind, product_code, product_name, packaging, metres, gross_g, tare_g, net_g, piece_weight_gpm, job_no, order_id, line_id, order_no, customer, machine, packer, location, status, packed_at) VALUES ($1,'unit',$2,$3,$4,$5,$6,45,$7,$8,$9,$10,$11,$12,$13,$14,'sample',$15,$16,$17) RETURNING id", [label, p.code, p.name, pkg, mm, Math.round(mm * p.gpm + 45), Math.round(mm * p.gpm), p.gpm, jno, o.id, l.id, no, customer, m.code, ctx.depts.get(p.dept)?.name + " packing", sp.state === "dispatched" ? "dispatched" : "allocated", at(sp.days, 15)]))[0]; ids.push(u.id); }
-          if (sp.state === "dispatched") { const dn = await nextDocNo("DN", q, 5); const d = (await q("INSERT INTO ax_dispatches (no, customer, order_id, courier, waybill, created_by, created_at) VALUES ($1,$2,$3,'Sample courier',$4,'sample',$5) RETURNING id", [dn, customer, o.id, "WB" + Math.floor(R() * 90000 + 10000), at(sp.days - 1 < 0 ? 0 : sp.days - 1, 9)]))[0]; await q("UPDATE ax_units SET dispatch_id = $2 WHERE id = ANY($1::int[])", [ids, d.id]); }
+          if (sp.state === "dispatched") { const dn = await nextDocNo("DN", q, 5); const d = (await q("INSERT INTO ax_dispatches (no, customer, order_id, courier, waybill, created_by, created_at) VALUES ($1,$2,$3,'Sample courier',$4,'sample',$5) RETURNING id", [dn, customer, o.id, "WB" + Math.floor(R() * 90000 + 10000), at(sp.days - 1 < 0 ? 0 : sp.days - 1, 9)]))[0]; await q("UPDATE ax_units SET dispatch_id = $2 WHERE id = ANY($1::int[])", [ids, d.id]); await writeDispatchLines(q, d.id); }
         }
         await q("INSERT INTO ax_events (kind, order_id, job_id, who, text) VALUES ('order',$1,$2,'sample',$3)", [o.id, j.id, "Sample order " + no + " entered"]);
       }
@@ -124,6 +125,10 @@ router.post("/clear", admin, async (_req, res) => {
       for (const t of ["ax_runs", "ax_stops", "ax_output", "ax_checklist_entries"]) await q("DELETE FROM " + t + " WHERE job_id = ANY($1::int[])", [jobs]);
       await q("DELETE FROM ax_rejects WHERE order_id = ANY($1::int[]) OR job_id = ANY($2::int[])", [ids, jobs]);
       await q("DELETE FROM ax_mat_txns WHERE job_id = ANY($1::int[]) OR by = 'sample' OR note = 'sample'", [jobs]);
+      // notes that carried only sample goods go too, with what they moved in and out of the other stock places
+      const notes = (await q("SELECT dispatch_id AS id FROM ax_dispatch_lines GROUP BY dispatch_id HAVING bool_and(coalesce(order_id = ANY($1::int[]), FALSE))", [ids])).map((r: any) => r.id);
+      await q("DELETE FROM ax_stock_moves WHERE dispatch_id = ANY($1::int[])", [notes]);
+      await q("DELETE FROM ax_dispatches WHERE id = ANY($1::int[])", [notes]);
       await q("DELETE FROM ax_units WHERE order_id = ANY($1::int[])", [ids]);
       await q("DELETE FROM ax_dispatches WHERE created_by = 'sample'");
       await q("DELETE FROM ax_events WHERE order_id = ANY($1::int[]) OR who = 'sample'", [ids]);

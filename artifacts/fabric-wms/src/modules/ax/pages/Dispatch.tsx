@@ -3,16 +3,21 @@ import { FileText, ScanLine } from "lucide-react";
 import { ActionTile, Big } from "../floor/ui";
 import { Link } from "wouter";
 import { PageHead, Btn, Notice, Table, useLoad, inputCls , Field } from "@/components/erp";
+import { useConfirm } from "@/components/confirm";
 import { axApi, send, fmtM, fmtNum, fmtRand, fmtDateTime } from "../shared";
 import { printDeliveryNote, printPackingList, unitWeightG, weightText, type DispatchDoc } from "../labels";
 import { Dialog } from "../packing/ui";
 import { Advanced } from "../mode";
 import OrderLoad from "../packing/OrderLoad";
+import type { PlacesData } from "../masters/places";
 import Sign from "../packing/Sign";
 import type { Unit } from "../types";
 
-type Past = { id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number; cancelled?: boolean };
-type Doc = DispatchDoc & { id: number; children: Unit[] };
+type Past = { kind: string; theirRef: string; id: number; no: string; customer: string; courier: string; waybill: string; createdBy: string; createdAt: string; units: number; metres: number; cancelled?: boolean };
+type NoteLine = { productCode: string; productName: string; qty: number; unit: string; orderNo: string | null };
+type Doc = DispatchDoc & { id: number; children: Unit[]; noteLines: NoteLine[] };
+// A transfer note takes goods to another stock place of ours; a delivery note takes them to a customer.
+const noteName = (kind?: string) => (kind === "transfer" ? "Transfer note" : "Delivery note");
 
 export default function Dispatch({ id }: { id?: string }) {
   return id ? <OneNote id={id} /> : <NewNote />;
@@ -25,9 +30,9 @@ function OneNote({ id }: { id: string }) {
   const out = (ok: boolean) => setMsg(ok ? "" : "It did not print: a pop-up was blocked. Allow pop-ups for this site and try again.");
   return (
     <div>
-      <PageHead title={data ? "Delivery note " + data.no : "Delivery note"} sub={data ? data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
+      <PageHead title={data ? noteName(data.kind) + " " + data.no : "Delivery note"} sub={data ? (data.kind === "transfer" ? "To " : "") + data.customer + ", " + fmtDateTime(data.createdAt) : ""}>
         <Link href="/dispatch" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm font-medium hover:bg-gray-50">&larr; All delivery notes</Link>
-        {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
+        {data && !data.cancelledAt ? <><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printDeliveryNote(data))}>{data.kind === "transfer" ? "Print transfer note" : "Print delivery note"}</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => out(printPackingList(data))}>Print packing list</Btn></> : null}
       </PageHead>
       <Notice>{err || msg}</Notice>
       {!data && !err ? <p className="text-gray-500">Loading...</p> : null}
@@ -37,6 +42,7 @@ function OneNote({ id }: { id: string }) {
             <p className="mb-3 text-sm text-gray-600">{[data.mode === "collection" ? "Collection" : "Delivery", data.address && "To: " + data.address, data.vehicle && "Vehicle: " + data.vehicle, data.driver && "Driver: " + data.driver, data.signedBy && "Signed by " + data.signedBy].filter(Boolean).join(" · ")}{data.signedCopyName ? <> · <a className="text-primary underline" href={"/api/ax/dispatch/" + data.id + "/signed-copy"}>Signed copy: {data.signedCopyName}</a></> : null}</p></Advanced>
           <p className="mb-3 text-sm text-gray-600">{[data.courier && "Courier: " + data.courier, data.waybill && "Waybill: " + data.waybill, data.note && "Note: " + data.note, "Made by " + data.createdBy].filter(Boolean).join(" · ")}</p>
           {data.cancelledAt ? <div className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status"><b>Cancelled</b> on {fmtDateTime(data.cancelledAt)}{data.cancelledBy ? " by " + data.cancelledBy : ""}: {data.cancelReason}. The number is kept and the packs listed here went back into stock.</div> : null}
+          {data.kind !== "customer" && data.noteLines.length ? <div className="mb-3"><Table head={["Product", "Quantity"]} empty="">{data.noteLines.map((l, i) => <tr key={i} className="border-t border-gray-100"><td className="p-2">{l.productCode}<div className="text-xs text-gray-500">{l.productName}</div></td><td className="p-2">{l.unit === "m" ? fmtM(l.qty) : fmtNum(l.qty) + " " + l.unit}</td></tr>)}</Table></div> : null}
           <Table head={["Label", "Product", "Order", "Packed as", "Metres", "Weight"]} empty="Nothing on this note.">
             {data.units.map((u) => <tr key={u.id} className="border-t border-gray-100"><td className="p-2 font-mono font-semibold">{u.label}{(u as { returned?: boolean }).returned ? <span className="ml-2 rounded bg-amber-100 px-1 font-sans text-xs text-amber-900">came back</span> : null}</td><td className="p-2">{u.productCode}<div className="text-xs text-gray-500">{u.productName}</div></td><td className="p-2">{u.orderNo}</td><td className="p-2">{u.kind === "box" ? "Box of " + data.children.filter((c) => c.parentId === u.id).length : u.packaging.replace(/_/g, " ")}</td><td className="p-2">{fmtM(u.metres)}</td><td className="p-2">{weightText(unitWeightG(u))}{u.grossG === null ? " est." : ""}</td></tr>)}
           </Table>
@@ -52,26 +58,33 @@ function OneNote({ id }: { id: string }) {
 function Undo({ doc, onDone }: { doc: Doc; onDone: () => void }) {
   const [mode, setMode] = useState<"" | "cancel" | "return">(""); const [why, setWhy] = useState(""); const [pick, setPick] = useState<number[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const here = doc.units.filter((u) => !(u as { returned?: boolean }).returned);
-  const signed = !!(doc.signedBy || doc.signedCopyName), anyBack = here.length < doc.units.length;
+  const signed = !!(doc.signedBy || doc.signedCopyName), anyBack = here.length < doc.units.length, moved = doc.kind === "transfer";
+  const { ask: sure, dialog } = useConfirm();
   const go = async () => {
     if (!why.trim()) { setErr("Say why."); return; }
     if (mode === "return" && !pick.length) { setErr("Tick what came back."); return; }
     setBusy(true); setErr("");
-    try { await axApi("/dispatch/" + doc.id + "/" + mode, send("POST", mode === "cancel" ? { reason: why.trim() } : { reason: why.trim(), unitIds: pick })); setMode(""); setWhy(""); setPick([]); onDone(); }
-    catch (e: any) { setErr(e.message || "Did not work"); } finally { setBusy(false); }
+    const body = mode === "cancel" ? { reason: why.trim() } : { reason: why.trim(), unitIds: pick };
+    const done = () => { setMode(""); setWhy(""); setPick([]); onDone(); };
+    try { await axApi("/dispatch/" + doc.id + "/" + mode, send("POST", body)); done(); }
+    catch (e: any) {
+      if (e.body?.needsConfirm && await sure({ title: "Cancel anyway?", body: e.message, confirm: "Cancel the note", cancel: "Stop" })) {
+        try { await axApi("/dispatch/" + doc.id + "/" + mode, send("POST", { ...body, confirm: true })); done(); } catch (again: any) { setErr(again.message || "Did not work"); }
+      } else if (!e.body?.needsConfirm) setErr(e.message || "Did not work");
+    } finally { setBusy(false); }
   };
   const open = (m: "cancel" | "return") => { setMode(m); setErr(""); setWhy(""); setPick([]); };
-  if (!here.length) return null;
+  if (!here.length) return dialog;
   return (
     <div className="mt-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-      {!mode ? <div className="flex flex-wrap items-center gap-2"><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("return")}>Goods came back</Btn>{!signed && !anyBack ? <Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("cancel")}>Cancel this note</Btn> : null}<span className="text-xs text-gray-500">{signed ? "Signed as received, so it cannot be cancelled." : "Cancel only if it did not leave."}</span></div> : (
+      {!mode ? <div className="flex flex-wrap items-center gap-2"><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("return")}>{moved ? "Boxes came back to Durban" : "Goods came back"}</Btn>{!signed && !anyBack ? <Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => open("cancel")}>Cancel this note</Btn> : null}<span className="text-xs text-gray-500">{signed ? "Signed as received, so it cannot be cancelled." : "Cancel only if it did not leave."}</span></div> : (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">{mode === "cancel" ? "Cancel " + doc.no : "What came back from " + doc.no + "?"}</h3>
-          <p className="text-xs text-gray-600">{mode === "cancel" ? "The packs go back into stock and the order is open again. The note keeps its number." : "They go back into stock on quality hold, and the order counts them as not sent."}</p>
+          <p className="text-xs text-gray-600">{mode === "cancel" ? (moved ? "The packs go back into Durban's stock and come off the balance at " + doc.customer + ". The note keeps its number." : "The packs go back into stock and the order is open again. The note keeps its number.") : moved ? "They are Durban stock again and come off the balance at " + doc.customer + "." : "They go back into stock on quality hold, and the order counts them as not sent."}</p>{dialog}
           <Notice>{err}</Notice>
           {mode === "return" ? <div className="max-h-56 space-y-1 overflow-auto">{here.map((u) => <label key={u.id} className="flex min-h-[36px] items-center gap-2 text-sm"><input type="checkbox" checked={pick.includes(u.id)} onChange={(e) => setPick(e.target.checked ? [...pick, u.id] : pick.filter((x) => x !== u.id))} /><span className="font-mono font-semibold">{u.label}</span><span>{u.productCode}, {fmtM(u.metres)}</span></label>)}</div> : null}
           <Field label="Why?"><input className={inputCls} value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} /></Field>
-          <div className="flex gap-2"><Btn kind={mode === "cancel" ? "danger" : "primary"} type="button" className="min-h-[44px]" disabled={busy} onClick={go}>{busy ? "Saving..." : mode === "cancel" ? "Cancel the note" : "Book as returned"}</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => setMode("")}>Leave it</Btn></div>
+          <div className="flex gap-2"><Btn kind={mode === "cancel" ? "danger" : "primary"} type="button" className="min-h-[44px]" disabled={busy} onClick={go}>{busy ? "Saving..." : mode === "cancel" ? "Cancel the note" : moved ? "Book them back" : "Book as returned"}</Btn><Btn kind="plain" type="button" className="min-h-[44px]" onClick={() => setMode("")}>Leave it</Btn></div>
         </div>
       )}
     </div>
@@ -83,6 +96,10 @@ function NewNote() {
   const [customer, setCustomer] = useState(""); const [load, setLoad] = useState<Unit[]>([]); const [mixed, setMixed] = useState(false);
   const [courier, setCourier] = useState(""); const [waybill, setWaybill] = useState(""); const [note, setNote] = useState("");
   const [scan, setScan] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Unit | null>(null);
+  const [to, setTo] = useState(""); // "" = to a customer, otherwise the key of another stock place
+  const places = useLoad<PlacesData>(() => axApi("/places"), []);
+  const others = (places.data?.places || []).filter((p) => p.mode === "quantity" && p.active);
+  const toName = others.find((p) => p.key === to)?.name || "";
   const scanRef = useRef<HTMLInputElement>(null); const [made, setMade] = useState<Doc | null>(null); const [pq, setPq] = useState("");
   const avail = useLoad<Unit[]>(() => axApi("/units?limit=500"), []);
   const sum = useLoad<{ byProduct: { code: string; price: number | null }[] }>(() => axApi("/finished/summary"), []);
@@ -98,9 +115,9 @@ function NewNote() {
     if (u.parentId) { setErr(u.label + " is inside a box. Scan the box instead."); return; }
     if (inLoad(u)) { setErr(u.label + " is already on the load."); return; }
     const cust = customer || load[0]?.customer || "";
-    if (cust && u.customer !== cust && !force) { setAsk(u); return; }
+    if (!to && cust && u.customer !== cust && !force) { setAsk(u); return; }
     if (force) setMixed(true);
-    if (!customer) setCustomer(u.customer);
+    if (!customer && !to) setCustomer(u.customer);
     setErr(""); setLoad((l) => [...l, u]);
   };
   const doScan = async () => {
@@ -115,10 +132,10 @@ function NewNote() {
   const create = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await axApi<{ id: number }>("/dispatch", send("POST", { unitIds: load.map((u) => u.id), courier, waybill, note, mixed }));
+      const r = await axApi<{ id: number }>("/dispatch", send("POST", { unitIds: load.map((u) => u.id), courier, waybill, note, mixed, to: to || undefined }));
       const d = await axApi<Doc>("/dispatch/" + r.id);
-      setMade(d); setLoad([]); setMixed(false); setCustomer(""); setCourier(""); setWaybill(""); setNote(""); avail.reload(); past.reload(); sum.reload();
-      if (!printDeliveryNote(d)) setErr("The delivery note was saved but did not print (a pop-up was blocked). Press Print delivery note.");
+      setMade(d); setLoad([]); setMixed(false); setCustomer(""); setTo(""); setCourier(""); setWaybill(""); setNote(""); avail.reload(); past.reload(); sum.reload();
+      if (!printDeliveryNote(d)) setErr("The " + noteName(d.kind).toLowerCase() + " was saved but did not print (a pop-up was blocked). Press the print button.");
     } catch (e: any) { setErr(e.message || "Could not create the delivery note"); } finally { setBusy(false); }
   };
   const reprint = async (p: Past, packing = false) => { try { const d = await axApi<Doc>("/dispatch/" + p.id); if (!(packing ? printPackingList(d) : printDeliveryNote(d))) setErr("It did not print (a pop-up was blocked)."); } catch (e: any) { setErr(e.message); } };
@@ -131,18 +148,19 @@ function NewNote() {
       <Notice>{err || avail.err || past.err}</Notice>
       {made ? (
         <div className="mb-3 rounded-lg border-2 border-green-300 bg-green-50 p-3" role="status">
-          <div className="font-semibold text-green-900">Delivery note {made.no} made for {made.customer}.</div>
-          <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printDeliveryNote(made)}>Print delivery note</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
+          <div className="font-semibold text-green-900">{noteName(made.kind)} {made.no} made for {made.customer}.</div>
+          <div className="mt-2 flex flex-wrap gap-2"><Btn className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printDeliveryNote(made)}>{made.kind === "transfer" ? "Print transfer note" : "Print delivery note"}</Btn><Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={() => printPackingList(made)}>Print packing list</Btn><Link href={"/dispatch/" + made.id} className="inline-flex min-h-[44px] pointer-coarse:min-h-12 items-center rounded border border-gray-300 bg-white px-3 text-sm font-medium">Open it</Link></div>
         </div>
       ) : null}
       <div className="mb-6 rounded-2xl p-3" style={{ background: "#f4f6f4" }}>
-        <h2 className="text-2xl font-bold">{customer ? "Customer: " + customer : "Choose a customer or scan a box"}</h2>
-        <p className="mb-3 text-sm text-gray-600">Scan each box as it goes on the truck. {load.length} of {load.length + offer.length} scanned.</p>
+        {others.length ? <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label="Where is it going?">{[{ key: "", name: "To a customer" }, ...others.map((p) => ({ key: p.key, name: "To " + p.name }))].map((o) => <button key={o.key} type="button" aria-pressed={to === o.key} disabled={load.length > 0 && to !== o.key} onClick={() => { setTo(o.key); setCustomer(""); setErr(""); }} className={"min-h-[44px] rounded-md border px-3 text-sm font-semibold disabled:opacity-50 " + (to === o.key ? "border-primary bg-primary text-primary-foreground" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50")}>{o.name}</button>)}</div> : null}
+        <h2 className="text-2xl font-bold">{to ? "Going to " + toName : customer ? "Customer: " + customer : "Choose a customer or scan a box"}</h2>
+        <p className="mb-3 text-sm text-gray-600">{to ? "Scan each box going to " + toName + ". They leave Durban's stock and are added to the balance there." : "Scan each box as it goes on the truck."} {load.length} of {load.length + offer.length} scanned.</p>
         <div className="grid gap-3 xl:grid-cols-2">
           <div className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
             <label htmlFor="ds-cust" className="mb-1 block text-xs font-medium text-gray-500">Customer</label>
-            <select id="ds-cust" className={inputCls + " mb-3 h-12 text-base"} value={customer} disabled={load.length > 0} onChange={(e) => setCustomer(e.target.value)}>
-              <option value="">Choose a customer (or scan a label)</option>{customers.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
+            <select id="ds-cust" className={inputCls + " mb-3 h-12 text-base"} value={customer} disabled={load.length > 0 && !to} onChange={(e) => setCustomer(e.target.value)}>
+              <option value="">{to ? "All customers" : "Choose a customer (or scan a label)"}</option>{customers.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
             </select>
             <div className="mb-1 flex items-center justify-between"><span className="text-xs font-medium text-gray-500">Boxes and pieces</span>{offer.length ? <Btn kind="plain" onClick={() => offer.forEach((u) => add(u))}>Scan all {offer.length}</Btn> : null}</div>
             {!avail.data ? <p className="text-sm text-gray-500">Loading...</p> : null}
@@ -168,7 +186,7 @@ function NewNote() {
             <div className="flex gap-2"><input id="ds-scan" ref={scanRef} aria-label="Scan or type a label" className={inputCls + " h-14 text-lg"} placeholder="Scan or type a label, e.g. AX-000123" value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void doScan(); }} /><Big kind="primary" className="min-h-[56px]" onClick={() => void doScan()}>Add</Big></div>
             <div className="grid grid-cols-2 gap-3">
               <ActionTile icon={ScanLine} title="Scan box" sub="Scan or type a label" onClick={() => scanRef.current?.focus()} />
-              <ActionTile tone="green" icon={FileText} title={busy ? "Making the note..." : "Print delivery note"} disabled={busy || !load.length} onClick={create} />
+              <ActionTile tone="green" icon={FileText} title={busy ? "Making the note..." : to ? "Print transfer note" : "Print delivery note"} disabled={busy || !load.length} onClick={create} />
             </div>
           </div>
         </div>
@@ -176,8 +194,8 @@ function NewNote() {
 
       <h2 className="mb-2 text-xl font-display font-semibold">Past delivery notes</h2>
       <div className="mb-2 max-w-sm"><label className="sr-only" htmlFor="ds-pq">Search delivery notes</label><input id="ds-pq" className={inputCls + " h-10"} placeholder="Search number, customer, waybill" value={pq} onChange={(e) => setPq(e.target.value)} /></div>
-      <Table head={["Note", "Customer", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
-        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link>{p.cancelled ? <span className="ml-2 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">cancelled</span> : null}</td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2">{p.cancelled ? null : <span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span>}</td></tr>)}
+      <Table head={["Note", "Customer or place", "Date", "Items", "Metres", "Courier", ""]} empty={past.data ? "No delivery notes yet." : "Loading..."}>
+        {pastRows.map((p) => <tr key={p.id} className="border-t border-gray-100"><td className="p-2"><Link href={"/dispatch/" + p.id} className="font-semibold text-primary underline">{p.no}</Link>{p.kind === "transfer" ? <span className="ml-2 rounded bg-blue-100 px-1 text-xs text-blue-900">transfer</span> : null}{p.cancelled ? <span className="ml-2 rounded bg-red-100 px-1 text-xs font-semibold text-red-800">cancelled</span> : null}</td><td className="p-2">{p.customer}</td><td className="p-2">{fmtDateTime(p.createdAt)}</td><td className="p-2">{fmtNum(p.units)}</td><td className="p-2">{fmtM(p.metres)}</td><td className="p-2">{[p.courier, p.waybill].filter(Boolean).join(" ")}</td><td className="p-2">{p.cancelled ? null : <span className="flex gap-1"><Btn kind="plain" onClick={() => reprint(p)}>Reprint note</Btn><Btn kind="plain" onClick={() => reprint(p, true)}>Packing list</Btn></span>}</td></tr>)}
       </Table>
       {ask ? (
         <Dialog title="Different customer" onClose={() => setAsk(null)}>

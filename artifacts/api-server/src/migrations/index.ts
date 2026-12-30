@@ -48,6 +48,8 @@ import m0050 from "../../migrations/0050_antex_undo.sql";
 import m0051 from "../../migrations/0051_antex_tablet.sql";
 import m0052 from "../../migrations/0052_antex_minute_rate.sql";
 import m0053 from "../../migrations/0053_antex_targets.sql";
+import m0054 from "../../migrations/0054_antex_sent.sql";
+import m0055 from "../../migrations/0055_antex_places.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -110,4 +112,6 @@ export const MIGRATIONS: Migration[] = [
   { id: "0051_antex_tablet", sql: m0051 },
   { id: "0052_antex_minute_rate", sql: m0052 },
   { id: "0053_antex_targets", sql: m0053 },
+  { id: "0054_antex_sent", sql: m0054 },
+  { id: "0055_antex_places", sql: m0055 },
 ];

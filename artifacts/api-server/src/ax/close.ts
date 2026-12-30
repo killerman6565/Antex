@@ -13,7 +13,7 @@ export async function refreshClosed(q: Q, orderIds: (number | null | undefined)[
   if (!ids.length) return;
   const tol = closeShortPct(await settings());
   const rows = await q(`SELECT l.order_id, l.qty::float AS qty, l.closed_short_at IS NOT NULL AS short,
-      coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status = 'dispatched'), 0)::float AS sent
+      coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.line_id = l.id), 0)::float AS sent
     FROM ax_order_lines l WHERE l.order_id = ANY($1::int[]) AND NOT l.cancelled`, [ids]);
   for (const id of ids) {
     const mine = rows.filter((r: any) => r.order_id === id);

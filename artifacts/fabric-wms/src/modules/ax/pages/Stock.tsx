@@ -9,16 +9,17 @@ import Count from "../packing/Count";
 import type { Unit } from "../types";
 
 type CustRow = { customer: string; boxes: number; loose: number; units: number; metres: number | null; value: number | null; unpricedM: number | null; oldest: string | null };
-type ProdRow = { code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
-type Summary = { slowDays: number; byCustomer: CustRow[]; byProduct: ProdRow[]; totals: { boxes: number; units: number; metres: number; value: number; belowMin: number; slow: number } };
+type ProdRow = { away?: Record<string, number>; code: string; name: string; onHandM: number | null; freeM: number | null; allocatedM: number | null; units: number; price: number | null; min: number | null; max: number | null; state: string; ageDays: number; slow: boolean };
+type PlaceRow = { key: string; name: string; metres: number; value: number | null; unpricedM: number; below: number };
+type Summary = { places: PlaceRow[]; slowDays: number; byCustomer: CustRow[]; byProduct: ProdRow[]; totals: { boxes: number; units: number; metres: number; value: number; belowMin: number; slow: number } };
 
 type CoverRow = { code: string; name: string; kind: string; onHand: number; coverDays: number | null; state: string };
 const COVER_CHIP: Record<string, [string, string]> = { ok: ["OK", "bg-green-100 text-green-800"], on_order: ["OK", "bg-green-100 text-green-800"], no_use: ["No use", "bg-gray-100 text-gray-600"], soon: ["Order soon", "bg-amber-100 text-amber-800"], order_now: ["Low", "bg-red-100 text-red-800"], out: ["Low", "bg-red-100 text-red-800"] };
 const card = "rounded-xl border border-gray-200 bg-white p-4 shadow-sm";
 const th = "p-2 text-xs font-semibold text-gray-500";
 
-const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Dispatched" };
-const STATUS_CLS: Record<string, string> = { stock: "bg-green-100 text-green-800", allocated: "bg-blue-100 text-blue-800", dispatched: "bg-gray-200 text-gray-700" };
+const STATUS_WORD: Record<string, string> = { stock: "In stock", allocated: "Allocated", dispatched: "Dispatched", transferred: "Sent to another place" };
+const STATUS_CLS: Record<string, string> = { stock: "bg-green-100 text-green-800", allocated: "bg-blue-100 text-blue-800", dispatched: "bg-gray-200 text-gray-700", transferred: "bg-blue-100 text-blue-800" };
 const ageDays = (u: Unit) => Math.floor((Date.now() - new Date(u.packedAt).getTime()) / 86400000);
 const clickRow = "cursor-pointer hover:bg-gray-50";
 
@@ -47,9 +48,9 @@ export default function Stock(_p: any) {
 
   const deptName = lookups?.departments.find((d) => d.key === dept)?.name;
   // units carry no department, so the department is taken from the packing location ("Weaving packing")
-  const rows = (list.data || []).filter((u) => (!loc || u.location === loc) && (!deptName || u.location.startsWith(deptName)) && (!customer || u.customer === customer) && (!product || u.productCode === product) && (!slowOnly || (u.status !== "dispatched" && ageDays(u) >= slowDays)));
+  const rows = (list.data || []).filter((u) => (!loc || u.location === loc) && (!deptName || u.location.startsWith(deptName)) && (!customer || u.customer === customer) && (!product || u.productCode === product) && (!slowOnly || (u.status !== "dispatched" && u.status !== "transferred" && ageDays(u) >= slowDays)));
   const shown = { n: rows.length, m: rows.reduce((s, u) => s + u.metres, 0), v: rows.reduce((s, u) => s + (valueOf(u) || 0), 0) };
-  const byLoc = useMemo(() => { const m = new Map<string, { n: number; m: number; v: number }>(); for (const u of list.data || []) { if (u.status === "dispatched") continue; const k = u.location || "No location"; const r = m.get(k) || { n: 0, m: 0, v: 0 }; r.n++; r.m += u.metres; r.v += valueOf(u) || 0; m.set(k, r); } return [...m.entries()].sort((a, b) => b[1].m - a[1].m); }, [list.data, price]); // eslint-disable-line react-hooks/exhaustive-deps
+  const byLoc = useMemo(() => { const m = new Map<string, { n: number; m: number; v: number }>(); for (const u of list.data || []) { if (u.status === "dispatched" || u.status === "transferred") continue; const k = u.location || "No location"; const r = m.get(k) || { n: 0, m: 0, v: 0 }; r.n++; r.m += u.metres; r.v += valueOf(u) || 0; m.set(k, r); } return [...m.entries()].sort((a, b) => b[1].m - a[1].m); }, [list.data, price]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doScan = async () => {
     const code = scan.trim(); if (!code) return; setScan(""); setScanMsg("");
@@ -72,7 +73,7 @@ export default function Stock(_p: any) {
 
   return (
     <div>
-      <PageHead title="Finished stock" sub="Everything packed and labelled that has not left the factory.">
+      <PageHead title="Finished stock" sub="Everything packed and labelled that no customer has had yet, in Durban and at any other stock place.">
         <Btn kind="plain" className="min-h-[44px] pointer-coarse:min-h-12" onClick={reloadAll}>Refresh</Btn>
       </PageHead>
       <Notice>{sum.err || list.err || cover.err}</Notice>
@@ -80,13 +81,14 @@ export default function Stock(_p: any) {
       <div className="mb-5 grid gap-4 lg:grid-cols-2">
         <section className={card}>
           <h2 className="flex items-center gap-2 text-lg font-bold"><Package size={20} />Finished goods by customer</h2>
-          <p className="mb-2 text-xs text-gray-500">Boxes and pieces in the store now</p>
+          <p className="mb-2 text-xs text-gray-500">{sum.data?.places.length ? "Boxes and pieces in Durban by customer, then what each other place holds" : "Boxes and pieces in the store now"}</p>
           <table className="w-full text-sm">
             <thead><tr className="border-b-2 border-gray-200 text-left"><th className={th}>Customer</th><th className={th + " text-right"}>Boxes</th><th className={th + " text-right"}>Metres</th><th className={th + " text-right"}>Value</th></tr></thead>
             <tbody>
               {(sum.data?.byCustomer || []).map((c) => <tr key={c.customer} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setCustomer, c.customer)}><td className="p-2 font-semibold">{c.customer}</td><td className="p-2 text-right">{fmtNum(c.boxes)}</td><td className="p-2 text-right">{fmtM(c.metres)}</td><td className="p-2 text-right">{fmtRand(c.value)}</td></tr>)}
               {sum.data && !sum.data.byCustomer.length ? <tr><td className="p-2 text-gray-500" colSpan={4}>No finished stock.</td></tr> : null}
-              {t ? <tr className="border-t-2 border-gray-200 font-bold"><td className="p-2">Total</td><td className="p-2 text-right">{fmtNum(t.boxes)}</td><td className="p-2 text-right">{fmtM(t.metres)}</td><td className="p-2 text-right">{fmtRand(t.value)}</td></tr> : null}
+              {(sum.data?.places || []).filter((w) => w.metres !== 0).map((w) => <tr key={w.key} className="border-t border-gray-100 bg-blue-50/50"><td className="p-2 font-semibold">{w.name}{w.below ? <span className="ml-2 rounded bg-red-100 px-1 text-xs text-red-800">below nothing on {w.below}</span> : null}</td><td className="p-2 text-right text-gray-400">by quantity</td><td className="p-2 text-right">{fmtM(w.metres)}</td><td className="p-2 text-right">{fmtRand(w.value)}</td></tr>)}
+              {t ? <tr className="border-t-2 border-gray-200 font-bold"><td className="p-2">Total</td><td className="p-2 text-right">{fmtNum(t.boxes)}</td><td className="p-2 text-right">{fmtM(t.metres + (sum.data?.places || []).reduce((a, w) => a + w.metres, 0))}</td><td className="p-2 text-right">{fmtRand(t.value === null || t.value === undefined ? null : t.value + (sum.data?.places || []).reduce((a, w) => a + (w.value || 0), 0))}</td></tr> : null}
             </tbody>
           </table>
         </section>
@@ -125,8 +127,8 @@ export default function Stock(_p: any) {
             {(sum.data?.byCustomer || []).map((c) => <tr key={c.customer} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setCustomer, c.customer)}><td className="p-2 font-medium">{c.customer}</td><td className="p-2">{c.boxes}</td><td className="p-2">{c.units}</td><td className="p-2">{fmtM(c.metres)}</td><td className="p-2">{fmtRand(c.value)}{c.unpricedM ? <span className="ml-1 text-xs text-amber-700">({fmtM(c.unpricedM)} has no price)</span> : null}</td><td className="p-2">{fmtDateTime(c.oldest)}</td></tr>)}
           </Table>
         ) : view === "product" ? (
-          <Table head={["Product", "On hand", "Free", "Allocated", "Pieces", "Level", "Age"]} empty="No finished stock.">
-            {(sum.data?.byProduct || []).map((p) => <tr key={p.code} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setProduct, p.code)}><td className="p-2"><div className="font-medium">{p.code}</div><div className="max-w-xs truncate text-xs text-gray-500">{p.name}</div></td><td className="p-2">{fmtM(p.onHandM)}</td><td className="p-2">{fmtM(p.freeM)}</td><td className="p-2">{fmtM(p.allocatedM)}</td><td className="p-2">{p.units}</td><td className="p-2">{p.state === "below_min" ? <span className="font-medium text-red-700">Below minimum ({fmtM(p.min)})</span> : p.state === "above_max" ? <span className="text-amber-700">Above maximum</span> : p.min || p.max ? "Within levels" : ""}</td><td className="p-2">{p.slow ? <span className="font-medium text-amber-700">Slow: {p.ageDays} days</span> : p.ageDays + " days"}</td></tr>)}
+          <Table head={["Product", (sum.data?.places || []).length ? "Durban" : "On hand", "Free", "Allocated", ...(sum.data?.places || []).map((w) => w.name), "Pieces", "Level", "Age"]} empty="No finished stock.">
+            {(sum.data?.byProduct || []).map((p) => <tr key={p.code} className={"border-t border-gray-100 " + clickRow} onClick={() => pick(setProduct, p.code)}><td className="p-2"><div className="font-medium">{p.code}</div><div className="max-w-xs truncate text-xs text-gray-500">{p.name}</div></td><td className="p-2">{fmtM(p.onHandM)}</td><td className="p-2">{fmtM(p.freeM)}</td><td className="p-2">{fmtM(p.allocatedM)}</td>{(sum.data?.places || []).map((w) => <td key={w.key} className={"p-2 " + ((p.away?.[w.key] || 0) < 0 ? "font-semibold text-red-700" : "")}>{p.away?.[w.key] ? fmtM(p.away[w.key]) : ""}</td>)}<td className="p-2">{p.units}</td><td className="p-2">{p.state === "below_min" ? <span className="font-medium text-red-700">Below minimum ({fmtM(p.min)})</span> : p.state === "above_max" ? <span className="text-amber-700">Above maximum</span> : p.min || p.max ? "Within levels" : ""}</td><td className="p-2">{p.slow ? <span className="font-medium text-amber-700">Slow: {p.ageDays} days</span> : p.ageDays + " days"}</td></tr>)}
           </Table>
         ) : (
           <Table head={["Location", "Items", "Metres", "Value"]} empty="No finished stock.">
@@ -144,7 +146,7 @@ export default function Stock(_p: any) {
         </div>
         <div className="mb-2 flex flex-wrap items-end gap-2">
           <div className="min-w-[200px] flex-1 sm:max-w-xs"><label className="mb-0.5 block text-xs text-gray-500" htmlFor="st-q">Search</label><input id="st-q" className={inputCls + " h-10"} placeholder="Label, product, customer, order" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"]]} />
+          <Sel id="st-status" label="Status" value={status} onChange={setStatus} options={[["", "In stock and allocated"], ["stock", "In stock (free)"], ["allocated", "Allocated"], ["dispatched", "Dispatched"], ["transferred", "Sent to another place"]]} />
           <Sel id="st-dept" label="Department" value={dept} onChange={setDept} options={[["", "All"], ...(lookups?.departments || []).map((d) => [d.key, d.name] as [string, string])]} />
           <Sel id="st-loc" label="Location" value={loc} onChange={setLoc} options={[["", "All"], ...locations.map((l) => [l, l] as [string, string])]} />
           <label className="flex min-h-[44px] pointer-coarse:min-h-12 items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={slowOnly} onChange={(e) => setSlowOnly(e.target.checked)} />Older than {slowDays} days</label>
@@ -154,7 +156,7 @@ export default function Stock(_p: any) {
         <div className="mb-2 text-sm text-gray-600">{list.data ? `${fmtNum(shown.n)} items, ${fmtM(shown.m)}, ${fmtRand(shown.v)}` : "Loading..."}</div>
         <Table head={["Label", "Product", "Customer and order", "Metres", "Packed as", "Location", "Status", "Age", "Value"]} empty={list.data ? "Nothing matches. Clear a filter or change the search." : "Loading..."}>
           {rows.map((u) => {
-            const age = ageDays(u); const slow = u.status !== "dispatched" && age >= slowDays; const v = valueOf(u);
+            const age = ageDays(u); const slow = u.status !== "dispatched" && u.status !== "transferred" && age >= slowDays; const v = valueOf(u);
             return (
               <tr key={u.id} className="border-t border-gray-100">
                 <td className="p-2"><button type="button" className="min-h-[36px] font-mono font-semibold text-primary underline" onClick={() => setOpen(u)}>{u.label}</button>{u.kind === "box" ? <span className="ml-1 rounded bg-gray-100 px-1 text-xs">Box</span> : null}</td>
@@ -194,7 +196,7 @@ function UnitDialog({ unit, locations, size, onClose, onChanged }: { unit: Unit;
   const chooseOrder = async (o: OrderLite) => { try { const d = await axApi<{ lines: OrderLine[] }>("/orders/" + o.id); setLines({ o, lines: d.lines.filter((l) => !l.cancelled && (sub || l.productCode === unit.productCode)) }); } catch (e: any) { setErr(e.message); } };
   const print = () => { setErr(printUnitLabels([{ ...unit, children: kids || [] } as LabelUnit], size) ? "" : "The label did not print (a pop-up was blocked or the sticker size was not confirmed)."); };
   const row = (k: string, v: string) => <div className="flex justify-between gap-3 border-b border-gray-100 py-1 text-sm"><dt className="text-gray-500">{k}</dt><dd className="text-right font-medium">{v}</dd></div>;
-  const closed = unit.status === "dispatched";
+  const closed = unit.status === "dispatched" || unit.status === "transferred";
   const b = "min-h-[48px] rounded-lg border-2 border-gray-300 bg-white px-4 font-semibold hover:bg-gray-50 disabled:opacity-50";
 
   return (

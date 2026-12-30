@@ -3637,3 +3637,75 @@ CREATE TABLE IF NOT EXISTS ax_targets (
   UNIQUE (kind, scope, scope_key, from_day)
 );
 INSERT INTO schema_migrations (id) VALUES ('0053_antex_targets') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0054_antex_sent =====
+-- Goods sent, in one place. Every delivery note has lines (what, how much, for which order line), whether the packs were
+-- scanned or the quantity was typed from the agent's own note.
+ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS kind      TEXT NOT NULL DEFAULT 'customer';   -- customer | transfer | agent
+ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS warehouse TEXT NOT NULL DEFAULT 'durban';     -- where the goods left from
+ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS their_ref TEXT NOT NULL DEFAULT '';           -- the agent's own note number
+ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS left_on   DATE;                               -- the day the goods left, when that is not the day it was typed
+
+CREATE TABLE IF NOT EXISTS ax_dispatch_lines (
+  id           SERIAL PRIMARY KEY,
+  dispatch_id  INTEGER NOT NULL REFERENCES ax_dispatches(id) ON DELETE CASCADE,
+  order_id     INTEGER,
+  line_id      INTEGER,
+  product_code TEXT NOT NULL,
+  product_name TEXT NOT NULL DEFAULT '',
+  qty          NUMERIC NOT NULL,
+  unit         TEXT NOT NULL DEFAULT 'm',
+  packs        INTEGER
+);
+CREATE INDEX IF NOT EXISTS ax_dispatch_lines_note_idx  ON ax_dispatch_lines (dispatch_id);
+CREATE INDEX IF NOT EXISTS ax_dispatch_lines_order_idx ON ax_dispatch_lines (order_id, line_id);
+
+-- notes made before this change
+INSERT INTO ax_dispatch_lines (dispatch_id, order_id, line_id, product_code, product_name, qty, unit, packs)
+SELECT u.dispatch_id, u.order_id, u.line_id, u.product_code, max(u.product_name), coalesce(sum(u.metres), 0), 'm', count(*)
+  FROM ax_units u
+ WHERE u.status = 'dispatched' AND u.kind = 'unit' AND EXISTS (SELECT 1 FROM ax_dispatches d WHERE d.id = u.dispatch_id)
+   AND NOT EXISTS (SELECT 1 FROM ax_dispatch_lines x WHERE x.dispatch_id = u.dispatch_id)
+ GROUP BY u.dispatch_id, u.order_id, u.line_id, u.product_code;
+
+-- What has reached customers, for each order line. A transfer between our own stock places is not a sale.
+CREATE OR REPLACE VIEW ax_line_sent AS
+SELECT l.order_id, l.line_id, sum(l.qty) AS qty,
+       min(coalesce((d.left_on + time '12:00') AT TIME ZONE 'Africa/Johannesburg', d.created_at)) AS first_at,
+       max(coalesce((d.left_on + time '12:00') AT TIME ZONE 'Africa/Johannesburg', d.created_at)) AS last_at
+  FROM ax_dispatch_lines l JOIN ax_dispatches d ON d.id = l.dispatch_id
+ WHERE d.cancelled_at IS NULL AND d.kind <> 'transfer'
+ GROUP BY l.order_id, l.line_id;
+INSERT INTO schema_migrations (id) VALUES ('0054_antex_sent') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0055_antex_places =====
+-- Stock places. Durban is kept by scanning every box (ax_units). A place run by someone else, such as the agent in
+-- Cape Town, is kept by quantity: a list of moves (plus is in, minus is out) for each product.
+CREATE TABLE IF NOT EXISTS ax_warehouses (
+  key    TEXT PRIMARY KEY,
+  name   TEXT NOT NULL,
+  mode   TEXT NOT NULL DEFAULT 'quantity',      -- scan | quantity
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  sort   INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO ax_warehouses (key, name, mode, sort) VALUES ('durban', 'Durban', 'scan', 0), ('capetown', 'Cape Town', 'quantity', 1) ON CONFLICT (key) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ax_stock_moves (
+  id           SERIAL PRIMARY KEY,
+  warehouse    TEXT NOT NULL REFERENCES ax_warehouses(key),
+  product_code TEXT NOT NULL,
+  qty          NUMERIC NOT NULL,
+  unit         TEXT NOT NULL DEFAULT 'm',
+  kind         TEXT NOT NULL,                   -- transfer_in | despatch | return | count | cancel
+  dispatch_id  INTEGER,
+  day          DATE NOT NULL,
+  reason       TEXT NOT NULL DEFAULT '',
+  who          TEXT NOT NULL DEFAULT '',
+  at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ax_stock_moves_stock_idx ON ax_stock_moves (warehouse, product_code);
+CREATE INDEX IF NOT EXISTS ax_stock_moves_note_idx ON ax_stock_moves (dispatch_id);
+
+ALTER TABLE ax_dispatches ADD COLUMN IF NOT EXISTS to_warehouse TEXT NOT NULL DEFAULT '';       -- where a transfer note took the goods
+CREATE UNIQUE INDEX IF NOT EXISTS ax_dispatches_their_ref_idx ON ax_dispatches (warehouse, upper(their_ref)) WHERE their_ref <> '' AND cancelled_at IS NULL;
+INSERT INTO schema_migrations (id) VALUES ('0055_antex_places') ON CONFLICT (id) DO NOTHING;

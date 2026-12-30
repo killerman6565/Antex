@@ -98,7 +98,7 @@ router.get("/holds", view, async (req, res) => {
 async function placeHold(t: Target, reason: string, who: string, q: Q) {
   if (t.kind === "lot") await q("SELECT 1 FROM ax_mat_lots WHERE id = $1 FOR UPDATE", [t.id]);
   if (await activeHold(t.kind, t.id, q)) throw Object.assign(new Error(t.label + " is already on hold."), { status: 409 });
-  if (t.kind === "unit") { const u = (await q("SELECT status FROM ax_units WHERE id = $1", [t.id]))[0]; if (u && u.status === "dispatched") throw bad(t.label + " has been dispatched already. Record a complaint or a non-conformance instead."); }
+  if (t.kind === "unit") { const u = (await q("SELECT status FROM ax_units WHERE id = $1", [t.id]))[0]; if (u && ["dispatched", "transferred"].includes(u.status)) throw bad(t.label + (u.status === "transferred" ? " has been sent to another stock place." : " has been dispatched already.") + " Record a complaint or a non-conformance instead."); }
   const h = (await q("INSERT INTO ax_holds (target_kind, target_id, reason, held_by) VALUES ($1,$2,$3,$4) RETURNING id", [t.kind, t.id, reason, who]))[0];
   if (t.kind === "lot") await q("UPDATE ax_mat_lots SET status = 'quarantine' WHERE id = $1 AND status <> 'quarantine'", [t.id]);
   await event("quality", who, t.label + " put on hold: " + reason, { orderId: t.orderId, jobId: t.jobId }, q);
@@ -128,9 +128,9 @@ router.post("/holds/:id/release", plan, async (req, res) => {
       const h = (await q("SELECT * FROM ax_holds WHERE id = $1 FOR UPDATE", [int(req.params.id)]))[0]; if (!h) throw missing("Hold");
       if (h.status !== "held") throw Object.assign(new Error("That hold was already " + h.status + "."), { status: 409 });
       await q("UPDATE ax_holds SET status = $2, released_by = $3, released_at = now(), release_note = $4 WHERE id = $1 OR (parent_hold_id = $1 AND status = 'held')", [h.id, scrap ? "scrapped" : "released", who, note]);
-      if (scrap) await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE status <> 'dispatched' AND id IN (SELECT target_id FROM ax_holds WHERE parent_hold_id = $1 AND target_kind = 'unit')", [h.id, " [scrapped: " + note + "]"]);
+      if (scrap) await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE status NOT IN ('dispatched','transferred') AND id IN (SELECT target_id FROM ax_holds WHERE parent_hold_id = $1 AND target_kind = 'unit')", [h.id, " [scrapped: " + note + "]"]);
       if (h.target_kind === "lot" && !scrap && !(await activeHold("lot", h.target_id, q))) await q("UPDATE ax_mat_lots SET status = CASE WHEN qty > 0.0005 THEN 'in_stock' ELSE 'empty' END WHERE id = $1 AND status = 'quarantine'", [h.target_id]);
-      if (h.target_kind === "unit" && scrap) await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE id = $1 AND status <> 'dispatched'", [h.target_id, " [scrapped: " + note + "]"]);
+      if (h.target_kind === "unit" && scrap) await q("UPDATE ax_units SET status = 'void', note = note || $2 WHERE id = $1 AND status NOT IN ('dispatched','transferred')", [h.target_id, " [scrapped: " + note + "]"]);
       const ids: any = h.target_kind === "order" ? { orderId: h.target_id } : h.target_kind === "job" ? { jobId: h.target_id } : {};
       await event("quality", who, "Hold " + (scrap ? "scrapped" : "released") + " (" + h.target_kind + " " + h.target_id + "): " + note, ids, q);
       return { id: h.id, status: scrap ? "scrapped" : "released" };

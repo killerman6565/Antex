@@ -5,6 +5,8 @@ import { nextDocNo } from "../lib/docNumbers";
 import { targetGrossG, metresFromGross, weightCheck, stockState, saToday } from "@workspace/production-calc/antex";
 import { heldAmong, activeHold, assertNotHeld } from "./holds";
 import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, type Q } from "./util";
+import { writeDispatchLines } from "./sent";
+import { addMove, allPlaces, balances, quantityPlace, reverseNote } from "./places";
 import { refreshClosed } from "./close";
 
 // Packing and finished stock. The packer picks a line, says how it is packed, the scale checks the weight against metres x grams per metre + packaging, and one label is printed
@@ -95,7 +97,7 @@ router.post("/packing/box", pack, async (req, res) => {
     if (!ids.length) throw bad("Choose the units that go in the box.");
     const kids = await query("SELECT * FROM ax_units WHERE id = ANY($1::int[])", [ids]);
     if (kids.length !== ids.length) throw bad("One of those units is not on the list.");
-    if (kids.some((k: any) => k.kind !== "unit" || k.parent_id || ["void", "dispatched"].includes(k.status))) throw bad("A unit is already in a box, dispatched or voided.");
+    if (kids.some((k: any) => k.kind !== "unit" || k.parent_id || ["void", "dispatched", "transferred"].includes(k.status))) throw bad("A unit is already in a box, dispatched, sent to another stock place or voided.");
     const same = new Set(kids.map((k: any) => k.product_code)).size === 1; const orders = new Set(kids.map((k: any) => k.order_id));
     const pk = (await query("SELECT * FROM ax_packaging WHERE key = $1 AND can_hold", [text(b.packaging, 30)]))[0]; if (!pk) throw bad("Choose a box type.");
     const gross = num(b.grossG); const net = kids.reduce((s: number, k: any) => s + Number(k.net_g || 0), 0);
@@ -120,7 +122,7 @@ router.get("/units", view, async (req, res) => {
     const where: string[] = ["u.status <> 'void'"]; const v: unknown[] = [];
     const add = (cond: string, val: unknown) => { v.push(val); where.push(cond.replace("?", "$" + v.length)); };
     if (text(req.query.q)) add("(u.label ILIKE ? OR u.product_code ILIKE ? OR u.product_name ILIKE ? OR u.customer ILIKE ? OR u.order_no ILIKE ?)".replace(/\?/g, "$" + (v.length + 1)), "%" + text(req.query.q, 60).replace(/[%_]/g, "") + "%");
-    if (text(req.query.status)) add("u.status = ?", text(req.query.status, 12)); else where.push("u.status <> 'dispatched'");
+    if (text(req.query.status)) add("u.status = ?", text(req.query.status, 12)); else where.push("u.status NOT IN ('dispatched','transferred')");
     if (text(req.query.customer)) add("u.customer = ?", text(req.query.customer, 120)); if (text(req.query.product)) add("u.product_code = ?", text(req.query.product, 60));
     if (text(req.query.order)) add("u.order_no = ?", text(req.query.order, 30)); if (text(req.query.location)) add("u.location = ?", text(req.query.location, 60));
     if (text(req.query.kind)) add("u.kind = ?", text(req.query.kind, 6)); else if (text(req.query.top) !== "0") where.push("u.parent_id IS NULL");
@@ -141,7 +143,7 @@ router.get("/units/scan/:label", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 router.post("/units/:id/move", stock, async (req, res) => {
-  try { const loc = text(req.body && req.body.location, 60); if (!loc) throw bad("Choose a location."); const u = await query("UPDATE ax_units SET location = $2 WHERE (id = $1 OR parent_id = $1) AND status <> 'dispatched' RETURNING id", [int(req.params.id), loc]); if (!u.length) throw missing("Unit"); res.json({ ok: true }); } catch (e) { fail(res, e); }
+  try { const loc = text(req.body && req.body.location, 60); if (!loc) throw bad("Choose a location."); const u = await query("UPDATE ax_units SET location = $2 WHERE (id = $1 OR parent_id = $1) AND status NOT IN ('dispatched','transferred') RETURNING id", [int(req.params.id), loc]); if (!u.length) throw missing("Unit"); res.json({ ok: true }); } catch (e) { fail(res, e); }
 });
 // What happened to a voided pack decides where its metres go: wrong label and unpacked are ready to pack again, scrapped is booked as a packing reject.
 const OUTCOMES: Record<string, string> = { wrong_label: "wrong label", unpacked: "unpacked", scrapped: "scrapped" };
@@ -151,6 +153,7 @@ router.post("/units/:id/void", stock, async (req, res) => {
     const outcome = text(req.body && req.body.outcome, 12); if (!OUTCOMES[outcome]) throw bad("Say what happened to it: wrong label, unpacked or scrapped.");
     const u = (await query("SELECT * FROM ax_units WHERE id = $1", [int(req.params.id)]))[0]; if (!u) throw missing("Unit");
     if (u.status === "dispatched") throw bad("It has been despatched. Cancel the delivery note or book goods returned.");
+    if (u.status === "transferred") throw bad("It has been sent to another stock place. Cancel the transfer note or bring it back first.");
     if (u.status === "void") throw bad("It has already been voided.");
     const who = actor(req);
     await withTx(async (q: Q) => {
@@ -208,18 +211,29 @@ router.get("/finished/summary", view, async (_req, res) => {
       sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'allocated')::float AS "allocatedM", count(*) FILTER (WHERE u.kind = 'unit')::int AS units, min(u.packed_at) AS oldest, max(u.packed_at) AS newest, max(p.min_stock_m)::float AS min, max(p.max_stock_m)::float AS max, max(p.price_per_m)::float AS price
       FROM ax_units u LEFT JOIN ax_products p ON p.code = u.product_code WHERE u.status IN ('stock','allocated') GROUP BY u.product_code ORDER BY "onHandM" DESC`);
     const lastOut = new Map((await query("SELECT product_code, max(d.created_at) AS at FROM ax_units u JOIN ax_dispatches d ON d.id = u.dispatch_id GROUP BY product_code")).map((r: any) => [r.product_code, r.at]));
+    // other stock places (kept by quantity) count too: moving goods there must not change the total or its value
+    const [placeList, away] = await Promise.all([allPlaces(), balances()]);
     const today = saToday();
     const prod = byProduct.map((p: any) => { const ref = lastOut.get(p.code) || p.newest; const age = ref ? Math.floor((Date.now() - new Date(ref).getTime()) / 86400000) : 0; return { ...p, state: stockState(Number(p.freeM || 0), p.min, p.max), ageDays: age, slow: age >= slow && Number(p.freeM || 0) > 0 }; });
     // make-to-stock products with a minimum that have nothing on hand do not appear above, so add them
     const missing0 = await query("SELECT code, name, min_stock_m::float AS min, max_stock_m::float AS max FROM ax_products WHERE make_to_stock AND min_stock_m > 0 AND code <> ALL($1::text[])", [prod.map((p: any) => p.code)]);
     for (const m of missing0) prod.push({ code: m.code, name: m.name, onHandM: 0, freeM: 0, allocatedM: 0, units: 0, oldest: null, newest: null, min: m.min, max: m.max, price: null, state: "below_min", ageDays: 0, slow: false });
-    res.json({ today, slowDays: slow, byCustomer, byProduct: prod, totals: { boxes: byCustomer.reduce((s: number, c: any) => s + c.boxes, 0), units: byCustomer.reduce((s: number, c: any) => s + c.units, 0), metres: r1(byCustomer.reduce((s: number, c: any) => s + (c.metres || 0), 0)), value: Math.round(byCustomer.reduce((s: number, c: any) => s + (c.value || 0), 0)), belowMin: prod.filter((p: any) => p.state === "below_min").length, slow: prod.filter((p: any) => p.slow).length } });
+    for (const a of away) if (!prod.some((p: any) => p.code === a.productCode)) prod.push({ code: a.productCode, name: a.productName, onHandM: 0, freeM: 0, allocatedM: 0, units: 0, oldest: null, newest: null, min: null, max: null, price: a.price, state: "ok", ageDays: 0, slow: false });
+    for (const p of prod) p.away = Object.fromEntries(away.filter((a) => a.productCode === p.code && a.unit === "m").map((a) => [a.warehouse, a.qty]));
+    const others = placeList.filter((w) => w.mode === "quantity" && (w.active || away.some((a) => a.warehouse === w.key))).map((w) => {
+      const mine = away.filter((a) => a.warehouse === w.key && a.unit === "m");
+      return { key: w.key, name: w.name, metres: r1(mine.reduce((s, a) => s + a.qty, 0)), value: Math.round(mine.reduce((s, a) => s + a.qty * (a.price || 0), 0)), unpricedM: r1(mine.reduce((s, a) => s + (a.price ? 0 : a.qty), 0)), below: mine.filter((a) => a.qty < 0).length };
+    });
+    res.json({ today, slowDays: slow, places: others, byCustomer, byProduct: prod, totals: { boxes: byCustomer.reduce((s: number, c: any) => s + c.boxes, 0), units: byCustomer.reduce((s: number, c: any) => s + c.units, 0), metres: r1(byCustomer.reduce((s: number, c: any) => s + (c.metres || 0), 0)), value: Math.round(byCustomer.reduce((s: number, c: any) => s + (c.value || 0), 0)), belowMin: prod.filter((p: any) => p.state === "below_min").length, slow: prod.filter((p: any) => p.slow).length } });
   } catch (e) { fail(res, e); }
 });
 
 // ---------------------------------------------------------------- dispatch
 router.get("/dispatch", view, async (req, res) => {
-  try { res.json(await query("SELECT d.id, d.no, d.customer, d.courier, d.waybill, d.mode, d.created_by AS \"createdBy\", d.created_at AS \"createdAt\", d.order_id AS \"orderId\", (SELECT o.no FROM ax_orders o WHERE o.id = d.order_id) AS \"orderNo\", (d.signed_at IS NOT NULL) AS signed, (d.cancelled_at IS NOT NULL) AS cancelled, (SELECT count(*)::int FROM ax_units u WHERE u.dispatch_id = d.id) AS units, (SELECT coalesce(sum(metres),0)::float FROM ax_units u WHERE u.dispatch_id = d.id AND u.kind = 'unit') AS metres FROM ax_dispatches d ORDER BY d.created_at DESC LIMIT $1", [Math.min(300, int(req.query.limit, 60))])); } catch (e) { fail(res, e); }
+  try { res.json(await query(`SELECT d.id, d.no, d.customer, d.courier, d.waybill, d.mode, d.kind, d.their_ref AS "theirRef", d.left_on::text AS "leftOn", d.created_by AS "createdBy", d.created_at AS "createdAt", d.order_id AS "orderId", (SELECT o.no FROM ax_orders o WHERE o.id = d.order_id) AS "orderNo", (d.signed_at IS NOT NULL) AS signed, (d.cancelled_at IS NOT NULL) AS cancelled,
+      (SELECT count(*)::int FROM ax_units u WHERE u.dispatch_id = d.id) AS units,
+      CASE WHEN d.cancelled_at IS NULL THEN (SELECT coalesce(sum(l.qty),0)::float FROM ax_dispatch_lines l WHERE l.dispatch_id = d.id AND l.unit = 'm') ELSE 0 END AS metres
+      FROM ax_dispatches d ORDER BY d.created_at DESC LIMIT $1`, [Math.min(300, int(req.query.limit, 60))])); } catch (e) { fail(res, e); }
 });
 
 // Open orders of a customer with what is packed and waiting to go: the start of "dispatch against an order".
@@ -229,7 +243,7 @@ router.get("/dispatch/ready-orders", view, async (req, res) => {
     res.json(await query(`SELECT o.id, o.no, o.customer, o.po, o.due::text AS due,
       coalesce((SELECT sum(l.qty) FROM ax_order_lines l WHERE l.order_id = o.id AND NOT l.cancelled),0)::float AS "orderedM",
       coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status IN ('stock','allocated')),0)::float AS "readyM",
-      coalesce((SELECT sum(u.metres) FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS "dispatchedM"
+      coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.order_id = o.id),0)::float AS "dispatchedM"
       FROM ax_orders o WHERE o.status <> 'cancelled' AND NOT o.stock_order AND ($1 = '' OR o.customer = $1) AND ($1 <> '' OR EXISTS (SELECT 1 FROM ax_units u WHERE u.order_id = o.id AND u.kind = 'unit' AND u.status IN ('stock','allocated') AND u.metres > 0)) ORDER BY o.due NULLS LAST, o.id LIMIT 200`, [c]));
   } catch (e) { fail(res, e); }
 });
@@ -240,7 +254,7 @@ router.get("/dispatch/order/:orderId", view, async (req, res) => {
     const o = (await query("SELECT id, no, customer, po, due::text AS due FROM ax_orders WHERE id = $1", [int(req.params.orderId)]))[0]; if (!o) throw missing("Order");
     const lines = await query(`SELECT l.id AS "lineId", l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status IN ('stock','allocated')),0)::float AS "readyM",
-      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS "dispatchedM",
+      coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.line_id = l.id),0)::float AS "dispatchedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status <> 'void'),0)::float AS "packedM",
       coalesce((SELECT sum(j.produced_m) FROM ax_jobs j WHERE j.line_id = l.id AND j.kind = 'main' AND j.status <> 'cancelled'),0)::float AS "madeM"
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [o.id]);
@@ -265,11 +279,12 @@ router.get("/dispatch/:id", view, async (req, res) => {
     let lines: any[] = [];
     if (d.order_id) lines = await query(`SELECT l.line_no AS "lineNo", l.product_code AS "productCode", l.product_name AS "productName", l.customer_code AS "customerCode", l.qty::float AS "orderedM",
       coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.dispatch_id = $2),0)::float AS "loadedM",
-      coalesce(sum(u.metres) FILTER (WHERE u.kind = 'unit' AND u.status = 'dispatched' AND u.dispatch_id < $2),0)::float AS "earlierM",
+      coalesce((SELECT sum(x.qty) FROM ax_dispatch_lines x JOIN ax_dispatches e ON e.id = x.dispatch_id WHERE x.line_id = l.id AND e.id < $2 AND e.cancelled_at IS NULL AND e.kind <> 'transfer'),0)::float AS "earlierM",
       l.closed_short_at IS NOT NULL AS "closedShort", l.closed_short_reason AS "closedReason"
       FROM ax_order_lines l LEFT JOIN ax_units u ON u.line_id = l.id WHERE l.order_id = $1 AND NOT l.cancelled GROUP BY l.id ORDER BY l.line_no`, [d.order_id, d.id]);
     const orderNo = d.order_id ? ((await query("SELECT no FROM ax_orders WHERE id = $1", [d.order_id]))[0] || {}).no || "" : "";
-    res.json({ id: d.id, no: d.no, customer: d.customer, courier: d.courier, waybill: d.waybill, note: d.note, createdBy: d.created_by, createdAt: d.created_at, units, children: kids,
+    const noteLines = await query("SELECT l.product_code AS \"productCode\", l.product_name AS \"productName\", l.qty::float AS qty, l.unit, (SELECT o.no FROM ax_orders o WHERE o.id = l.order_id) AS \"orderNo\" FROM ax_dispatch_lines l WHERE l.dispatch_id = $1 ORDER BY l.id", [d.id]);
+    res.json({ kind: d.kind, theirRef: d.their_ref, leftOn: d.left_on ? String(d.left_on).slice(0, 10) : null, toWarehouse: d.to_warehouse, warehouse: d.warehouse, noteLines, id: d.id, no: d.no, customer: d.customer, courier: d.courier, waybill: d.waybill, note: d.note, createdBy: d.created_by, createdAt: d.created_at, units, children: kids,
       cancelledAt: d.cancelled_at, cancelReason: d.cancel_reason, cancelledBy: d.cancelled_by,
       orderId: d.order_id, orderNo, mode: d.mode, vehicle: d.vehicle, driver: d.driver, address: d.address, signedBy: d.signed_by, signedAt: d.signed_at, signature: d.signature, signedCopyName: d.signed_copy_name,
       lines: lines.map((l: any) => ({ ...l, shortM: r1(Math.max(0, l.orderedM - l.earlierM - l.loadedM)), overM: r1(Math.max(0, l.earlierM + l.loadedM - l.orderedM)) })) });
@@ -284,8 +299,10 @@ router.post("/dispatch", stock, async (req, res) => {
     if (!labels.length && !ids.length) throw bad("Scan or choose what is going.");
     const rows = await query("SELECT * FROM ax_units WHERE (upper(label) = ANY($1::text[]) OR id = ANY($2::int[])) AND parent_id IS NULL", [labels, ids]);
     if (rows.length < new Set([...labels, ...ids.map(String)]).size) throw bad("One of those labels is not a unit on the list, or it is inside a box (scan the box).");
-    for (const r of rows) if (["dispatched", "void"].includes(r.status)) throw bad(r.label + " is " + r.status + ".");
-    const orderId = int(b.orderId) || null;
+    for (const r of rows) if (["dispatched", "void", "transferred"].includes(r.status)) throw bad(r.label + (r.status === "transferred" ? " has been sent to another stock place." : " is " + r.status + "."));
+    // to another stock place (Cape Town), not to a customer: a transfer note
+    const place = text(b.to, 30) ? await quantityPlace(text(b.to, 30)) : null;
+    const orderId = place ? null : int(b.orderId) || null;
     if (orderId) {
       if (!(await query("SELECT 1 FROM ax_orders WHERE id = $1 AND status <> 'cancelled'", [orderId])).length) throw bad("That order is not open.");
       const other = rows.filter((r: any) => r.order_id !== orderId); if (other.length) throw bad(other.slice(0, 3).map((r: any) => r.label).join(", ") + (other.length > 3 ? " and others" : "") + " belong to another order. Load only this order's items, or dispatch by customer instead.");
@@ -297,27 +314,33 @@ router.post("/dispatch", stock, async (req, res) => {
     if (held.size) throw Object.assign(new Error([...held].slice(0, 4).map(([id, why]) => nameOf.get(id) + " is on quality hold: " + why).join(". ") + ". A supervisor must release it before it can be loaded."), { status: 409 });
     for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await assertNotHeld("order", oid as number, "Order " + (rows.find((r: any) => r.order_id === oid) || {}).order_no);
     const customers = [...new Set(rows.map((r: any) => r.customer))];
-    if (customers.length > 1 && !bool(b.mixed)) throw bad("These units are for " + customers.length + " different customers (" + customers.slice(0, 3).join(", ") + "). Dispatch one customer at a time.");
+    if (!place && customers.length > 1 && !bool(b.mixed)) throw bad("These units are for " + customers.length + " different customers (" + customers.slice(0, 3).join(", ") + "). Dispatch one customer at a time.");
     // more than ordered: say so before it leaves
     if (orderId && !bool(b.confirm)) {
       const loadByLine = new Map<number, number>();
       for (const r of rows) if (r.kind === "unit") loadByLine.set(r.line_id, (loadByLine.get(r.line_id) || 0) + Number(r.metres));
       for (const k of kids) if (k.kind === "unit") loadByLine.set(k.line_id, (loadByLine.get(k.line_id) || 0) + Number(k.metres));
       for (const [lineId, m] of loadByLine) {
-        const l = (await query("SELECT l.line_no, l.qty::float AS qty, coalesce((SELECT sum(metres) FROM ax_units u WHERE u.line_id = l.id AND u.kind = 'unit' AND u.status = 'dispatched'),0)::float AS sent FROM ax_order_lines l WHERE l.id = $1", [lineId]))[0];
+        const l = (await query("SELECT l.line_no, l.qty::float AS qty, coalesce((SELECT sum(s.qty) FROM ax_line_sent s WHERE s.line_id = l.id),0)::float AS sent FROM ax_order_lines l WHERE l.id = $1", [lineId]))[0];
         if (l && l.sent + m > l.qty * 1.02 + 0.5) throw Object.assign(new Error("Line " + l.line_no + " would go out at " + r1(l.sent + m) + " m against " + r1(l.qty) + " m ordered (" + r1(l.sent + m - l.qty) + " m over). Take something off, or confirm to send it anyway."), { status: 409, needsConfirm: true });
       }
     }
     const mode = b.mode === "collection" ? "collection" : "delivery";
     const d = await withTx(async (q: Q) => {
       const no = await nextDocNo("DN", q, 5);
-      const oneOrder = rows.every((r: any) => r.order_id === rows[0].order_id) ? rows[0].order_id : null;
-      const dn = (await q("INSERT INTO ax_dispatches (no, customer, order_id, courier, waybill, note, created_by, mode, vehicle, driver, address) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, no", [no, customers.join(", "), orderId || oneOrder, text(b.courier, 80), text(b.waybill, 60), text(b.note, 300), who, mode, text(b.vehicle, 40), text(b.driver, 80), text(b.address, 300)]))[0];
+      const oneOrder = !place && rows.every((r: any) => r.order_id === rows[0].order_id) ? rows[0].order_id : null;
+      const dn = (await q("INSERT INTO ax_dispatches (no, customer, order_id, courier, waybill, note, created_by, mode, vehicle, driver, address, kind, to_warehouse) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, no",
+        [no, place ? place.name : customers.join(", "), orderId || oneOrder, text(b.courier, 80), text(b.waybill, 60), text(b.note, 300), who, mode, text(b.vehicle, 40), text(b.driver, 80), text(b.address, 300), place ? "transfer" : "customer", place ? place.key : ""]))[0];
       // only units still in stock: a second delivery note for the same unit loses here and rolls back, so a unit is never on two notes
-      const moved = await q("UPDATE ax_units SET status = 'dispatched', dispatch_id = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated') RETURNING id", [rows.map((r: any) => r.id), dn.id]);
+      const moved = await q("UPDATE ax_units SET status = $3, dispatch_id = $2 WHERE (id = ANY($1::int[]) OR parent_id = ANY($1::int[])) AND status IN ('stock','allocated') RETURNING id", [rows.map((r: any) => r.id), dn.id, place ? "transferred" : "dispatched"]);
       if (rows.some((r: any) => !moved.some((m: any) => m.id === r.id))) throw Object.assign(new Error("One of those units was dispatched or changed while you were loading. Refresh and check the list."), { status: 409 });
+      await writeDispatchLines(q, dn.id);
+      if (place) for (const l of await q("SELECT product_code, unit, sum(qty)::float AS qty FROM ax_dispatch_lines WHERE dispatch_id = $1 GROUP BY product_code, unit", [dn.id]))
+        await addMove(q, { warehouse: place.key, productCode: l.product_code, qty: l.qty, unit: l.unit, kind: "transfer_in", dispatchId: dn.id, who });
       await refreshClosed(q, [...rows, ...kids].map((r: any) => r.order_id));
-      for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await event("dispatch", who, (mode === "collection" ? "Collected" : "Dispatched") + " on " + no + " (" + rows.filter((r: any) => r.order_id === oid).length + " units)", { orderId: oid as number }, q);
+      const what = place ? "Sent to " + place.name : mode === "collection" ? "Collected" : "Dispatched";
+      for (const oid of new Set(rows.map((r: any) => r.order_id).filter(Boolean))) await event("dispatch", who, what + " on " + no + " (" + rows.filter((r: any) => r.order_id === oid).length + " units)", { orderId: oid as number }, q);
+      if (place && !rows.some((r: any) => r.order_id)) await event("dispatch", who, what + " on " + no + " (" + rows.length + " units)", {}, q);
       return dn;
     });
     res.status(201).json(d);
@@ -336,12 +359,14 @@ router.post("/dispatch/:id/cancel", stock, async (req, res) => {
       if ((await q("SELECT 1 FROM ax_units WHERE returned_from = $1 LIMIT 1", [d.id])).length) throw bad("Goods from " + d.no + " have already been booked as returned.");
       const back = await q("UPDATE ax_units u SET dispatch_id = NULL, status = CASE WHEN u.order_id IS NULL OR EXISTS (SELECT 1 FROM ax_orders o WHERE o.id = u.order_id AND o.stock_order) THEN 'stock' ELSE 'allocated' END WHERE u.dispatch_id = $1 RETURNING u.id, u.order_id", [d.id]);
       await q("UPDATE ax_dispatches SET cancelled_at = now(), cancelled_by = $2, cancel_reason = $3, cancelled_units = $4 WHERE id = $1", [d.id, who, why, JSON.stringify(back.map((x: any) => x.id))]);
+      const short = await reverseNote(q, d.id, who, why);
+      if (short.length && !bool(req.body.confirm)) throw Object.assign(new Error("Cancelling " + d.no + " leaves " + short.map((x) => x.productCode + " at " + x.qty + " " + x.unit).join(", ") + " at the other stock place: something has already left from there. Confirm to cancel anyway."), { status: 409, needsConfirm: true });
       await refreshClosed(q, back.map((x: any) => x.order_id));
       for (const oid of new Set(back.map((x: any) => x.order_id).filter(Boolean))) await event("dispatch", who, "Delivery note " + d.no + " cancelled: " + why, { orderId: oid as number }, q);
       if (!back.some((x: any) => x.order_id)) await event("dispatch", who, "Delivery note " + d.no + " cancelled: " + why, {}, q);
     });
     res.json({ ok: true });
-  } catch (e) { fail(res, e); }
+  } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 
 // Goods that came back: chosen from the delivery note or scanned. They return on quality hold, and count as not sent, so the order is open again until they are replaced or closed short.
@@ -357,7 +382,16 @@ router.post("/dispatch/:id/return", stock, async (req, res) => {
       if (d.cancelled_at) throw bad(d.no + " is cancelled, so nothing left on it.");
       const rows = await q("SELECT id, label FROM ax_units WHERE (upper(label) = ANY($1::text[]) OR id = ANY($2::int[])) AND dispatch_id = $3 AND parent_id IS NULL", [labels, ids, d.id]);
       if (rows.length < new Set([...labels, ...ids.map(String)]).size) throw bad("One of those is not on " + d.no + ", or it is inside a box (scan the box).");
+      if (d.kind === "transfer") { // boxes brought back from the other stock place: back into Durban's stock, not a customer return
+        const home = await q("UPDATE ax_units u SET dispatch_id = NULL, status = CASE WHEN u.order_id IS NULL OR EXISTS (SELECT 1 FROM ax_orders o WHERE o.id = u.order_id AND o.stock_order) THEN 'stock' ELSE 'allocated' END WHERE (u.id = ANY($1::int[]) OR u.parent_id = ANY($1::int[])) AND u.dispatch_id = $2 RETURNING u.kind, u.product_code, u.metres::float AS metres, u.order_id", [rows.map((r: any) => r.id), d.id]);
+        const per = new Map<string, number>(); for (const u of home) if (u.kind === "unit") per.set(u.product_code, (per.get(u.product_code) || 0) + u.metres);
+        for (const [code, m] of per) await addMove(q, { warehouse: d.to_warehouse, productCode: code, qty: -m, unit: "m", kind: "return", dispatchId: d.id, reason: why, who });
+        await writeDispatchLines(q, d.id);
+        await event("dispatch", who, "Brought back from " + d.customer + " on " + d.no + " (" + rows.map((r: any) => r.label).join(", ") + "): " + why, {}, q);
+        return rows.length;
+      }
       const back = await q("UPDATE ax_units u SET dispatch_id = NULL, returned_from = $2, returned_at = now(), status = CASE WHEN u.order_id IS NULL OR EXISTS (SELECT 1 FROM ax_orders o WHERE o.id = u.order_id AND o.stock_order) THEN 'stock' ELSE 'allocated' END WHERE (u.id = ANY($1::int[]) OR u.parent_id = ANY($1::int[])) AND u.dispatch_id = $2 RETURNING u.id, u.order_id", [rows.map((r: any) => r.id), d.id]);
+      await writeDispatchLines(q, d.id);
       for (const x of back) await q("INSERT INTO ax_holds (target_kind, target_id, reason, held_by) VALUES ('unit',$1,$2,$3)", [x.id, "Returned on " + d.no + ": " + why, who]);
       await refreshClosed(q, back.map((x: any) => x.order_id));
       for (const oid of new Set(back.map((x: any) => x.order_id).filter(Boolean))) await event("dispatch", who, "Goods returned from " + d.no + " (" + rows.map((r: any) => r.label).join(", ") + "), on quality hold: " + why, { orderId: oid as number }, q);
@@ -423,7 +457,7 @@ async function countView(id: number) {
   const missingList = expected.filter((e: any) => !seen.has(e.label.toUpperCase()));
   const expectedLabels = new Set(expected.map((e: any) => e.label.toUpperCase()));
   // unexpected: scanned but not on the expected list (already dispatched or voided, in another location, or not a label we know). A piece inside a box that was scanned counts as part of the box.
-  const unexpected = scans.filter((x: any) => !expectedLabels.has(x.label.toUpperCase()) && !(x.parentId && seen.has(String(x.boxLabel || "").toUpperCase()))).map((x: any) => ({ ...x, why: !x.unitId ? "Not a label in the system" : x.status === "dispatched" ? "Already dispatched" : x.status === "void" ? "Voided" : x.parentId ? "Inside box " + x.boxLabel + " (scan the box)" : "In " + (x.location || "no location") + ", not " + (s.location || "this count") }));
+  const unexpected = scans.filter((x: any) => !expectedLabels.has(x.label.toUpperCase()) && !(x.parentId && seen.has(String(x.boxLabel || "").toUpperCase()))).map((x: any) => ({ ...x, why: !x.unitId ? "Not a label in the system" : x.status === "dispatched" ? "Already dispatched" : x.status === "transferred" ? "Sent to another stock place" : x.status === "void" ? "Voided" : x.parentId ? "Inside box " + x.boxLabel + " (scan the box)" : "In " + (x.location || "no location") + ", not " + (s.location || "this count") }));
   return { session: s, expectedCount: expected.length, foundCount: found.length, found, missing: missingList, unexpected, scanned: scans.length, scans: scans.slice(0, 20) };
 }
 router.get("/counts", view, async (_req, res) => {

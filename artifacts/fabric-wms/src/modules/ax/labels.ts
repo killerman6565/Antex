@@ -202,7 +202,7 @@ export function printRunLabel(r: RunLabel, size: LabelSize = "100x50"): boolean 
 
 // ---------------------------------------------------------------- delivery note and packing list (A4)
 export type DispatchLine = { lineNo: number; productCode: string; productName: string; customerCode?: string; orderedM: number; loadedM: number; earlierM: number; shortM: number; overM: number; closedShort?: boolean };
-export type DispatchDoc = { no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
+export type DispatchDoc = { kind?: string; no: string; customer: string; courier?: string; waybill?: string; note?: string; createdBy?: string; createdAt: string; units: LabelUnit[]; children?: Unit[];
   orderNo?: string; mode?: string; vehicle?: string; driver?: string; address?: string; signedBy?: string; signedAt?: string | null; signature?: string; signedCopyName?: string; lines?: DispatchLine[]; cancelledAt?: string | null; cancelReason?: string; cancelledBy?: string };
 const DOC_CSS = "body{font-family:Arial,sans-serif;font-size:11px;color:#000}h1{font-size:20px;margin:0}table{border-collapse:collapse;width:100%;margin-top:8px}th,td{border:1px solid #000;padding:3px 5px;text-align:left}th{background:#eee}td.n,th.n{text-align:right}.top{display:flex;justify-content:space-between;align-items:flex-start}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;padding-top:3px}.no{font-size:16px;font-weight:bold}.bc{height:11mm;width:50mm}.short{font-weight:bold}h2{font-size:13px;margin:12px 0 0}";
 
@@ -217,8 +217,9 @@ function docTotals(d: DispatchDoc) {
 const head = (d: DispatchDoc, title: string) => {
   const bar = barSvg(d.no);
   const how = d.mode === "collection" ? "Collection" : "Delivery";
+  const toWhom = d.kind === "transfer" ? "To stock place:" : "Customer:";
   return `<div class="top"><div>${antexLogoSvg("11mm")}<h1>${title}</h1><div class="no">${esc(d.no)}</div></div><div style="text-align:right">${bar}<div>Date: ${dmy(d.createdAt)}</div></div></div>
-<p><b>Customer:</b> ${esc(d.customer)}${d.orderNo ? " &nbsp; <b>Order:</b> " + esc(d.orderNo) : ""}<br>${d.mode ? "<b>" + how + "</b> &nbsp; " : ""}${d.address ? "<b>To:</b> " + esc(d.address) + " &nbsp; " : ""}${d.courier ? "<b>Courier:</b> " + esc(d.courier) + " &nbsp; " : ""}${d.vehicle ? "<b>Vehicle:</b> " + esc(d.vehicle) + " &nbsp; " : ""}${d.driver ? "<b>Driver:</b> " + esc(d.driver) + " &nbsp; " : ""}${d.waybill ? "<b>Waybill:</b> " + esc(d.waybill) : ""}${d.note ? "<br><b>Note:</b> " + esc(d.note) : ""}</p>`;
+<p><b>${toWhom}</b> ${esc(d.customer)}${d.orderNo ? " &nbsp; <b>Order:</b> " + esc(d.orderNo) : ""}<br>${d.mode ? "<b>" + how + "</b> &nbsp; " : ""}${d.address ? "<b>To:</b> " + esc(d.address) + " &nbsp; " : ""}${d.courier ? "<b>Courier:</b> " + esc(d.courier) + " &nbsp; " : ""}${d.vehicle ? "<b>Vehicle:</b> " + esc(d.vehicle) + " &nbsp; " : ""}${d.driver ? "<b>Driver:</b> " + esc(d.driver) + " &nbsp; " : ""}${d.waybill ? "<b>Waybill:</b> " + esc(d.waybill) : ""}${d.note ? "<br><b>Note:</b> " + esc(d.note) : ""}</p>`;
 };
 const sigs = (d: DispatchDoc) => d.signature ? `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div><img src="${esc(d.signature)}" style="height:40px;display:block"> Received by ${esc(d.signedBy)}${d.signedAt ? ", " + dmy(d.signedAt) : ""}</div></div>` : `<div class="sig"><div>Packed by (name and signature)</div><div>Driver or courier</div><div>Received by (name, signature, date)</div></div>`;
 
@@ -227,9 +228,10 @@ export function printDeliveryNote(d: DispatchDoc): boolean {
   const rows = d.units.map((u) => `<tr><td>${esc(u.label)}</td><td>${esc(u.productCode)}${u.customerCode ? " (" + esc(u.customerCode) + ")" : ""}<br>${esc(u.productName)}</td><td>${esc(u.orderNo)}</td><td>${u.kind === "box" ? "Box " + (u.boxNo ? u.boxNo + " of " + (u.boxOf || u.boxNo) + ", " : "of ") + kids(u.id).length : esc(u.packaging.replace(/_/g, " "))}</td><td class="n">${num(u.metres)}</td><td class="n">${weightText(unitWeightG(u))}</td></tr>`).join("");
   const t = docTotals(d);
   const lines = d.lines && d.lines.length ? `<h2>Order ${esc(d.orderNo)}: ordered, sent and still to come</h2><table><tr><th>Line</th><th>Product</th><th class="n">Ordered m</th><th class="n">Sent before m</th><th class="n">On this note m</th><th class="n">Still short m</th></tr>${d.lines.map((l) => `<tr><td>${l.lineNo}</td><td>${esc(l.productCode)}${l.customerCode ? " (" + esc(l.customerCode) + ")" : ""}<br>${esc(l.productName)}</td><td class="n">${num(l.orderedM)}</td><td class="n">${num(l.earlierM)}</td><td class="n">${num(l.loadedM)}</td><td class="n ${l.shortM > 0 ? "short" : ""}">${l.shortM > 0 ? num(l.shortM) + (l.closedShort ? " will not be sent" : " short") : l.overM > 0 ? "+" + num(l.overM) + " over" : "complete"}</td></tr>`).join("")}</table>` : "";
-  const body = head(d, "Delivery note") + lines + `<h2>What is on the load</h2><table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres</th><th class="n">Weight</th></tr>${rows}
+  const title = d.kind === "transfer" ? "Transfer note" : "Delivery note";
+  const body = head(d, title) + lines + `<h2>What is on the load</h2><table><tr><th>Label</th><th>Product</th><th>Order</th><th>Packed as</th><th class="n">Metres</th><th class="n">Weight</th></tr>${rows}
 <tr><th colspan="4">Total: ${t.boxes} boxes, ${t.pieces} pieces in all</th><th class="n">${num(t.metres)} m</th><th class="n">${weightText(t.weight)}${t.estimated ? " est." : ""}</th></tr></table>${sigs(d)}`;
-  return openAndPrint("Delivery note " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
+  return openAndPrint(title + " " + d.no, PAGE_CSS.a4 + DOC_CSS, body);
 }
 
 /** Every spool inside every box, for checking the load. */

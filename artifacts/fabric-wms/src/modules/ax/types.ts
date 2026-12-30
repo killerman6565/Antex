@@ -20,6 +20,6 @@ export type Job = {
 };
 export type Unit = {
   id: number; label: string; kind: "unit" | "box"; productCode: string; productName: string; packaging: string; metres: number; grossG: number | null; tareG: number | null; netG: number | null; pieceWeightGpm: number | null;
-  jobNo: string; orderId: number | null; lineId: number | null; orderNo: string; customer: string; machine: string; operator: string; packer: string; location: string; status: "stock" | "allocated" | "dispatched" | "void"; parentId: number | null; dispatchId: number | null; packedAt: string; note: string;
+  jobNo: string; orderId: number | null; lineId: number | null; orderNo: string; customer: string; machine: string; operator: string; packer: string; location: string; status: "stock" | "allocated" | "dispatched" | "transferred" | "void"; parentId: number | null; dispatchId: number | null; packedAt: string; note: string;
 };
 export type Person = { clock: string; name: string; label: string; dept: string; shift: string; lang: string; role: string };

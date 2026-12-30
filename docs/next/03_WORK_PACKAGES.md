@@ -37,6 +37,8 @@ Done (30 December): one `runMinutes` sum in production-calc (working minutes les
 **Trap:** Parts that have started are not drafts any more. Leave them.
 **Proven when:** F01 says GONE. Drafting five times gives the same number of jobs as drafting once. A hand-made split survives a discard.
 
+Done (30 December): draft splits are marked (`draft_part`) and joined back into the job they came from, by both draft and discard, with a metres-per-order-line guard that rolls the whole thing back. F01 says GONE; drafting five times gives the same 4 jobs and 120,000 m as once; a split made by hand survives a draft and discard. Not proved: a plan discarded after only some of its jobs were approved, on real data.
+
 ### A4. A job keeps the product's own speed when it is placed by hand (S)
 **Why:** F06. Drag a job on the board and its finish date changes for no reason.
 **Do:** `plan.ts` assign passes the product's own speed to `rateFor`, not `null`. Look next door: split, move, quote and the machine suggestions.

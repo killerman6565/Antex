@@ -98,7 +98,7 @@ router.post("/jobs/:id/assign", plan, async (req, res) => {
     if (seq! === undefined) seq = Number((await query("SELECT coalesce(max(seq),0)+1 AS s FROM ax_jobs WHERE machine = $1", [m.code]))[0].s);
     const rt = rateFor(ctx, j.product_code, null, j.dept);
     await withTx(async (q: Q) => {
-      await q("UPDATE ax_jobs SET machine = $2, lane = $3, heads = $4, seq = $5, status = 'planned', rate_mpm = coalesce($6, rate_mpm), rate_source = CASE WHEN $6::numeric IS NULL THEN rate_source ELSE $7 END, updated_at = now() WHERE id = $1", [j.id, m.code, lane, heads, seq, j.kind === "main" ? rt.rate : null, rt.source]);
+      await q("UPDATE ax_jobs SET machine = $2, lane = $3, heads = $4, seq = $5, status = 'planned', draft_part = FALSE, rate_mpm = coalesce($6, rate_mpm), rate_source = CASE WHEN $6::numeric IS NULL THEN rate_source ELSE $7 END, updated_at = now() WHERE id = $1", [j.id, m.code, lane, heads, seq, j.kind === "main" ? rt.rate : null, rt.source]);
       if (j.kind === "main") await ensurePrep(ctx, j.id, await stateOf(ctx, j.dept, q, j.id), q, "planned");
       await recalcDept(j.dept, ctx, q);
       await event("plan", who, "Job " + j.no + " (" + j.product_code + ") put on " + m.code, { orderId: j.order_id, jobId: j.id }, q);

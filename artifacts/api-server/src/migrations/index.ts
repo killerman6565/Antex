@@ -42,6 +42,7 @@ import m0039 from "../../migrations/0039_antex_inbox.sql";
 import m0045 from "../../migrations/0045_antex_orders_dispatch.sql";
 import m0046 from "../../migrations/0046_antex_orders_close.sql";
 import m0047 from "../../migrations/0047_antex_speeds.sql";
+import m0048 from "../../migrations/0048_antex_draft_part.sql";
 import m0044 from "../../migrations/0044_antex_shift_hr.sql";
 import m0043 from "../../migrations/0043_antex_costing.sql";
 import m0042 from "../../migrations/0042_antex_purchasing.sql";
@@ -98,4 +99,5 @@ export const MIGRATIONS: Migration[] = [
   { id: "0040_antex_quality", sql: m0040 },
   { id: "0046_antex_orders_close", sql: m0046 },
   { id: "0047_antex_speeds", sql: m0047 },
+  { id: "0048_antex_draft_part", sql: m0048 },
 ];

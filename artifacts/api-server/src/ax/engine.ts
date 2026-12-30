@@ -143,14 +143,46 @@ export async function ensurePrep(ctx: Ctx, mainId: number, state: Map<string, La
 
 export type DraftResult = { placed: number; splits: number; late: number; skipped: { no: string; reason: string }[]; preps: number };
 
+// ---------------------------------------------------------------- split parts and their totals
+/** Metres of main work for each order line in a department. Planning moves work about; it must never change how much there is. */
+async function lineMetres(q: Q, dept: string): Promise<Map<number, number>> {
+  const rows = await q("SELECT line_id, sum(metres)::float AS m FROM ax_jobs WHERE dept = $1 AND kind = 'main' AND status <> 'cancelled' AND line_id IS NOT NULL GROUP BY line_id", [dept]);
+  return new Map(rows.map((r: any) => [r.line_id, r.m]));
+}
+async function assertSameMetres(q: Q, dept: string, before: Map<number, number>) {
+  const after = await lineMetres(q, dept);
+  for (const [line, m] of before) if (Math.abs((after.get(line) || 0) - m) > 0.001) throw Object.assign(new Error("Nothing was changed: the metres of an order would no longer add up. Please tell the office."), { status: 409 });
+}
+
+/**
+ * Takes the drafts back to the queue and joins every part the draft split off back into the job it came from (the first one, however often it was split).
+ * A part whose parent has moved on (approved, started, cancelled) stays a job of its own, so no metres are ever lost.
+ */
+async function unDraft(q: Q, dept: string): Promise<number> {
+  await q("DELETE FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'prep'", [dept]);
+  const back = await q("UPDATE ax_jobs SET status = 'queued', machine = '', lane = 1, planned_start = NULL, planned_end = NULL, updated_at = now() WHERE dept = $1 AND status = 'draft' RETURNING id", [dept]);
+  const jobs = await q("SELECT id, parent_job, status, draft_part, metres::float AS metres FROM ax_jobs WHERE dept = $1 AND kind = 'main' AND status <> 'cancelled'", [dept]);
+  const by = new Map<number, any>(jobs.map((j: any) => [j.id, j]));
+  const rootOf = (p: any) => { let t = p; for (let i = 0; i < 100 && t.draft_part && t.parent_job; i++) { const up = by.get(t.parent_job); if (!up || up.status !== "queued") break; t = up; } return t; };
+  for (const p of jobs.filter((j: any) => j.draft_part && j.status === "queued")) {
+    const root = rootOf(p);
+    if (root.id === p.id) continue;
+    await q("UPDATE ax_jobs SET metres = metres + $2, updated_at = now() WHERE id = $1", [root.id, p.metres]);
+    await q("UPDATE ax_jobs SET parent_job = $2 WHERE parent_job = $1", [p.id, root.id]);
+    await q("DELETE FROM ax_jobs WHERE feeds_job = $1 AND kind = 'prep' AND status IN ('queued','draft')", [p.id]);
+    await q("DELETE FROM ax_jobs WHERE id = $1", [p.id]);
+  }
+  return back.length;
+}
+
 /** Proposes a plan for every job in a department's queue: earliest finish, same products together, long jobs split across machines. Creates DRAFT jobs for the supervisor to approve. */
 export async function draftPlan(dept: string, who: string): Promise<DraftResult> {
   const ctx = await loadCtx();
   if (!ctx.depts.get(dept)) throw Object.assign(new Error("Unknown department."), { status: 400 });
   const cal = ctx.cal(dept), res: DraftResult = { placed: 0, splits: 0, late: 0, skipped: [], preps: 0 };
   return withTx(async (q: Q) => {
-    const drafts = await q("SELECT id FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'main'", [dept]);
-    if (drafts.length) { await q("DELETE FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'prep'", [dept]); await q("UPDATE ax_jobs SET status = 'queued', machine = '', lane = 1, planned_start = NULL, planned_end = NULL WHERE dept = $1 AND status = 'draft'", [dept]); }
+    const totals = await lineMetres(q, dept);
+    await unDraft(q, dept);
     // the state from what is already planned or running
     const existing = await q("SELECT * FROM ax_jobs WHERE dept = $1 AND status = ANY($2::text[]) AND machine <> ''", [dept, ["planned", "ready", "running", "stopped"]]);
     const state = new Map<string, LaneState>(), ends = new Map<number, Date>();
@@ -174,7 +206,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
       const jobIds: number[] = [j.id];
       for (let k = 1; k < parts; k++) {
         const no = await nextDocNo("JC", q, 4);
-        const r = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, created_by) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, dept, metres[k], Number(j.seq) + k / 100, j.due, j.id, j.piece_weight_gpm, who]);
+        const r = await q("INSERT INTO ax_jobs (no, kind, order_id, line_id, product_code, product_name, customer, dept, metres, status, seq, due, parent_job, piece_weight_gpm, created_by, draft_part) VALUES ($1,'main',$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,TRUE) RETURNING id", [no, j.order_id, j.line_id, j.product_code, j.product_name, j.customer, dept, metres[k], Number(j.seq) + k / 100, j.due, j.id, j.piece_weight_gpm, who]);
         jobIds.push(r[0].id); res.splits++;
       }
       for (let k = 0; k < parts; k++) {
@@ -207,6 +239,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
     }
     // the final times come from one pass of the scheduler, so prep jobs and the jobs they feed agree
     await recalcDept(dept, ctx, q);
+    await assertSameMetres(q, dept, totals);
     await event("plan", who, "Draft plan made for " + deptRow.name + ": " + res.placed + " jobs placed" + (res.splits ? ", " + res.splits + " split across machines" : "") + (res.late ? ", " + res.late + " would still be late" : ""), {}, q);
     return res;
   });
@@ -214,7 +247,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
 
 export async function approveDrafts(dept: string, ids: number[] | null, who: string): Promise<number> {
   return withTx(async (q: Q) => {
-    const rows = await q("UPDATE ax_jobs SET status = 'planned', updated_at = now() WHERE dept = $1 AND status = 'draft' AND ($2::int[] IS NULL OR id = ANY($2::int[]) OR feeds_job = ANY($2::int[])) RETURNING id, order_id", [dept, ids && ids.length ? ids : null]);
+    const rows = await q("UPDATE ax_jobs SET status = 'planned', draft_part = FALSE, updated_at = now() WHERE dept = $1 AND status = 'draft' AND ($2::int[] IS NULL OR id = ANY($2::int[]) OR feeds_job = ANY($2::int[])) RETURNING id, order_id", [dept, ids && ids.length ? ids : null]);
     await event("plan", who, rows.length + " draft jobs approved in " + dept, {}, q);
     for (const r of rows.slice(0, 1)) void r;
     await recalcDept(dept, undefined, q);
@@ -224,13 +257,11 @@ export async function approveDrafts(dept: string, ids: number[] | null, who: str
 
 export async function discardDrafts(dept: string, who: string): Promise<number> {
   return withTx(async (q: Q) => {
-    await q("DELETE FROM ax_jobs WHERE dept = $1 AND status = 'draft' AND kind = 'prep'", [dept]);
-    const rows = await q("UPDATE ax_jobs SET status = 'queued', machine = '', lane = 1, planned_start = NULL, planned_end = NULL, updated_at = now() WHERE dept = $1 AND status = 'draft' RETURNING id", [dept]);
-    // split parts made by a draft go back into their parent
-    const parts = await q("SELECT id, parent_job, metres FROM ax_jobs WHERE dept = $1 AND parent_job IS NOT NULL AND status = 'queued'", [dept]);
-    for (const p of parts) { await q("UPDATE ax_jobs SET metres = metres + $2 WHERE id = $1", [p.parent_job, p.metres]); await q("DELETE FROM ax_jobs WHERE id = $1", [p.id]); }
-    await event("plan", who, rows.length + " draft jobs discarded in " + dept, {}, q);
-    return rows.length;
+    const totals = await lineMetres(q, dept);
+    const n = await unDraft(q, dept);
+    await assertSameMetres(q, dept, totals);
+    await event("plan", who, n + " draft jobs discarded in " + dept, {}, q);
+    return n;
   });
 }
 

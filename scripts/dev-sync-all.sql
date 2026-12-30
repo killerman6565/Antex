@@ -3563,3 +3563,8 @@ CREATE TABLE IF NOT EXISTS ax_speeds (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO schema_migrations (id) VALUES ('0047_antex_speeds') ON CONFLICT (id) DO NOTHING;
+
+-- ===== 0048_antex_draft_part =====
+-- A part split off by the draft plan is marked, so drafting again or discarding can join it back into the job it came from. A split made by hand is left alone.
+ALTER TABLE ax_jobs ADD COLUMN IF NOT EXISTS draft_part BOOLEAN NOT NULL DEFAULT FALSE;
+INSERT INTO schema_migrations (id) VALUES ('0048_antex_draft_part') ON CONFLICT (id) DO NOTHING;

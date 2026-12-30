@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeoverSize, changeoverSplit, changeoverLate, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
+import { changeoverSize, changeoverSplit, changeoverLate, plannedChangeover, targetGrossG, metresFromGross, weightCheck, rejectMetres, yarnKg, rateFromStopwatch, measuredRate, durationMin, chooseRate, addWorkingMinutes, workStart, workingMinutesBetween, saDay, planStatus, uptimePct, overproduction, rejectPct, minuteRate, pointValue, stockState, splitMetres, lineSuffix, lineSettled, lineRisk, runMinutes, median, chooseRate as pickRate, shiftOf, actualTime, bookingCheck, minuteRates, weekMinutes, weightFor, shiftWindow, pickTarget, judge } from "../src/antex";
 
 const cal = { minutesPerDay: 552, workDays: 5, dayStart: "07:00" };
 
@@ -277,3 +277,12 @@ test("changeover size and when to ask why", () => {
   assert.equal(changeoverLate(91, 60), true);
   assert.equal(changeoverLate(500, null), false);
 });
+
+test("the plan learns from the last changeovers of the same size", () => {
+  assert.deepEqual(plannedChangeover([], 60), { minutes: 60, n: 0, from: "usual" });
+  assert.deepEqual(plannedChangeover([40, 40], 60), { minutes: 60, n: 2, from: "usual" });
+  assert.deepEqual(plannedChangeover([40, 40, 40], 60), { minutes: 40, n: 3, from: "history" });
+  // only the last ten count, and one bad one cannot move the middle
+  assert.deepEqual(plannedChangeover([45, 40, 500, 45, 45, 45, 45, 45, 45, 45, 1, 1, 1, 1], 60), { minutes: 45, n: 10, from: "history" });
+});
+

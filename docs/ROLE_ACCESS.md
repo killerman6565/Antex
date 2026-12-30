@@ -204,6 +204,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /plan/jobs/:id/assign | plan | x |  | x | x | x |  |  |  |  |  |
 | POST /plan/jobs/:id/cancel | plan | x |  | x | x | x |  |  |  |  |  |
 | GET /plan/jobs/:id/card | view | x | x | x | x | x | x | x | x | x | x |
+| GET /plan/jobs/:id/changeover | view | x | x | x | x | x | x | x | x | x | x |
 | GET /plan/jobs/:id/machines | view | x | x | x | x | x | x | x | x | x | x |
 | POST /plan/jobs/:id/move | plan | x |  | x | x | x |  |  |  |  |  |
 | POST /plan/jobs/:id/split | plan | x |  | x | x | x |  |  |  |  |  |

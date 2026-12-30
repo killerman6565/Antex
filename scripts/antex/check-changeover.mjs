@@ -76,4 +76,21 @@ check("signing the set-up closes it", !(await tile()) && rep.list.filter((x) => 
 check("restarts are left out of the averages", rep.total.restarts >= 1 && rep.byMachine.find((x) => x.key === m).n === 1, JSON.stringify(rep.byMachine.find((x) => x.key === m)));
 check("Home has this week's figure", (await get("/reports/home")).changeovers.n >= 1);
 check("the board draws it", (await get("/plan/board?dept=knitting")).changeovers.some((x) => x.machine === m));
+
+// after three of a size that really took 40 minutes, the next one like it is planned with 40
+await db.query("DELETE FROM ax_changeovers");
+const [fam] = (await db.query("SELECT family, width_mm FROM ax_products WHERE code = $1", [p1])).rows;
+const like = (await db.query("SELECT code FROM ax_products WHERE dept = 'knitting' AND code <> $1 AND family IS DISTINCT FROM $2 ORDER BY code LIMIT 1", [p1, fam.family])).rows[0].code; // a big change from p1
+await call("POST", "/floor/jobs/" + c + "/finish", { operator: op });
+const d1 = await job(p1), d2 = await job(like); await place(d1); await place(d2);
+const planned = async () => (await get("/plan/jobs/" + d2 + "/changeover"));
+const before = await planned();
+check("with no history the usual figure is used", before && before.from === "usual" && before.size === "big", JSON.stringify(before));
+for (const min of [40, 40, 40]) await db.query("INSERT INTO ax_changeovers (machine, dept, size, ended_at, first_good_at, total_min) VALUES ($1, 'knitting', 'big', now() - interval '2 days', now() - interval '2 days', $2)", [m, min]);
+const after = await planned();
+check("after three of 40 minutes the next is planned with 40", after && after.from === "history" && after.minutes === 40 && after.n === 3, JSON.stringify(after));
+await call("POST", "/plan/jobs/" + d2 + "/move", { dir: "up" }); await call("POST", "/plan/jobs/" + d2 + "/move", { dir: "down" });
+const jobs = (await get("/plan/board?dept=knitting")).jobs; const [x1, x2] = [d1, d2].map((id) => jobs.find((j) => j.id === id));
+const gap = Math.round((new Date(x2.plannedStart) - new Date(x1.plannedEnd)) / 60000);
+check("and the board leaves that gap between the two jobs", Math.abs(gap - 40) <= 1, gap + " min"); // a minute can be the midnight gap of the test shift
 await db.end();

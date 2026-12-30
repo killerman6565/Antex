@@ -33,6 +33,8 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
   const [caps, setCaps] = useState<Cap[] | null>(null), [capErr, setCapErr] = useState("");
   const [target, setTarget] = useState(""), [keep, setKeep] = useState(""), [heads, setHeads] = useState(String(job.heads));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [ask, setAsk] = useState<"" | "unassign" | "cancel">("");
+  const [chg, setChg] = useState<{ minutes: number; n: number; from: "history" | "usual"; after: string } | null>(null);
+  useEffect(() => { setChg(null); if (job.kind === "main" && job.machine) axApi<typeof chg>("/plan/jobs/" + job.id + "/changeover").then(setChg).catch(() => { /* the panel works without it */ }); }, [job.id, job.machine, job.plannedStart]); // eslint-disable-line react-hooks/exhaustive-deps
   const movable = MOVABLE.includes(job.status), f = finishVsDue(job, pack);
 
   useEffect(() => { setCaps(null); setCapErr(""); setErr(""); setAsk(""); setHeads(String(job.heads)); setTarget("");
@@ -66,6 +68,7 @@ export default function JobPanel({ job, pack, canEdit, onClose, onDone }: { job:
           <dt className="text-gray-500">Metres</dt><dd>{fmtM(job.metres)}{job.producedM > 0 ? ", made " + fmtM(job.producedM) + " (" + job.pct + "%)" : ""}</dd>
           <dt className="text-gray-500">Machine</dt><dd>{job.machine || "Not on a machine"}, {job.heads} {job.heads === 1 ? "head" : "heads"}</dd>
           <dt className="text-gray-500">Starts</dt><dd>{fmtDateTime(job.plannedStart) || "Not planned"}</dd>
+          {chg && <><dt className="text-gray-500">Changeover</dt><dd>{chg.minutes} min before it, after {chg.after}: {chg.from === "history" ? "from the last " + chg.n + " like it" : "the usual figure (est.)"}</dd></>}
           <dt className="text-gray-500">Finishes</dt><dd>{fmtDateTime(job.plannedEnd) || "Not planned"}</dd>
           <dt className="text-gray-500">Due</dt><dd>{job.dueIso ? dueDay(job.dueIso) : "No due date"}</dd>
           {job.rateMpm !== null && <><dt className="text-gray-500">Rate</dt><dd>{job.rateMpm} m/min a head, {RATE_SRC[job.rateSource] || job.rateSource}</dd></>}

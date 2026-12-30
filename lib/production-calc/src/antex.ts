@@ -494,3 +494,9 @@ export function changeoverSplit(i: { from: Date; setupAt: Date | null; firstGood
 
 /** Running half as long again as the target: that is when the tablet asks why. */
 export const changeoverLate = (minutes: number, target: number | null | undefined): boolean => !!target && target > 0 && minutes > target * 1.5;
+
+/** What to plan for a changeover: the middle of the last ten of that size once there are three, else the usual figure. `history` is newest first. */
+export function plannedChangeover(history: number[], usual: number): { minutes: number; n: number; from: "history" | "usual" } {
+  const last = history.slice(0, 10), mid = last.length >= 3 ? median(last) : null;
+  return mid === null ? { minutes: usual, n: last.length, from: "usual" } : { minutes: Math.round(mid), n: last.length, from: "history" };
+}

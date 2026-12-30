@@ -189,6 +189,8 @@ Done (30 December): `ax_changeovers`, filled by finish, start, the set-up sheet 
 **Do:** `changeoverFor(from, to, dept)`: middle of the last 10 of that size once there are 3, else the target. The job panel says "Changeover 45 min, from the last 8".
 **Proven when:** after three 40 minute changeovers the next similar job is planned with 40.
 
+Done (30 December): the planner uses the middle of the last ten changeovers of the same size in the department once there are three, else the target or the department figure; the job panel says which. `check-changeover.mjs`: after three of 40 minutes the next is planned with 40 and the board leaves that gap. Not proved: with real history.
+
 ### B8. Antex's own words (S) DECIDE question 8
 **Do:** `words.ts` and Settings, Words (design 9). Change "Dispatch" to "Despatch" on screen now. The rest waits for the meeting.
 **Trap:** four tablet languages. A changed word needs all four, and a first-language reader.

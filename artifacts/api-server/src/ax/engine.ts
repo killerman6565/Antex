@@ -1,7 +1,7 @@
 import { query, withTx } from "../lib/pg";
 import { nextDocNo } from "../lib/docNumbers";
 import { logger } from "../lib/logger";
-import { durationMin, addWorkingMinutes, workStart, placeAroundBlocks, chooseRate, planStatus, saDay, splitMetres, type Cal, type TargetRow } from "@workspace/production-calc/antex";
+import { durationMin, addWorkingMinutes, workStart, placeAroundBlocks, chooseRate, planStatus, saDay, splitMetres, plannedChangeover, changeoverSize, pickTarget, saToday, type Cal, type TargetRow } from "@workspace/production-calc/antex";
 import { settings, settingNum, event, type Q } from "./util";
 import { calOf, specialDays } from "./calendar";
 import { loadTargets } from "./targets";
@@ -20,12 +20,14 @@ export type Ctx = {
   cal: (dept: string) => Cal;
   targets: TargetRow[]; // Settings, Targets (ax/targets.ts)
   blocks?: Map<string, { from: Date; to: Date }[]>; // planned stops per machine (services, shutdowns): the machine is not available then
+  history: Map<string, number[]>; // real changeovers, newest first, by department and size ("knitting|small")
+  sides: Map<string, { family: string; widthMm: number | null }>; // what a change from one product to another is judged on
 };
 
 const ACTIVE = ["draft", "planned", "ready", "running", "stopped"];
 
 export async function loadCtx(): Promise<Ctx> {
-  const [depts, machines, routes, st, rateRows, blockRows, ownRows, tapeRows, special, targets] = await Promise.all([
+  const [depts, machines, routes, st, rateRows, blockRows, ownRows, tapeRows, special, targets, changeRows, sideRows] = await Promise.all([
     query("SELECT * FROM ax_departments"), query("SELECT * FROM ax_machines WHERE active"), query("SELECT key, steps FROM ax_routes"), settings(),
     query("SELECT product_code AS code, runs, m_per_min::float AS rate, accepted_at IS NOT NULL AS accepted FROM ax_speeds WHERE m_per_min > 0"),
     query("SELECT machine, starts_at, ends_at FROM ax_blocks WHERE ends_at > now() ORDER BY starts_at"),
@@ -33,7 +35,11 @@ export async function loadCtx(): Promise<Ctx> {
     query("SELECT code, tapes_across AS tapes FROM ax_products WHERE tapes_across > 1"),
     specialDays(),
     loadTargets(),
+    query("SELECT dept, size, total_min::float AS m FROM (SELECT dept, size, total_min, row_number() OVER (PARTITION BY dept, size ORDER BY first_good_at DESC, id DESC) AS n FROM ax_changeovers WHERE first_good_at IS NOT NULL AND size <> 'restart') x WHERE n <= 10 ORDER BY dept, size, n"),
+    query("SELECT code, family, width_mm FROM ax_products WHERE code IN (SELECT product_code FROM ax_jobs WHERE status IN ('queued','draft','planned','ready','running','stopped'))"),
   ]);
+  const history = new Map<string, number[]>();
+  for (const r of changeRows) history.set(r.dept + "|" + r.size, [...(history.get(r.dept + "|" + r.size) || []), r.m]);
   const blocks = new Map<string, { from: Date; to: Date }[]>();
   for (const b of blockRows) { const l = blocks.get(b.machine) || []; l.push({ from: new Date(b.starts_at), to: new Date(b.ends_at) }); blocks.set(b.machine, l); }
   const rates = new Map<string, { rate: number; runs: number; accepted: boolean }>(rateRows.map((r: any) => [r.code, { rate: r.rate, runs: r.runs, accepted: r.accepted }])); // worked out when jobs finish (ax/speeds.ts)
@@ -42,8 +48,18 @@ export async function loadCtx(): Promise<Ctx> {
   return {
     now: new Date(), targets, depts: dm, machines: new Map(machines.map((m: any) => [m.code, m])), routes: new Map(routes.map((r: any) => [r.key, r.steps])),
     st, planEff: settingNum(st, "planEfficiencyPct", 85), rates, own: new Map(ownRows.map((r: any) => [r.code, r.rate])), tapes: new Map(tapeRows.map((r: any) => [r.code, Number(r.tapes)])), blocks,
+    history, sides: new Map(sideRows.map((r: any) => [r.code, { family: r.family || "", widthMm: r.width_mm == null ? null : Number(r.width_mm) }])),
     cal: (dept) => cals.get(dept) || calOf(dm.get(dept), special),
   };
+}
+
+/** Minutes to plan between two products on a machine: what changeovers of that size have really taken lately, else the usual figure. */
+export function changeoverFor(ctx: Ctx, from: string, to: string, dept: string, machine = ""): { minutes: number; n: number; from: "history" | "usual"; size: string } {
+  const side = (code: string) => ({ code, ...ctx.sides.get(code) });
+  const size = changeoverSize(side(from), side(to));
+  if (size === "restart") return { minutes: 0, n: 0, from: "usual", size };
+  const usual = pickTarget(ctx.targets, "changeover_min", { machine, group: (ctx.machines.get(machine) as any)?.grp, dept }, saToday())?.value ?? Number(ctx.depts.get(dept)?.changeover_min || 0);
+  return { ...plannedChangeover(ctx.history.get(dept + "|" + size) || [], usual), size };
 }
 
 /** The speed to plan a product at: measured if there are enough runs, then the product's own, then the department's default. The product's own is found here if the caller has not got it. */
@@ -70,7 +86,7 @@ export function jobMinutes(ctx: Ctx, j: SimJob): number {
 
 /** Lays out the given jobs (all of one department) in sequence order, per machine lane, prep before main. Returns start and end for each. */
 export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<string, LaneState> = new Map(), endOf: Map<number, Date> = new Map()): Map<number, SimOut> {
-  const cal = ctx.cal(dept), out = new Map<number, SimOut>(), co = Number(ctx.depts.get(dept)?.changeover_min || 0);
+  const cal = ctx.cal(dept), out = new Map<number, SimOut>();
   const order = [...jobs].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "prep" ? -1 : 1) || a.machine.localeCompare(b.machine) || a.seq - b.seq);
   const key = (m: string, l: number) => m + "|" + l;
   const start0 = workStart(ctx.now, cal);
@@ -86,7 +102,7 @@ export function simulate(ctx: Ctx, jobs: SimJob[], dept: string, state: Map<stri
     if (j.status === "running" || j.status === "stopped") { start = j.actualStart || free; const end = place(j.machine, free > ctx.now ? free : start0, mins).end; out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end); for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product }); continue; }
     // a main job waits for its prep jobs
     if (j.kind === "main") for (const [id, e] of endOf) { const p = jobs.find((x) => x.id === id); if (p && p.feeds === j.id && e > start) start = e; }
-    if (last && last !== j.product && j.kind === "main") start = addWorkingMinutes(start, co, cal);
+    if (last && last !== j.product && j.kind === "main") start = addWorkingMinutes(start, changeoverFor(ctx, last, j.product, dept, j.machine).minutes, cal);
     const placed = place(j.machine, start, mins); start = placed.start; const end = placed.end;
     out.set(j.id, { start, end, minutes: mins }); endOf.set(j.id, end);
     for (const l of lanes) state.set(key(j.machine, l), { free: end, last: j.product });
@@ -246,7 +262,7 @@ export async function draftPlan(dept: string, who: string): Promise<DraftResult>
             if (hc > Number(em.heads)) break;
             const pm = pickMachine({ ...ctx, machines: new Map([[em.code, em]]) } as Ctx, state, dept, em.grp, ["production"], hc);
             if (!pm) continue;
-            let start = pm.free; if (pm.last && pm.last !== j.product_code) start = addWorkingMinutes(start, Number(deptRow.changeover_min), cal);
+            let start = pm.free; if (pm.last && pm.last !== j.product_code) start = addWorkingMinutes(start, changeoverFor(ctx, pm.last, j.product_code, dept, em.code).minutes, cal);
             const end = addWorkingMinutes(start, durationMin(m / tapes, rt.rate, hc, ctx.planEff), cal);
             const due = j.due ? String(j.due).slice(0, 10) : null, late = planStatus(end, due, pack, 0) === "late";
             const cand = { code: em.code, lane: pm.lane, heads: hc, start, end, late };

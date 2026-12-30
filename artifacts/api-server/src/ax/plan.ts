@@ -4,7 +4,7 @@ import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
 import { lineRisk, saDay, saToday, addDays, weightFor } from "@workspace/production-calc/antex";
 import { text, num, fail, bad, missing, int, bool, dayStr, actor, event, assertDept, settings, settingNum, scopeOf, r1, type Q } from "./util";
-import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen } from "./engine";
+import { loadCtx, recalcDept, draftPlan, approveDrafts, discardDrafts, ensurePrep, mainStep, stateOf, jobMinutes, rateFor, freshen, changeoverFor } from "./engine";
 import { SETUP_FIELDS, SETUP_RESULT_FIELDS } from "./defaults";
 
 // The planning board. One board for the whole factory and a filtered board for each department (the department buttons on the screen). Mounted at /api/ax/plan.
@@ -53,6 +53,18 @@ router.get("/board", view, async (req, res) => {
 });
 
 // Which machines can take a job: the route's main step names a machine group; heads must fit; a machine marked down is left out.
+// The changeover planned in front of a job, and where the figure came from: the last real ones of that size, or the usual figure.
+router.get("/jobs/:id/changeover", view, async (req, res) => {
+  try {
+    const j = (await query("SELECT id, kind, product_code, dept, machine, lane, heads, seq, status FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
+    if (j.kind !== "main" || !j.machine) { res.json(null); return; }
+    const prev = (await query("SELECT product_code FROM ax_jobs WHERE machine = $1 AND id <> $2 AND status IN ('draft','planned','ready','running','stopped') AND lane <= $3::int + $4::int - 1 AND lane + heads - 1 >= $3::int AND (kind = 'prep' OR (seq, id) < ($5::numeric, $2)) ORDER BY (kind = 'main') DESC, seq DESC, id DESC LIMIT 1", [j.machine, j.id, j.lane, j.heads, j.seq]))[0];
+    if (!prev || prev.product_code === j.product_code) { res.json(null); return; }
+    const ctx = await loadCtx();
+    res.json({ ...changeoverFor(ctx, prev.product_code, j.product_code, j.dept, j.machine), after: prev.product_code });
+  } catch (e) { fail(res, e); }
+});
+
 router.get("/jobs/:id/machines", view, async (req, res) => {
   try {
     const ctx = await loadCtx();

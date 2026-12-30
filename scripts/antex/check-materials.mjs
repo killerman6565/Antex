@@ -146,7 +146,7 @@ check("a job with no yarn cost says why", jc.every((r) => r.yarnCost !== null ||
 check("a job with a recipe and no issue is costed from the recipe and marked est.", jc.filter((r) => r.yarnKg === null && r.yarnCost !== null).every((r) => r.est.noYarn && r.yarnCost > 0));
 
 // ---- reports and masters fixes
-const w = step("yarn waste report", await call("GET", "/reports/waste?from=2026-01-01"), (j) => j.totalKg + " kg of " + j.issuedKg + " kg issued, target " + j.targetPct + "%");
+const w = step("yarn waste report", await call("GET", "/reports/waste?from=2026-01-01"), (j) => j.loggedKg + " kg weighed, " + j.total.netKg + " kg net issued to judged lines, target " + j.targetPct + "%");
 check("waste report has the target", w.targetPct > 0 && Array.isArray(w.byDept));
 const rj = step("rejects report", await call("GET", "/reports/rejects"), (j) => "cap " + j.weekly.capKg + " per " + j.weekly.basis);
 check("weekly cap is per machine", rj.weekly.basis === "machine" && Array.isArray(rj.weekly.byMachine));

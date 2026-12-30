@@ -148,6 +148,8 @@ Done (30 December): all targets live in one table (`ax_targets`), edited on Sett
 **Trap:** count only finished jobs. Never show a negative %.
 **Proven when:** 100 kg issued, 10 returned, 85 packed, 2 rejected, 1 of waste weighed gives 5.6% waste with 2 kg not explained.
 
+Done (30 December): finishing a job on the tablet lists what was issued and books the weighed leftovers. Reports, Yarn waste is now the balance (issued less returned = good packed + rejects + waste + not explained) by department, job and yarn, with rand where priced; the two old waste reports are one. `check-yarn.mjs` walks the worked example to 5.6% and 2 kg not explained. A job only counts once its order line is finished and packed, because packs belong to the line. Not proved: the split of not explained between yarns is by weight (est.); waste weighed with no job cannot be given to one; the sample data has too few issues to say much (E1); the Zulu and Sesotho words are unchecked.
+
 ### B3. Warehouses and sending stock to Cape Town (M, bigger model)
 **Why:** the client's email. Design 3.
 **Do:** The migration, the `ax_line_sent` view, and replace every `'dispatched'` sum with it. Settings, Stock places. "Send to Cape Town" on Dispatch with a transfer note. Stock shows Total, Durban, Cape Town.

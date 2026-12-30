@@ -290,30 +290,63 @@ export function ValueView(_p: ViewProps) {
 }
 
 // ---------------------------------------------------------------- yarn waste
+// What the issued yarn became, as one bar: good product, rejects, waste weighed, not explained.
+const PARTS = [["goodKg", "Good product", "#267a50"], ["rejectKg", "Rejects", "#d97706"], ["wasteKg", "Waste weighed", "#8a5a00"], ["unexplainedKg", "Not explained", "#c0392b"]] as const;
+function Split({ label, b }: { label: string; b: any }) {
+  const total = PARTS.reduce((s, [k]) => s + Math.max(0, b[k] || 0), 0);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="w-32 shrink-0 text-sm">{label}</div>
+      <div className="flex h-4 min-w-[180px] flex-1 overflow-hidden rounded bg-gray-100" role="img" aria-label={label + ": " + PARTS.map(([k, n]) => n + " " + fmtNum(b[k], 1) + " kg").join(", ")}>
+        {total > 0 && PARTS.map(([k, n, c]) => (b[k] > 0 ? <div key={k} title={n + " " + fmtNum(b[k], 1) + " kg"} style={{ width: (b[k] / total) * 100 + "%", background: c }} /> : null))}
+      </div>
+      <div className="w-36 shrink-0 text-right text-sm tabular-nums">{b.pct === null ? "Cannot say" : b.pct + "% of " + fmtNum(b.netKg, 0) + " kg"}</div>
+    </div>
+  );
+}
+const Legend = () => <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">{PARTS.map(([k, n, c]) => <span key={k} className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: c }} />{n}</span>)}</div>;
+
 export function WasteView(p: ViewProps) {
   const rep = useReport<any>("/reports/waste?" + qs(p)); const d = rep.data;
-  const csv: CsvSpec | null = d ? { name: "antex-yarn-waste", head: ["Week", "Department", "Category", "Waste kg"], rows: d.matrix.map((x: any) => [x.week, p.deptName(x.dept), x.category, x.kg]) } : null;
+  const rand = (x: number | null | undefined) => (x === null || x === undefined ? "" : fmtRand(x));
+  const csv: CsvSpec | null = d ? { name: "antex-yarn-balance", head: ["Order", "Customer", "Product", "Department", "Jobs", "Machines", "Issued kg", "Returned kg", "Good kg", "Reject kg", "Waste kg", "Not explained kg", "Waste %"],
+    rows: d.lines.map((x: any) => [x.orderNo, x.customer, x.product, p.deptName(x.dept), x.jobs, x.machines, x.issuedKg, x.returnedKg, x.goodKg, x.rejectKg, x.wasteKg, x.unexplainedKg, x.pct ?? ""]) } : null;
   return (
     <Frame rep={rep} csv={csv}>
       {d && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Yarn waste" value={fmtNum(d.totalKg, 1) + " kg"} sub={d.from + " to " + d.to} />
-            <Stat label="Yarn issued" value={fmtNum(d.issuedKg, 0) + " kg"} sub="To jobs in the same range" />
-            <Stat label="Waste as % of issued" value={d.pct === null ? "No yarn issued" : d.pct + "%"} tone={d.pct === null || d.targetPct === null ? undefined : d.pct > d.targetPct ? "bad" : "good"} />
+            <Stat label="Not explained" value={d.lineCount ? fmtNum(d.total.unexplainedKg, 1) + " kg" : "Nothing to judge"} sub={d.total.cost !== null && d.total.cost !== undefined && d.lineCount ? "All yarn lost: " + rand(d.total.cost) : d.from + " to " + d.to} />
+            <Stat label="Yarn waste, % of issued" value={d.pct === null ? "Cannot say" : d.pct + "%"} sub={d.lineCount + " finished order line" + (d.lineCount === 1 ? "" : "s")} tone={d.pct === null || d.targetPct === null ? undefined : d.pct > d.targetPct ? "bad" : "good"} />
+            <Stat label="Issued, less returned" value={fmtNum(d.total.netKg, 0) + " kg"} sub={fmtNum(d.total.goodKg, 0) + " kg packed as good product"} />
             <Stat label={<>Target{d.targetEst && <span className="ml-1 text-xs text-amber-700">est.</span>}</>} value={d.targetPct === null ? "No target" : d.targetPct + "%"} sub="Set in Settings, Targets" />
           </div>
-          {p.view === "chart" ? (
-            <div className="grid gap-5 lg:grid-cols-2">
-              <div><Sub>Waste each week (kg)</Sub><Columns rows={d.byWeek.map((x: any) => ({ label: x.week.slice(5), value: x.kg, text: fmtNum(x.kg, 1) }))} /></div>
-              <div><Sub>By category (kg)</Sub><HBars rows={d.byCategory.map((x: any) => ({ label: x.category, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
-              <div className="lg:col-span-2"><Sub>By department, as a percent of yarn issued</Sub><HBars rows={d.byDept.map((x: any) => ({ label: p.deptName(x.dept), value: x.pct ?? 0, text: x.pct === null ? "no yarn issued" : x.pct + "%", sub: fmtNum(x.kg, 1) + " kg of " + fmtNum(x.issuedKg, 0) + " kg" }))} max={Math.max((d.targetPct ?? 0) * 2, ...d.byDept.map((x: any) => x.pct ?? 0))} marker={d.targetPct ?? undefined} markerLabel={d.targetPct === null ? undefined : "Target"} /></div>
+          {(d.waiting.length > 0 || d.noIssue > 0 || d.looseKg > 0) && (
+            <p className="mb-3 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+              {d.waiting.length > 0 && <>{d.waiting.length} finished line{d.waiting.length === 1 ? " is" : "s are"} not packed yet and not judged. </>}
+              {d.noIssue > 0 && <>{d.noIssue} finished line{d.noIssue === 1 ? " has" : "s have"} no yarn issued in the system. </>}
+              {d.looseKg > 0 && <>{fmtNum(d.looseKg, 1)} kg of waste was weighed with no job, so it is not counted against any job here.</>}
+            </p>
+          )}
+          {!d.lineCount ? <p className="rounded-xl border border-gray-200 bg-white shadow-sm p-3 text-sm text-gray-600">No order line was finished, packed and had yarn issued to it in this range.</p> : p.view === "chart" ? (
+            <div className="space-y-5">
+              <div><Sub>Where the issued yarn went, by department</Sub><Legend /><div className="space-y-2">{d.byDept.map((x: any) => <Split key={x.dept} label={p.deptName(x.dept)} b={x} />)}</div></div>
+              <div><Sub>The ten jobs with the most yarn not explained</Sub><Legend /><div className="space-y-2">{d.lines.slice(0, 10).map((x: any) => <Split key={x.lineId} label={x.orderNo + " " + x.machines} b={x} />)}</div></div>
+              <div><Sub>Waste weighed at the machines, by type (kg)</Sub><HBars rows={d.byCategory.map((x: any) => ({ label: x.category, value: x.kg, text: fmtNum(x.kg, 1) + " kg" }))} /></div>
             </div>
           ) : (
             <>
-              <Sub>By department</Sub><Table head={["Department", "Waste kg", "Issued kg", "Waste %", ""]} empty="No waste recorded in this range.">{d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.issuedKg, 0)}</td><td className={tdn}>{x.pct === null ? "" : x.pct + "%"}</td><td className={td}>{x.over ? <span className="font-medium" style={{ color: RISK_COLOUR.late }}>Over target</span> : ""}</td></tr>)}</Table>
-              <Sub>By category</Sub><Table head={["Category", "Waste kg"]}>{d.byCategory.map((x: any) => <tr key={x.category} className="border-t border-gray-100"><td className={td}>{x.category}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td></tr>)}</Table>
-              <Sub>By week (Monday)</Sub><Table head={["Week starting", "Waste kg", "Issued kg", "Waste %"]}>{d.byWeek.map((x: any) => <tr key={x.week} className="border-t border-gray-100"><td className={td}>{x.week}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td><td className={tdn}>{fmtNum(x.issuedKg, 0)}</td><td className={tdn}>{x.pct === null ? "" : x.pct + "%"}</td></tr>)}</Table>
+              <Sub>By department</Sub>
+              <Table head={["Department", "Net issued kg", "Good kg", "Reject kg", "Waste kg", "Not explained kg", "Waste %", "Target", "Rand"]}>
+                {d.byDept.map((x: any) => <tr key={x.dept} className="border-t border-gray-100"><td className={td}>{p.deptName(x.dept)}</td><td className={tdn}>{fmtNum(x.netKg, 1)}</td><td className={tdn}>{fmtNum(x.goodKg, 1)}</td><td className={tdn}>{fmtNum(x.rejectKg, 1)}</td><td className={tdn}>{fmtNum(x.wasteKg, 1)}</td><td className={tdn}>{fmtNum(x.unexplainedKg, 1)}</td><td className={tdn + (x.over ? " font-semibold text-red-700" : "")}>{x.pct === null ? "Cannot say" : x.pct + "%"}</td><td className={tdn}>{x.target === null ? "" : x.target + "%"}</td><td className={tdn}>{rand(x.cost)}</td></tr>)}
+              </Table>
+              <Sub>By order line, most not explained first</Sub>
+              <Table head={["Order", "Product", "Machines", "Net issued kg", "Not explained kg", "Waste %", "Rand"]}>
+                {d.lines.map((x: any) => <tr key={x.lineId} className="border-t border-gray-100"><td className={td}><span className="font-medium">{x.orderNo}</span><div className="text-xs text-gray-500">{x.customer}</div></td><td className={td}>{x.product}</td><td className={td}>{x.machines}</td><td className={tdn}>{fmtNum(x.netKg, 1)}</td><td className={tdn}>{fmtNum(x.unexplainedKg, 1)}</td><td className={tdn}>{x.moreOut ? <span className="text-amber-800">More came out than went in. Check the piece weight or the issue.</span> : x.pct + "%"}</td><td className={tdn}>{rand(x.cost)}</td></tr>)}
+              </Table>
+              {d.materials.length > 0 && <><Sub>By yarn</Sub><Table head={["Yarn", "Net issued kg", "Share of not explained, est. kg", "Rand"]}>{d.materials.map((x: any) => <tr key={x.code} className="border-t border-gray-100"><td className={td}>{x.name}</td><td className={tdn}>{fmtNum(x.netKg, 1)}</td><td className={tdn}>{fmtNum(x.unexplainedKg, 1)}</td><td className={tdn}>{rand(x.cost)}</td></tr>)}</Table></>}
+              {d.waiting.length > 0 && <><Sub>Finished, not packed yet</Sub><Table head={["Order", "Product", "Department", "Jobs"]}>{d.waiting.slice(0, 40).map((x: any) => <tr key={x.orderNo + x.jobs} className="border-t border-gray-100"><td className={td}>{x.orderNo}</td><td className={td}>{x.product}</td><td className={td}>{p.deptName(x.dept)}</td><td className={td}>{x.jobs}</td></tr>)}</Table></>}
+              <Sub>Waste weighed at the machines, by week (Monday)</Sub><Table head={["Week starting", "Kg"]}>{d.byWeek.map((x: any) => <tr key={x.week} className="border-t border-gray-100"><td className={td}>{x.week}</td><td className={tdn}>{fmtNum(x.kg, 1)}</td></tr>)}</Table>
             </>
           )}
           <p className="mt-3 text-xs text-gray-500">{d.note}</p>
@@ -380,7 +413,7 @@ export const REPORTS: { key: string; label: string; View: (p: ViewProps) => Reac
   { key: "overproduction", label: "Overproduction", View: OverView, help: "Orders where more was made or packed than was ordered." },
   { key: "output", label: "Output", View: OutputView, help: "Metres recorded and packed each day." },
   { key: "value", label: "Value of efficiency", View: ValueView, money: true, noRange: true, noDept: true, noView: true, help: "What one efficiency point is worth in rand." },
-  { key: "waste", label: "Yarn waste", View: WasteView, help: "Yarn written off by department, category and week, as a percent of the yarn issued." },
+  { key: "waste", label: "Yarn waste", View: WasteView, help: "Where the issued yarn went: good product, rejects, waste, and what is not explained." },
   // advanced mode adds these
   { key: "heads", label: "Heads per machine", View: HeadsView, advanced: true, help: "How many heads of a machine were in use." },
   { key: "rates", label: "Run rates", View: RatesView, advanced: true, noRange: true, noView: true, help: "Listed speed against measured speed." },

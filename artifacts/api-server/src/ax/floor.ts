@@ -203,6 +203,17 @@ router.post("/jobs/:id/output", floor, async (req, res) => {
   } catch (e: any) { if (e && e.needsConfirm) { res.status(409).json({ message: e.message, needsConfirm: true }); return; } fail(res, e); }
 });
 
+// Yarn taken from the store for a job (and the warping that feeds it) and not yet given back, lot by lot, so what is left can be weighed at the finish.
+const ISSUED_SQL = `SELECT t.lot_id AS "lotId", l.label, l.dye_lot AS "dyeLot", t.material_code AS code, m.name, round(-sum(t.qty), 3)::float AS "issuedKg"
+  FROM ax_mat_txns t JOIN ax_jobs x ON x.id = t.job_id JOIN ax_mat_lots l ON l.id = t.lot_id LEFT JOIN ax_materials m ON m.code = t.material_code
+  WHERE t.kind IN ('issue', 'return') AND coalesce(x.feeds_job, x.id) = $1 GROUP BY t.lot_id, l.label, l.dye_lot, t.material_code, m.name HAVING -sum(t.qty) > 0.0005 ORDER BY m.name, l.label`;
+router.get("/jobs/:id/yarn", view, async (req, res) => {
+  try {
+    const j = (await query("SELECT id, kind FROM ax_jobs WHERE id = $1", [int(req.params.id)]))[0]; if (!j) throw missing("Job");
+    res.json({ lots: j.kind === "main" ? await query(ISSUED_SQL, [j.id]) : [] });
+  } catch (e) { fail(res, e); }
+});
+
 router.post("/jobs/:id/finish", floor, async (req, res) => {
   try {
     const b = req.body || {}; const who = text(b.operator, 80) || actor(req);
@@ -213,7 +224,17 @@ router.post("/jobs/:id/finish", floor, async (req, res) => {
     const at = when(b); const tapes = Math.max(1, Number(j.tapes_across) || 1);
     const total = read === null ? null : read * (bool(b.machineMetres) ? tapes : 1);
     if (total !== null) await checkPossible(j, (total - Number(j.produced_m)) / tapes, at, bool(b.confirm));
+    const returns = (Array.isArray(b.returns) ? b.returns : []).map((x: any) => ({ lotId: int(x?.lotId), kg: num(x?.kg) })).filter((x: any) => x.kg !== null && x.kg !== 0);
+    if (returns.some((x: any) => x.kg < 0)) throw bad("The yarn given back cannot be less than nothing.");
     await withTx(async (q: Q) => {
+      for (const r of returns) {
+        const lot = (await q("SELECT id, material_code FROM ax_mat_lots WHERE id = $1 FOR UPDATE", [r.lotId]))[0];
+        const have = lot && j.kind === "main" ? ((await q(ISSUED_SQL, [j.id])) as any[]).find((x) => x.lotId === r.lotId) : null;
+        if (!have) throw bad("That yarn was not issued to this job.");
+        if (r.kg! > have.issuedKg + 0.0005) throw bad("Only " + have.issuedKg + " kg of " + have.label + " was issued to this job, so " + r.kg + " kg cannot come back.");
+        await q("UPDATE ax_mat_lots SET qty = qty + $2, status = CASE WHEN status = 'quarantine' THEN status ELSE 'in_stock' END WHERE id = $1", [lot.id, r.kg]);
+        await q("INSERT INTO ax_mat_txns (material_code, lot_id, kind, qty, job_id, order_id, machine, by, at, note) VALUES ($1,$2,'return',$3,$4,$5,$6,$7,$8,'Weighed when the job was finished')", [lot.material_code, lot.id, r.kg, j.id, j.order_id, j.machine, who, at]);
+      }
       if (total !== null && total !== Number(j.produced_m)) {
         await q("INSERT INTO ax_output (job_id, machine, kind, metres, operator, note, at) VALUES ($1,$2,'metres',$3,$4,'final reading',$5)", [j.id, j.machine, total - Number(j.produced_m), who, at]);
         await q("UPDATE ax_jobs SET produced_m = $2 WHERE id = $1", [j.id, total]);

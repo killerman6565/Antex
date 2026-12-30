@@ -99,6 +99,7 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /floor/jobs/:id/output | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/jobs/:id/setup | floor | x |  |  | x |  | x | x | x | x |  |
 | POST /floor/jobs/:id/start | floor | x |  |  | x |  | x | x | x | x |  |
+| GET /floor/jobs/:id/yarn | view | x | x | x | x | x | x | x | x | x | x |
 | POST /floor/language | view | x | x | x | x | x | x | x | x | x | x |
 | POST /floor/login | view | x | x | x | x | x | x | x | x | x | x |
 | GET /floor/machines | view | x | x | x | x | x | x | x | x | x | x |
@@ -151,7 +152,6 @@ Prices and costs are sent only to roles with `ax.money`: Administrator, Manageme
 | POST /materials/recipes/import | stock | x |  | x | x | x | x | x |  |  |  |
 | POST /materials/return | stock | x |  | x | x | x | x | x |  |  |  |
 | GET /materials/shortages | view | x | x | x | x | x | x | x | x | x | x |
-| GET /materials/waste | view | x | x | x | x | x | x | x | x | x | x |
 | GET /orders/ | view | x | x | x | x | x | x | x | x | x | x |
 | POST /orders/ | edit | x |  | x | x | x |  |  |  |  |  |
 | GET /orders/:id | view | x | x | x | x | x | x | x | x | x | x |

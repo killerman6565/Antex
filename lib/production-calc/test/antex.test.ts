@@ -79,7 +79,7 @@ test("planned stops move work, running hours count once", () => {
   assert.equal(serviceState(95, 100), "soon"); assert.equal(serviceState(100, 100), "overdue"); assert.equal(serviceState(10, 100), "ok");
 });
 
-import { daysOfCover, metreCost, marginPct, deliveryScore, weekStats } from "../src/antex";
+import { daysOfCover, metreCost, marginPct, deliveryScore, weekStats, yarnBalance, sumBalances } from "../src/antex";
 test("materials and costing", () => {
   assert.equal(daysOfCover(100, 25), 4); assert.equal(daysOfCover(-5, 10), 0); assert.equal(daysOfCover(100, 0), null);
   // 2 kg per 100 m at R80 a kg with a 5% allowance is R1.68 a metre; a metre takes 0.25 minutes at R3.342
@@ -236,4 +236,19 @@ test("what was really done: the middle week and the best quarter, the right way 
   assert.deepEqual(weekStats([60, null, 80, 70, 90], true), { n: 4, middle: 75, best: 90 }); // higher is better: the best quarter of 4 weeks is the best week
   assert.deepEqual(weekStats([0.9, 0.4, 0.6, 0.5, 0.7, 0.8, 1.2, 0.3], false), { n: 8, middle: 0.65, best: 0.4 }); // lower is better
   assert.deepEqual(weekStats([null, null], true), { n: 0, middle: null, best: null });
+});
+
+test("yarn balance: 100 issued, 10 returned, 85 packed, 2 rejected, 1 waste is 5.6% with 2 kg not explained", () => {
+  const b = yarnBalance({ issuedKg: 100, returnedKg: 10, goodKg: 85, rejectKg: 2, wasteKg: 1 });
+  assert.equal(b.netKg, 90); assert.equal(b.unexplainedKg, 2); assert.equal(b.lossKg, 5); assert.equal(b.pct, 5.6); assert.equal(b.moreOut, false);
+});
+test("yarn balance never shows a negative: more out than in gives no percent, a little over is rounding", () => {
+  assert.equal(yarnBalance({ issuedKg: 50, returnedKg: 0, goodKg: 60, rejectKg: 0, wasteKg: 0 }).pct, null);
+  assert.equal(yarnBalance({ issuedKg: 50, returnedKg: 0, goodKg: 60, rejectKg: 0, wasteKg: 0 }).moreOut, true);
+  const near = yarnBalance({ issuedKg: 100, returnedKg: 0, goodKg: 101, rejectKg: 0, wasteKg: 0 }); assert.equal(near.unexplainedKg, 0); assert.equal(near.pct, 0); assert.equal(near.moreOut, false);
+  assert.equal(yarnBalance({ issuedKg: 0, returnedKg: 0, goodKg: 0, rejectKg: 0, wasteKg: 0 }).pct, null);
+});
+test("yarn balances add up, leaving out the ones that cannot be right", () => {
+  const a = yarnBalance({ issuedKg: 100, returnedKg: 10, goodKg: 85, rejectKg: 2, wasteKg: 1 }), bad = yarnBalance({ issuedKg: 50, returnedKg: 0, goodKg: 60, rejectKg: 0, wasteKg: 0 });
+  const s = sumBalances([a, bad, a]); assert.equal(s.netKg, 180); assert.equal(s.lossKg, 10); assert.equal(s.pct, 5.6);
 });

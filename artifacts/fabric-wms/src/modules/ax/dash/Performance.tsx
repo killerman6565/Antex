@@ -23,7 +23,7 @@ export default function Performance() {
         const pointYear = d.val?.pointValue ?? null; const counted: string = d.val?.counted ?? "";
         const depts: any[] = (d.up?.depts || []).filter((x: any) => x.plannedMin > 0).sort((a: any, b: any) => a.uptimePct - b.uptimePct); const worst = depts[0];
         const top = d.lost?.pareto?.[0]; const topDept = [...(d.lost?.byDept || [])].sort((a: any, b: any) => b.cost - a.cost)[0]; const topMachine = d.lost?.byMachine?.[0];
-        const wasteKg = d.waste?.totalKg; const topWaste = d.waste?.byCategory?.[0]; const overCost = d.over?.totalCost; const overM = d.over?.totalOverM;
+        const wasteKg = d.waste?.loggedKg; const topWaste = d.waste?.byCategory?.[0]; const overCost = d.over?.totalCost; const overM = d.over?.totalOverM;
         // output by day, summed over departments, newest 7 days
         const byDay = new Map<string, number>(); for (const r of d.out?.depts || []) byDay.set(r.day, (byDay.get(r.day) || 0) + (r.metres || 0));
         const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7); const outTotal = days.reduce((a, x) => a + x[1], 0);

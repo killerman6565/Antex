@@ -2,10 +2,11 @@
 import { Router, type IRouter } from "express";
 import { query } from "../lib/pg";
 import { requirePerm } from "../lib/authorization";
-import { addDays, pickTarget, rejectPct, saToday, TARGET_KINDS, type TargetKind, type TargetRow } from "@workspace/production-calc/antex";
+import { addDays, pickTarget, rejectPct, saDay, saToday, TARGET_KINDS, type TargetKind, type TargetRow } from "@workspace/production-calc/antex";
 import { fail, bad, text, num, bool, actor, event } from "./util";
 import { loadCtx } from "./engine";
-import { uptimeReport, rejectSums, wasteRows } from "./reports";
+import { uptimeReport, rejectSums } from "./reports";
+import { totalOf, yarnBalanceFor } from "./yarnBalance";
 import { loadTargets, targetsFor } from "./targets";
 import { mondayOf } from "./hr";
 
@@ -14,8 +15,7 @@ const view = requirePerm("ax.view");
 const admin = requirePerm("ax.admin");
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const at = (day: string) => new Date(day + "T00:00:00+02:00").getTime();
-// waste as a percent of yarn issued; more waste than was issued is a week that cannot be read this way (yarn issued in an earlier week), not a week at 300%
-const share = (waste: number, issued: number) => (waste > 0 && issued > 0 && waste <= issued ? r1((waste / issued) * 100) : null); // nothing weighed is not 0% waste
+const inWeek = (when: string, monday: string) => { const d = saDay(new Date(when)); return d >= monday && d <= addDays(monday, 6); };
 
 /** A kg target and a percent target that cannot both be met at what the machine really makes, said in words. */
 async function disagreements(rows: TargetRow[], today: string) {
@@ -53,7 +53,7 @@ router.get("/actuals", view, async (_req, res) => {
     const depts = [...ctx.depts.keys()];
     const uptime: Record<string, (number | null)[]> = {}, reject: Record<string, (number | null)[]> = {}, waste: Record<string, (number | null)[]> = {};
     for (const d of ["", ...depts]) { uptime[d] = []; reject[d] = []; waste[d] = []; }
-    const wasted = await wasteRows(at(weeks[0]), at(monday), "");
+    const bal = await yarnBalanceFor(at(weeks[0]), at(monday) - 1, ""); // judged by the week the line finished
     for (const w of weeks) {
       const span = { lo: at(w), hi: at(addDays(w, 7)), from: w, to: addDays(w, 6) };
       const [up, rej] = await Promise.all([uptimeReport(ctx, span), rejectSums(span.lo, span.hi, "")]);
@@ -68,13 +68,10 @@ router.get("/actuals", view, async (_req, res) => {
         const covered = !!m && m.metres > 0 && m.weighed / m.metres >= 0.6 && m.kg > 0;
         reject[d].push(covered ? rejectPct(s?.running || 0, m.kg) : null);
         if (covered) { allRun += s?.running || 0; allKg += m.kg; }
-        const here = wasted.rows.filter((x: any) => x.week === w && x.dept === d).reduce((a: number, x: any) => a + x.kg, 0);
-        const out = wasted.issued.filter((x: any) => x.week === w && x.dept === d).reduce((a: number, x: any) => a + x.kg, 0);
-        waste[d].push(share(here, out));
+        waste[d].push(totalOf(bal.lines.filter((l) => inWeek(l.finished, w) && l.dept === d)).pct);
       }
       reject[""].push(allKg > 0 ? rejectPct(allRun, allKg) : null);
-      const here = wasted.rows.filter((x: any) => x.week === w).reduce((a: number, x: any) => a + x.kg, 0), out = wasted.issued.filter((x: any) => x.week === w).reduce((a: number, x: any) => a + x.kg, 0);
-      waste[""].push(share(here, out));
+      waste[""].push(totalOf(bal.lines.filter((l) => inWeek(l.finished, w))).pct);
     }
     res.json({ weeks, actual: { uptime_pct: uptime, reject_pct: reject, waste_pct: waste } });
   } catch (e) { fail(res, e); }

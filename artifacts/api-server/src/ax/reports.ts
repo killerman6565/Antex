@@ -6,6 +6,7 @@ import { text, fail, int, dayStr, settings, settingNum, r1, r2, missing, actor, 
 import { ratesOf, countedLabel } from "./rates";
 import { weightSql } from "./weight";
 import { loadTargets } from "./targets";
+import { totalOf, yarnBalanceFor } from "./yarnBalance";
 import { mondayOf } from "./hr";
 import { loadCtx, freshen, type Ctx } from "./engine";
 import { stopsAround, refreshSpeeds } from "./speeds";
@@ -155,34 +156,32 @@ router.get("/output", view, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-/** Waste written off and yarn issued, by department and week (Monday), for a span. */
+/** Waste written off at the machines, by department, category and week (Monday), for a span. */
 export async function wasteRows(lo: number, hi: number, dept: string) {
-  const [rows, issued] = await Promise.all([
-    query("SELECT dept, category, to_char(date_trunc('week', at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3) GROUP BY 1, 2, 3", [lo, hi, dept]),
-    query("SELECT coalesce(nullif(j.dept, ''), m.dept, '') AS dept, to_char(date_trunc('week', t.at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, -sum(t.qty)::float AS kg FROM ax_mat_txns t LEFT JOIN ax_jobs j ON j.id = t.job_id LEFT JOIN ax_machines m ON m.code = t.machine WHERE t.kind IN ('issue','return') AND t.at >= to_timestamp($1/1000.0) AND t.at <= to_timestamp($2/1000.0) GROUP BY 1, 2", [lo, hi]),
-  ]);
-  return { rows, issued };
+  return { rows: await query("SELECT dept, category, to_char(date_trunc('week', at AT TIME ZONE 'Africa/Johannesburg'), 'YYYY-MM-DD') AS week, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3) GROUP BY 1, 2, 3", [lo, hi, dept]) };
 }
 
-// Yarn waste: kg of waste written off (the waste ledger) by department, category and week, against the kg of yarn issued, and the target (Settings, Targets).
-// Weeks start on Monday. Yarn issued to a job counts for the job's department, else the machine's.
+// Yarn waste: the yarn balance for order lines finished in the range (ax/yarnBalance.ts), against the target in Settings, Targets, beside the waste weighed at the machines.
+// Weeks start on Monday.
 router.get("/waste", view, async (req, res) => {
   try {
     const w = span(req.query); const dept = text(req.query.dept, 30); const targets = await loadTargets();
     const t = pickTarget(targets, "waste_pct", dept ? { dept } : {}, w.to), target = t ? t.value : null;
-    const { rows, issued } = await wasteRows(w.lo, w.hi, dept);
-    const iss = issued.filter((x: any) => !dept || x.dept === dept); const sum = (a: any[]) => a.reduce((s, x) => s + x.kg, 0);
-    const pct = (k: number, i: number) => (i > 0 ? r1((k / i) * 100) : null);
-    const group = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of rows) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
-    const issBy = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const x of iss) m.set(key(x), (m.get(key(x)) || 0) + x.kg); return m; };
-    const dKg = group((x) => x.dept), dIss = issBy((x) => x.dept), wKg = group((x) => x.week), wIss = issBy((x) => x.week);
-    const depts = [...new Set([...dKg.keys(), ...dIss.keys()])].filter(Boolean).map((d) => { const own = pickTarget(targets, "waste_pct", { dept: d }, w.to)?.value ?? null, p = pct(dKg.get(d) || 0, dIss.get(d) || 0); return { dept: d, kg: r2(dKg.get(d) || 0), issuedKg: r1(dIss.get(d) || 0), pct: p, target: own, over: own !== null && p !== null && p > own }; }).sort((a, b) => b.kg - a.kg);
-    const cat = group((x) => x.category || "No category");
-    res.json({ from: w.from, to: w.to, targetPct: target, targetEst: !!t?.est, totalKg: r2(sum(rows)), issuedKg: r1(sum(iss)), pct: pct(sum(rows), sum(iss)),
-      byDept: depts, byCategory: [...cat.entries()].map(([category, kg]) => ({ category, kg: r2(kg) })).sort((a, b) => b.kg - a.kg),
-      byWeek: [...new Set([...wKg.keys(), ...wIss.keys()])].sort().map((k) => ({ week: k, kg: r2(wKg.get(k) || 0), issuedKg: r1(wIss.get(k) || 0), pct: pct(wKg.get(k) || 0, wIss.get(k) || 0) })),
-      matrix: rows.map((x: any) => ({ dept: x.dept, category: x.category || "No category", week: x.week, kg: r2(x.kg) })),
-      note: "Waste is what the floor wrote off on the tablet. Percent of yarn issued is waste over the kg issued to jobs in the same period; the target is a starting figure to confirm with Antex." });
+    const [bal, { rows }, loose] = await Promise.all([
+      yarnBalanceFor(w.lo, w.hi, dept), wasteRows(w.lo, w.hi, dept),
+      query("SELECT coalesce(sum(kg), 0)::float AS kg FROM ax_waste WHERE job_id IS NULL AND at >= to_timestamp($1/1000.0) AND at <= to_timestamp($2/1000.0) AND ($3::text = '' OR dept = $3)", [w.lo, w.hi, dept]),
+    ]);
+    const total = totalOf(bal.lines);
+    const byDept = [...new Set(bal.lines.map((l) => l.dept))].map((d) => {
+      const mine = bal.lines.filter((l) => l.dept === d), sum = totalOf(mine), own = pickTarget(targets, "waste_pct", { dept: d }, w.to)?.value ?? null;
+      return { dept: d, ...sum, lines: mine.length, target: own, over: own !== null && sum.pct !== null && sum.pct > own };
+    }).sort((a, b) => b.unexplainedKg - a.unexplainedKg);
+    const agg = (key: (x: any) => string) => { const m = new Map<string, number>(); for (const r of rows as any[]) m.set(key(r), (m.get(key(r)) || 0) + r.kg); return m; };
+    const byCategory = [...agg((x) => x.category)].map(([category, kg]) => ({ category, kg: r2(kg) })).sort((a, b) => b.kg - a.kg);
+    const byWeek = [...agg((x) => x.week)].map(([week, kg]) => ({ week, kg: r2(kg) })).sort((a, b) => a.week.localeCompare(b.week));
+    res.json({ from: w.from, to: w.to, dept, targetPct: target, targetEst: !!t?.est, pct: total.pct, total, byDept, lines: bal.lines.slice(0, 60), lineCount: bal.lines.length, materials: bal.materials, waiting: bal.waiting, noIssue: bal.noIssue,
+      loggedKg: r2((rows as any[]).reduce((s, x) => s + x.kg, 0)), looseKg: r2((loose[0] as any).kg), byCategory, byWeek, matrix: (rows as any[]).map((x) => ({ week: x.week, dept: x.dept, category: x.category, kg: r2(x.kg), n: x.n })),
+      note: "Issued less returned = good product packed + rejects weighed + waste weighed + not explained. Waste % is everything but the good product, out of what was issued. Only order lines whose jobs are all finished and packed are judged." });
   } catch (e) { fail(res, e); }
 });
 

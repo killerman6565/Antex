@@ -434,3 +434,26 @@ export function weekStats(values: (number | null)[], higher: boolean): { n: numb
   const middle = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
   return { n: v.length, middle: r2(middle), best: v[Math.ceil(v.length / 4) - 1] };
 }
+
+export type YarnParts = { issuedKg: number; returnedKg: number; goodKg: number; rejectKg: number; wasteKg: number };
+export type YarnBalance = YarnParts & { netKg: number; unexplainedKg: number; lossKg: number; pct: number | null; moreOut: boolean };
+/**
+ * issued - returned = good product packed + rejects weighed + waste weighed + not explained. Waste % is the yarn that did not become good product, out of net issued.
+ * More product than yarn by over 2% cannot be right, so it gives no percent; within 2% it is scale rounding and counts as nothing unexplained. Never negative.
+ */
+export function yarnBalance(p: YarnParts): YarnBalance {
+  const netKg = p.issuedKg - p.returnedKg;
+  let unexplainedKg = netKg - p.goodKg - p.rejectKg - p.wasteKg;
+  const moreOut = netKg > 0 && unexplainedKg < -0.02 * netKg;
+  if (unexplainedKg < 0 && !moreOut) unexplainedKg = 0;
+  const lossKg = p.rejectKg + p.wasteKg + Math.max(0, unexplainedKg);
+  return { issuedKg: r2(p.issuedKg), returnedKg: r2(p.returnedKg), goodKg: r2(p.goodKg), rejectKg: r2(p.rejectKg), wasteKg: r2(p.wasteKg), netKg: r2(netKg), unexplainedKg: r2(unexplainedKg), lossKg: r2(lossKg), pct: netKg > 0 && !moreOut ? Math.round((lossKg / netKg) * 1000) / 10 : null, moreOut };
+}
+/** Several balances as one. A job that cannot be right (more out than in) is left out, so it does not cancel another job's loss. */
+export function sumBalances(list: YarnBalance[]): YarnBalance {
+  const z: YarnParts = { issuedKg: 0, returnedKg: 0, goodKg: 0, rejectKg: 0, wasteKg: 0 };
+  let un = 0;
+  for (const b of list) if (!b.moreOut && b.netKg > 0) { z.issuedKg += b.issuedKg; z.returnedKg += b.returnedKg; z.goodKg += b.goodKg; z.rejectKg += b.rejectKg; z.wasteKg += b.wasteKg; un += b.unexplainedKg; }
+  const netKg = z.issuedKg - z.returnedKg, lossKg = z.rejectKg + z.wasteKg + un;
+  return { issuedKg: r2(z.issuedKg), returnedKg: r2(z.returnedKg), goodKg: r2(z.goodKg), rejectKg: r2(z.rejectKg), wasteKg: r2(z.wasteKg), netKg: r2(netKg), unexplainedKg: r2(un), lossKg: r2(lossKg), pct: netKg > 0 ? Math.round((lossKg / netKg) * 1000) / 10 : null, moreOut: false };
+}

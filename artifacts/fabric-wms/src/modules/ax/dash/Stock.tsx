@@ -6,7 +6,7 @@ import { DashPage, Insights, Kpi, KpiGrid, Panel, get, pct, plural, type Insight
 // Every source is read tolerantly: a missing one hides its tile and sentence instead of showing a made-up number.
 async function load() {
   const [cover, fin, waste, home, disp, ready, pos, lk] = await Promise.all([
-    get<any>("/materials/cover"), get<any>("/finished/summary"), get<any>("/materials/waste"), get<any>("/home"),
+    get<any>("/materials/cover"), get<any>("/finished/summary"), get<any>("/reports/waste"), get<any>("/home"),
     get<any[]>("/dispatch"), get<any[]>("/dispatch/ready-orders"), get<any[]>("/purchasing/pos"), get<any>("/lookups"),
   ]);
   if (![cover, fin, waste, home, disp, ready, pos].some(Boolean)) throw new Error("No numbers came back from the server.");
@@ -26,8 +26,7 @@ export default function Stock() {
         const onHandKg = rows.reduce((a, r) => a + (r.onHand || 0), 0); const noUse = rows.filter((r) => r.state === "no_use").length;
         const tot = d.fin?.totals; const prods: any[] = d.fin?.byProduct || []; const below = prods.filter((p) => p.state === "below" || (p.min !== null && p.min !== undefined && p.onHandM < p.min));
         const slow = prods.filter((p) => p.slow).sort((a, b) => b.ageDays - a.ageDays); const oldest = [...prods].sort((a, b) => (b.ageDays || 0) - (a.ageDays || 0))[0];
-        const wTarget: number | null = d.lk?.targets?.[""]?.waste_pct?.value ?? null; const wasteKg = d.waste?.loggedKg; const issued = d.waste?.issuedKg;
-        const wastePct = issued > 0 && wasteKg !== undefined ? (wasteKg / issued) * 100 : null;
+        const wTarget: number | null = d.waste?.targetPct ?? null; const wastePct: number | null = d.waste?.pct ?? null; const wasteKg: number | undefined = d.waste?.loggedKg;
         const sentThisWeek = (d.disp || []).filter((x: any) => saDayOf(x.createdAt) >= weekAgo);
         const toShip = (d.ready || []).filter((o: any) => o.readyM - o.dispatchedM > 0); const shipLate = toShip.filter((o: any) => o.due && dayText(o.due) < today);
         const open = (d.pos || []).filter((p: any) => ["draft", "sent", "part"].includes(p.status)); const overdue = open.filter((p: any) => p.status !== "draft" && p.expected && dayText(p.expected) < today);
@@ -45,7 +44,7 @@ export default function Stock() {
         if (slow.length) insights.push({ tone: "warn", text: `${plural(slow.length, "product")} on the shelf longer than ${d.fin.slowDays} days. ${slow[0].code} is oldest at ${slow[0].ageDays} days.`, href: "/stock" });
         else if (oldest?.ageDays) insights.push({ tone: "info", text: `Nothing is slow moving. The oldest finished stock is ${oldest.code} at ${oldest.ageDays} days.`, href: "/stock" });
         if (wastePct !== null && wTarget !== null) insights.push({ tone: wastePct > wTarget ? "bad" : "good", text: `Yarn waste is ${pct(wastePct, 1)} of yarn issued against a ${wTarget}% target.`, href: "/reports/waste" });
-        else if (wasteKg) insights.push({ tone: "info", text: `${fmtNum(wasteKg, 0)} kg of yarn waste logged over 4 weeks. There is no yarn issued to measure it against yet.`, href: "/reports/waste" });
+        else if (wasteKg) insights.push({ tone: "info", text: `${fmtNum(wasteKg, 0)} kg of yarn waste weighed at the machines. No finished and packed order line has yarn issued to measure it against yet.`, href: "/reports/waste" });
         if (!needOrder && !soon.length && rows.length) insights.push({ tone: "good", text: noUse === rows.length ? "No material has recent use, so there is no cover to worry about yet." : "No raw material is out or due for ordering.", href: "/materials" });
 
         const barRows = withCover.slice(0, 8).map((r) => ({ label: r.code, value: r.coverDays, text: fmtNum(r.coverDays, 1) + " days", colour: r.state === "ok" ? "#006600" : r.state === "soon" ? "#d97706" : "#CC0000" }));
@@ -56,7 +55,7 @@ export default function Stock() {
             <KpiGrid cols={6}>
               {d.cover && <Kpi label="Raw material on hand" value={fmtNum(onHandKg, 0) + " kg"} sub={plural(rows.length, "material") + (withCover.length ? ", lowest cover " + fmtNum(withCover[0].coverDays, 1) + " days" : "")} href="/materials" />}
               {d.cover && <Kpi label="Need ordering" value={needOrder} sub={out.length + " out, " + soon.length + " more soon"} tone={out.length ? "bad" : needOrder ? "warn" : "good"} href="/materials" />}
-              {wastePct !== null ? <Kpi label="Yarn waste" value={pct(wastePct, 1)} target={wTarget !== null ? wTarget + "%" : undefined} tone={wTarget !== null ? (wastePct > wTarget ? "bad" : "good") : undefined} href="/reports/waste" /> : wasteKg !== undefined ? <Kpi label="Yarn waste, 4 weeks" value={fmtNum(wasteKg, 0) + " kg"} href="/reports/waste" /> : null}
+              {wastePct !== null ? <Kpi label="Yarn waste" value={pct(wastePct, 1)} target={wTarget !== null ? wTarget + "%" : undefined} tone={wTarget !== null ? (wastePct > wTarget ? "bad" : "good") : undefined} href="/reports/waste" /> : wasteKg !== undefined ? <Kpi label="Waste weighed" value={fmtNum(wasteKg, 0) + " kg"} href="/reports/waste" /> : null}
               {tot && <Kpi label="Finished stock" value={fmtM(tot.metres)} sub={fmtRand(tot.value) + ", " + tot.belowMin + " below minimum, " + tot.slow + " slow"} tone={tot.belowMin ? "warn" : undefined} href="/stock" />}
               {(packed || d.ready) && <Kpi label="Packed today" value={packed ? fmtM(packed.metres) : "-"} sub={d.ready ? plural(toShip.length, "order") + " ready to ship, " + plural(sentThisWeek.length, "dispatch", "dispatches") + " this week" : undefined} href="/dispatch" />}
               {d.pos && <Kpi label="Open purchase orders" value={open.length} sub={overdue.length + " overdue"} tone={overdue.length ? "bad" : "good"} href="/purchasing" />}

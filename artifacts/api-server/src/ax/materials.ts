@@ -4,7 +4,7 @@ import { requirePerm } from "../lib/authorization";
 import { nextDocNo } from "../lib/docNumbers";
 import { stockState, metresFromKg, yarnKg, daysOfCover, metreCost, addDays, saToday as saTodayCalc } from "@workspace/production-calc/antex";
 import { heldAmong, assertNotHeld } from "./holds";
-import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, dayStr, r1, r2, type Q } from "./util";
+import { text, num, fail, bad, missing, int, bool, actor, event, settings, settingNum, r1, r2, type Q } from "./util";
 
 // Raw materials: yarn, spandex, rubber and thread, in kilograms, by lot, with a ledger. Issued to a job, returned when left over, counted by lot.
 // "Allocated" is what open jobs will need, worked out from the product's bill of materials (kg per 100 m). Without a BOM a product allocates nothing (and is named in the plan check). Mounted at /api/ax/materials.
@@ -164,33 +164,6 @@ router.post("/recipes/import", stock, async (req, res) => {
       await event("material", actor(req), "Recipe import: " + good.size + " lines for " + new Set([...good.values()].map((g) => g.p)).size + " products", {}, q);
     });
     res.json({ ok: true, dryRun: dry, saved: dry ? 0 : good.size, valid: good.size, products: new Set([...good.values()].map((g) => g.p)).size, errors: errors.slice(0, 50), errorCount: errors.length });
-  } catch (e) { fail(res, e); }
-});
-
-// Yarn waste: what was written off as waste, scrapped and lost in counts, and for finished jobs the kg issued against what the recipe says the metres made should need.
-router.get("/waste", view, async (req, res) => {
-  try {
-    const to = dayStr(req.query.to) || saTodayCalc(); const from = dayStr(req.query.from) || addDays(to, -27); const dept = text(req.query.dept, 30);
-    const lo = from + "T00:00:00+02:00", hi = addDays(to, 1) + "T00:00:00+02:00";
-    const [logged, rejects, counts, jobs, noIssue] = await Promise.all([
-      query("SELECT category, dept, sum(kg)::float AS kg, count(*)::int AS n FROM ax_waste WHERE at >= $1 AND at < $2 AND ($3 = '' OR dept = $3) GROUP BY category, dept ORDER BY 3 DESC", [lo, hi, dept]),
-      query("SELECT dept, rework, sum(kg)::float AS kg, count(*)::int AS n FROM ax_rejects WHERE at >= $1 AND at < $2 AND ($3 = '' OR dept = $3) GROUP BY dept, rework", [lo, hi, dept]),
-      query("SELECT material_code AS code, -sum(qty)::float AS kg FROM ax_mat_txns WHERE kind = 'count' AND qty < 0 AND at >= $1 AND at < $2 GROUP BY material_code ORDER BY 2 DESC LIMIT 20", [lo, hi]),
-      query(`SELECT j.id, j.no, j.product_code AS product, j.dept, j.produced_m::float AS metres, b.material_code AS code, m.name, (b.kg_per_100m * j.produced_m / 100)::float AS expected,
-        coalesce((SELECT -sum(t.qty) FROM ax_mat_txns t WHERE t.material_code = b.material_code AND t.kind IN ('issue','return') AND t.job_id IN (SELECT id FROM ax_jobs x WHERE x.id = j.id OR x.feeds_job = j.id)), 0)::float AS issued
-        FROM ax_jobs j JOIN ax_bom b ON b.product_code = j.product_code JOIN ax_materials m ON m.code = b.material_code
-        WHERE j.kind = 'main' AND j.status = 'done' AND j.produced_m > 0 AND j.actual_end >= $1 AND j.actual_end < $2 AND ($3 = '' OR j.dept = $3)`, [lo, hi, dept]),
-      query("SELECT count(DISTINCT j.id)::int AS n FROM ax_jobs j WHERE j.kind = 'main' AND j.status = 'done' AND j.actual_end >= $1 AND j.actual_end < $2 AND ($3 = '' OR j.dept = $3) AND EXISTS (SELECT 1 FROM ax_bom b WHERE b.product_code = j.product_code) AND NOT EXISTS (SELECT 1 FROM ax_mat_txns t WHERE t.kind = 'issue' AND t.job_id IN (SELECT id FROM ax_jobs x WHERE x.id = j.id OR x.feeds_job = j.id))", [lo, hi, dept]),
-    ]);
-    const judged = jobs.filter((r: any) => r.issued > 0);
-    const byMat = new Map<string, any>(); for (const r of judged) { const g = byMat.get(r.code) || { code: r.code, name: r.name, expected: 0, issued: 0, jobs: 0 }; g.expected += r.expected; g.issued += r.issued; g.jobs++; byMat.set(r.code, g); }
-    const pct = (i: number, e: number) => (e > 0 ? r1(((i - e) / e) * 100) : null);
-    const materials = [...byMat.values()].map((g) => ({ ...g, expected: r1(g.expected), issued: r1(g.issued), varianceKg: r1(g.issued - g.expected), variancePct: pct(g.issued, g.expected) })).sort((a, b) => b.varianceKg - a.varianceKg);
-    const worst = judged.map((r: any) => ({ job: r.no, jobId: r.id, product: r.product, dept: r.dept, code: r.code, name: r.name, metres: r.metres, expected: r1(r.expected), issued: r1(r.issued), varianceKg: r1(r.issued - r.expected), variancePct: pct(r.issued, r.expected) })).sort((a: any, b: any) => b.varianceKg - a.varianceKg).slice(0, 15);
-    const sum = (a: any[], f: (x: any) => number) => r1(a.reduce((s, x) => s + f(x), 0));
-    res.json({ from, to, dept, logged, loggedKg: sum(logged, (x) => x.kg), scrapKg: sum(rejects.filter((x: any) => !x.rework), (x) => x.kg), reworkKg: sum(rejects.filter((x: any) => x.rework), (x) => x.kg), countLoss: counts, countLossKg: sum(counts, (x) => x.kg),
-      issuedKg: sum(materials, (x) => x.issued), expectedKg: sum(materials, (x) => x.expected), varianceKg: sum(materials, (x) => x.varianceKg), materials, worst, jobsJudged: new Set(judged.map((r: any) => r.id)).size, jobsNoIssue: noIssue[0].n,
-      note: "Waste logged is what the floor wrote off. The recipe check compares kg issued to finished jobs with what the recipe says the metres made should need (no allowance), so a positive figure is yarn that went somewhere other than the product." });
   } catch (e) { fail(res, e); }
 });
 

@@ -66,6 +66,9 @@ const T: Record<string, [string, string, string]> = {
   "Stop": ["Stop", "Misa", "Ema"],
   "Reject": ["Afkeur", "Lahla", "Lahla"],
   "Waste": ["Afval", "Imfucuza", "Litšila"],
+  "Yarn left over": ["Garing wat oor is", "Intambo esele", "Khoele e setseng"], // check zu,st
+  "Weigh what is left and give it back. Leave empty if nothing is left.": ["Weeg wat oor is en gee dit terug. Los dit leeg as niks oor is nie.", "Kala okusele ukubuyise. Shiya kungenalutho uma kungasele lutho.", "Lekanya se setseng u se khutlise. Siea ho se na letho haeba ho se na se setseng."], // check zu,st
+  "{} kg issued": ["{} kg uitgereik", "{} kg okukhishiwe", "{} kg e fanoeng"], // check zu,st
   "Rejects this week": ["Afkeur hierdie week", "Okulahliwe kuleli viki", "Tse lahliloeng bekeng ena"], // check zu,st
   "Reject target": ["Afkeurteiken", "Umgomo wokulahlwa", "Sepheo sa ho lahla"], // check zu,st
   "Checks": ["Kontroles", "Hlola", "Hlahloba"],

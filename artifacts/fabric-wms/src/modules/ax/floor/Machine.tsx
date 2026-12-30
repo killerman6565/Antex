@@ -331,13 +331,25 @@ function ChecksView({ tile, job }: VP) {
 function FinishView({ job, done, back }: VP) {
   const { book, dialog } = useBooking(); const tapes = Math.max(1, job?.tapesAcross || 1);
   const { t, op } = useTab(); const a = useAct(); const [v, setV] = useState(job ? String(Math.round((job.producedM / tapes) * 10) / 10) : "");
+  const [lots, setLots] = useState<{ lotId: number; label: string; name: string; dyeLot: string; issuedKg: number }[]>([]); const [left, setLeft] = useState<Record<number, string>>({});
+  useEffect(() => { if (job) axApi<{ lots: typeof lots }>("/floor/jobs/" + job.id + "/yarn").then((r) => setLots(r.lots)).catch(() => setLots([])); }, [job?.id]); // no signal: the yarn can still be returned at the store
   if (!job) return null;
+  const returns = lots.map((l) => ({ lotId: l.lotId, kg: Number((left[l.lotId] || "").replace(",", ".")) })).filter((x) => x.kg > 0);
   return (
     <div className="grid gap-4 md:grid-cols-2">{dialog}
-      <div><Panel><div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
-        <div className="mt-3 text-xl">{tapes > 1 ? t("Metres of machine in total") + " (" + tapes + " " + t("tapes") + ")" : t("Metres made in total")}</div></Panel><Banner err={a.err} /></div>
+      <div className="min-w-0"><Panel><div className="text-lg text-gray-500">{job.no}</div><div className="text-2xl font-bold">{job.productName || job.productCode}</div><div className="text-xl">{job.customer}</div>
+        <div className="mt-3 text-xl">{tapes > 1 ? t("Metres of machine in total") + " (" + tapes + " " + t("tapes") + ")" : t("Metres made in total")}</div></Panel>
+        {lots.length > 0 && <Panel><div className="text-xl font-bold">{t("Yarn left over")}</div><div className="text-base text-gray-600">{t("Weigh what is left and give it back. Leave empty if nothing is left.")}</div>
+          {lots.map((l) => (
+            <label key={l.lotId} className="mt-3 flex items-center gap-3 text-lg">
+              <span className="min-w-0 flex-1 break-all">{l.name}<span className="block text-sm text-gray-500">{l.label}{l.dyeLot ? ", " + l.dyeLot : ""}: {t("{} kg issued", fmtNum(l.issuedKg, 1))}</span></span>
+              <input inputMode="decimal" aria-label={t("Yarn left over") + " " + l.name + " " + l.label} className="h-14 w-28 rounded-lg border-2 border-gray-300 px-3 text-right text-2xl" value={left[l.lotId] || ""} onChange={(e) => setLeft({ ...left, [l.lotId]: e.target.value })} />
+              <span>kg</span>
+            </label>
+          ))}</Panel>}
+        <Banner err={a.err} /></div>
       <div><NumShow value={v} unit="m" /><NumPad value={v} onChange={setV} />
-        <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={back}>{t("Cancel")}</Big><Big kind="blue" icon="⚑" disabled={a.busy || v === ""} onClick={() => a.run(async () => { await book("/floor/jobs/" + job.id + "/finish", { operator: op.label, machineMetres: true, total: Number(v) }); done(); })}>{a.busy ? t("Saving...") : t("Finish")}</Big></div></div>
+        <div className="mt-3 grid grid-cols-2 gap-3"><Big onClick={back}>{t("Cancel")}</Big><Big kind="blue" icon="⚑" disabled={a.busy || v === ""} onClick={() => a.run(async () => { await book("/floor/jobs/" + job.id + "/finish", { operator: op.label, machineMetres: true, total: Number(v), returns }); done(); })}>{a.busy ? t("Saving...") : t("Finish")}</Big></div></div>
     </div>
   );
 }
